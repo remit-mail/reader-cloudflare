@@ -83,7 +83,7 @@
     "@remit/logger": "0.2.0",
     "@remit/mail-oauth-service": "0.0.51",
     "@remit/mailbox-service": "2.31.4",
-    "@remit/mcp-server": "4.0.9",
+    "@remit/mcp-server": "4.0.10",
     "@remit/secrets-service": "0.0.13",
     "@remit/smtp-service": "1.0.49",
     "@remit/smtp-worker": "2.0.36",
