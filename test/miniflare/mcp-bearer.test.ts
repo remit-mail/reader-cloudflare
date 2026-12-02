@@ -264,3 +264,66 @@ describe("MCP page form posts", () => {
     }
   });
 });
+
+describe("MCP auth form posts", () => {
+  it("keeps Better Auth refusing a cookie-bearing post from another origin", async () => {
+    const env = workerEnv();
+    const db = env.DB;
+    const { auth, bearer, clientId } = await issueBearer(env);
+    const verified = await verifyMcpBearer(bearer, auth, env);
+    if (!verified.ok) throw new Error(verified.reason);
+    await db
+      .prepare(
+        "INSERT INTO mcp_device_code (id, device_code, user_code, user_id, expires_at, status) VALUES (?, ?, ?, ?, ?, 'pending')",
+      )
+      .bind(
+        "origin-device",
+        "origin-device-code",
+        "ORIGINCODE",
+        verified.tenant.tenantId,
+        Date.now() + 60_000,
+      )
+      .run();
+    const state = async () => ({
+      device: (
+        await db
+          .prepare("SELECT status FROM mcp_device_code WHERE id = 'origin-device'")
+          .first<{ status: string }>()
+      )?.status,
+      consents: (
+        await db
+          .prepare("SELECT COUNT(*) AS count FROM mcp_oauth_consent WHERE client_id = ?")
+          .bind(clientId)
+          .first<{ count: number }>()
+      )?.count,
+    });
+    const post = (path: string, body: unknown, origin: string) =>
+      worker.fetch(
+        new Request(`${ORIGIN}${path}`, {
+          method: "POST",
+          headers: {
+            "x-dev-identity": OWNER,
+            cookie: "CF_Authorization=access-session",
+            "content-type": "application/json",
+            origin,
+          },
+          body: JSON.stringify(body),
+        }),
+        env,
+      );
+    const approve = (origin: string) =>
+      post("/auth/device/approve", { userCode: "ORIGINCODE" }, origin);
+    const revoke = (origin: string) =>
+      post("/auth/mcp/revoke-client", { client_id: clientId }, origin);
+
+    expect((await approve("https://evil.example")).status).toBe(403);
+    expect((await revoke("https://evil.example")).status).toBe(403);
+    expect(await state()).toEqual({ device: "pending", consents: 1 });
+
+    // Approval reads only Better Auth's own session cookie, so from this origin it
+    // passes the origin check and stops at the session check.
+    expect((await approve(ORIGIN)).status).toBe(401);
+    expect((await revoke(ORIGIN)).status).toBe(200);
+    expect(await state()).toEqual({ device: "pending", consents: 0 });
+  });
+});
