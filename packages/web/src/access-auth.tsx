@@ -33,6 +33,19 @@ const renewalUrl = (): string => {
   return `${url.pathname}${url.search}${url.hash}`;
 };
 
+/**
+ * `reauth=1` only steers one navigation past the service worker to Access.
+ * Once this document has loaded from the network it has done its job, so a
+ * later reload, such as the update coordinator recovering this document, gets
+ * the worker's shell instead of another network document (#223).
+ */
+export const dropRenewalMarker = (): void => {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("reauth") !== "1") return;
+  url.searchParams.delete("reauth");
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+};
+
 const renewedRecently = (): boolean => {
   try {
     const last = Number(window.sessionStorage.getItem(RENEWAL_KEY) ?? "0");
@@ -77,15 +90,6 @@ const AccessProbeProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     if (session?.status === "signedOut" && navigator.onLine) renewOnce();
-    if (session?.status !== "ready") return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("reauth") !== "1") return;
-    url.searchParams.delete("reauth");
-    window.history.replaceState(
-      window.history.state,
-      "",
-      `${url.pathname}${url.search}${url.hash}`,
-    );
   }, [session]);
 
   return <>{children}</>;

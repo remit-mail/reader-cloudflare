@@ -25,8 +25,8 @@ const run = async (command: string, args: string[], cwd = root, env = process.en
 const workers = [];
 let activePort = 8792;
 const proxy = createServer((incoming, outgoing) => {
-  if (incoming.method === "POST" && incoming.url === "/__e2e/upgrade") {
-    activePort = 8793;
+  if (incoming.method === "POST" && incoming.url?.startsWith("/__e2e/")) {
+    activePort = incoming.url === "/__e2e/baseline" ? 8792 : 8793;
     outgoing.end();
     return;
   }

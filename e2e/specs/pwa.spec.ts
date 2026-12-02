@@ -95,10 +95,14 @@ test("Access expiry renews through the network with an active SW", async ({ page
   }, RENEWAL_KEY);
   const response = await navigation;
   expect(response?.fromServiceWorker()).toBe(false);
-  expect(new URL(page.url()).searchParams.get("reauth")).toBe("1");
+  expect(new URL(response?.url() ?? "").searchParams.get("reauth")).toBe("1");
+  // The renewal guard holds, so the remembered session settles signed out.
+  await expect(
+    page.getByRole("alertdialog").getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
   expect(new URL(page.url()).searchParams.get("from")).toBe("mail");
   expect(new URL(page.url()).hash).toBe("#security");
-  await expect(page.getByRole("link", { name: "Sign in again", exact: true })).toBeVisible();
   expired = false;
   await page.reload();
   await expect(security).toBeVisible();
@@ -115,7 +119,7 @@ test("Sign in again reaches the network with an active SW", async ({ page }) => 
   await signIn.click();
   const response = await navigation;
   expect(response?.fromServiceWorker()).toBe(false);
-  expect(new URL(page.url()).searchParams.get("reauth")).toBe("1");
+  expect(new URL(response?.url() ?? "").searchParams.get("reauth")).toBe("1");
 });
 
 test("the shared Sign in control renews Access once without signing out", async ({
