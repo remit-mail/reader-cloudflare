@@ -173,6 +173,18 @@ const failed =
 
 type Serve = (request: Request, env: Env, tenant: Tenant) => Promise<Response>;
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+// Access sends its cookie on cross-site requests, and the API reads a text/plain
+// body as JSON, so a write must come from this origin. Browsers always send
+// Origin on a cross-origin write; clients without one carry no browser cookie.
+const crossOriginWrite = (request: Request): boolean => {
+  const origin = request.headers.get("origin");
+  return (
+    !SAFE_METHODS.has(request.method) && origin !== null && origin !== new URL(request.url).origin
+  );
+};
+
 const serveApi: Serve = async (request, env, tenant) => {
   if (request.body !== null) {
     const size = contentLengthOf(request);
@@ -196,6 +208,10 @@ const authenticated = async (
   path: string,
   serve: Serve,
 ): Promise<Response> => {
+  if (crossOriginWrite(request)) {
+    log.warn("cross-origin write refused", { path });
+    return apiError(403, "CrossOriginRefused", "Writes must come from this origin");
+  }
   const result = await requireTenant(request, env, {
     recordEmail: path !== "/api/session" && path !== IMAGE_PROXY_PATH,
   });
