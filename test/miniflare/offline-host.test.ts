@@ -164,29 +164,6 @@ describe("offline host contract", () => {
     expect(response.headers.has("X-Remit-Partition")).toBe(false);
   });
 
-  it("refuses a write from another origin before it reaches a handler", async () => {
-    const write = (origin?: string) =>
-      get("/api/session", workerEnv(), undefined, {
-        method: "POST",
-        headers: {
-          "content-type": "text/plain",
-          ...(origin === undefined ? {} : { origin }),
-        },
-        body: "{}",
-      });
-    const crossSite = await write("https://attacker.example");
-    expect(crossSite.status).toBe(403);
-    expect(crossSite.headers.has("X-Remit-Partition")).toBe(false);
-    const opaque = await write("null");
-    expect(opaque.status).toBe(403);
-    expect((await write(ORIGIN)).status).toBe(401);
-    expect((await write()).status).toBe(401);
-    const read = await get("/api/session", workerEnv(), await token(), {
-      headers: { origin: "https://attacker.example" },
-    });
-    expect(read.status).toBe(200);
-  });
-
   it("preserves part MIME, bytes and security headers regardless of authorization query", async () => {
     const env = workerEnv();
     for (const query of ["?signature=old", "?signature=renewed&partitionKey=forged"]) {

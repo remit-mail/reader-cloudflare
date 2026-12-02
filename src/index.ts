@@ -175,14 +175,16 @@ type Serve = (request: Request, env: Env, tenant: Tenant) => Promise<Response>;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-// Access sends its cookie on cross-site requests, and the API reads a text/plain
-// body as JSON, so a write must come from this origin. Browsers always send
-// Origin on a cross-origin write; clients without one carry no browser cookie.
+// Access sends its cookie on cross-site requests, so a browser write must come
+// from this origin. A request without Origin goes on to authentication. The MCP
+// pages render no-referrer, so their own form posts send Origin: null; only
+// Sec-Fetch-Site, which no page can set, tells those from an opaque cross-site origin.
 const crossOriginWrite = (request: Request): boolean => {
+  if (SAFE_METHODS.has(request.method)) return false;
   const origin = request.headers.get("origin");
-  return (
-    !SAFE_METHODS.has(request.method) && origin !== null && origin !== new URL(request.url).origin
-  );
+  if (origin === null) return false;
+  if (origin === "null") return request.headers.get("sec-fetch-site") !== "same-origin";
+  return origin !== new URL(request.url).origin;
 };
 
 const serveApi: Serve = async (request, env, tenant) => {
