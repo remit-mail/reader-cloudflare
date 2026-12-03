@@ -19,7 +19,7 @@ const served = (object: R2ObjectBody, headers: Record<string, string> = {}): Res
   new Response(object.body, {
     headers: {
       "content-type": object.httpMetadata?.contentType ?? UNTYPED,
-      "cache-control": "private, max-age=3600",
+      "cache-control": "private, no-cache",
       "content-security-policy": SANDBOX,
       "x-content-type-options": "nosniff",
       ...headers,

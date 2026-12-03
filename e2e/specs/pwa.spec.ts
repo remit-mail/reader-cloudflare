@@ -138,7 +138,7 @@ test("the shared Sign in control renews Access once without signing out", async 
   const renewals: string[] = [];
   context.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.pathname === "/sign-out") signOutRequests.push(request.url());
+    if (url.pathname === "/signout") signOutRequests.push(request.url());
     if (request.isNavigationRequest() && url.searchParams.get("reauth") === "1") {
       renewals.push(request.url());
     }

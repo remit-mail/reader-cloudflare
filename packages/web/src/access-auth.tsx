@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react
 
 const IDENTITY_URL = "/cdn-cgi/access/get-identity";
 const LOGIN_ORIGIN: string = import.meta.env.VITE_LOGIN_ORIGIN;
-const LOGOUT_URL = `${LOGIN_ORIGIN}/sign-out`;
+const LOGOUT_URL = "/signout";
 export const SECURITY_URL = `${LOGIN_ORIGIN}/security`;
 export const PEOPLE_URL = `${LOGIN_ORIGIN}/admin`;
 export const SESSION_URL = "/api/session";

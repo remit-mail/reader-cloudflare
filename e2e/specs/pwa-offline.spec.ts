@@ -447,7 +447,7 @@ test("a different server partition wipes the previous tenant before reauthentica
   await expect(page.getByRole("link", { name: SUBJECT, exact: true })).toHaveCount(0);
 });
 
-test("offline logout purges downloads before leaving for the login Worker", async ({
+test("offline logout purges downloads before the sign-out navigation", async ({
   context,
   page,
 }) => {
@@ -459,9 +459,9 @@ test("offline logout purges downloads before leaving for the login Worker", asyn
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await context.setOffline(true);
   // Inspect from another tab: evaluating the navigating page while its request
-  // is paused deadlocks Chromium's navigation. Keep the external hop local.
-  await context.route("http://127.0.0.1:8791/sign-out", (route) => route.abort());
-  const logout = page.waitForRequest("http://127.0.0.1:8791/sign-out");
+  // is paused deadlocks Chromium's navigation. Keep the sign-out hop local.
+  await context.route("**/signout", (route) => route.abort());
+  const logout = page.waitForRequest((request) => new URL(request.url()).pathname === "/signout");
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await logout;
   await wiped(observer);

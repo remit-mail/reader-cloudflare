@@ -172,7 +172,7 @@ describe("offline host contract", () => {
       expect(await response.text()).toBe("mail bytes");
       expect(response.headers.get("X-Remit-Partition")).toBe(PARTITION);
       expect(response.headers.get("Content-Type")).toBe("text/html; charset=iso-8859-1");
-      expect(response.headers.get("Cache-Control")).toBe("private, max-age=3600");
+      expect(response.headers.get("Cache-Control")).toBe("private, no-cache");
       expect(response.headers.get("Content-Security-Policy")).toBe(
         "sandbox; default-src 'none'; img-src * data:; style-src 'unsafe-inline'",
       );
@@ -235,6 +235,16 @@ describe("offline host contract", () => {
     expect(foreign.status).toBe(404);
     expect(foreign.headers.get("Cache-Control")).toContain("no-store");
     expect(env.MAIL.get).not.toHaveBeenCalled();
+  });
+
+  it("wipes the origin's offline data on sign-out and hands on to the login Worker", async () => {
+    const response = await get("/signout", {
+      ...workerEnv(),
+      LOGIN_ORIGIN: "https://login.remit.test",
+    });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe("https://login.remit.test/sign-out");
+    expect(response.headers.get("Clear-Site-Data")).toBe('"cache", "storage"');
   });
 
   it("does not label the SPA shell with data provenance", async () => {
