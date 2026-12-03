@@ -38,15 +38,17 @@ interface AccessClaims {
 
 interface KeySet {
   readonly keys: ReadonlyMap<string, CryptoKey>;
-  readonly expiresAt: number;
+  readonly fetchedAt: number;
 }
 
 const JWKS_TTL_MS = 5 * 60 * 1000;
+const UNKNOWN_KID_TTL_MS = 30 * 1000;
 const CLOCK_SKEW_S = 60;
 const HEADER = "cf-access-jwt-assertion";
 const COOKIE = "CF_Authorization";
 
 const keySets = new Map<string, KeySet>();
+const refetches = new Map<string, Promise<KeySet>>();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -131,19 +133,27 @@ const fetchKeySet = async (teamDomain: string): Promise<KeySet> => {
     );
     keys.set(jwk.kid, key);
   }
-  const keySet = { keys, expiresAt: Date.now() + JWKS_TTL_MS };
+  const keySet = { keys, fetchedAt: Date.now() };
   keySets.set(teamDomain, keySet);
   return keySet;
 };
 
+const refetchKeySet = (teamDomain: string): Promise<KeySet> => {
+  const inFlight = refetches.get(teamDomain);
+  if (inFlight !== undefined) return inFlight;
+  const refetch = fetchKeySet(teamDomain).finally(() => refetches.delete(teamDomain));
+  refetches.set(teamDomain, refetch);
+  return refetch;
+};
+
 const findKey = async (teamDomain: string, kid: string): Promise<CryptoKey | undefined> => {
   const cached = keySets.get(teamDomain);
-  if (cached !== undefined && cached.expiresAt > Date.now()) {
+  if (cached !== undefined) {
     const key = cached.keys.get(kid);
-    if (key !== undefined) return key;
+    const ttl = key === undefined ? UNKNOWN_KID_TTL_MS : JWKS_TTL_MS;
+    if (cached.fetchedAt + ttl > Date.now()) return key;
   }
-  const fresh = await fetchKeySet(teamDomain);
-  return fresh.keys.get(kid);
+  return (await refetchKeySet(teamDomain)).keys.get(kid);
 };
 
 const denied = (reason: string): { readonly ok: false; readonly reason: string } => ({
