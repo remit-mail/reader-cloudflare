@@ -5,7 +5,7 @@ import {
   buildExportArchiveKey,
   buildOutboxAttachmentKey,
 } from "@remit/storage-service";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { r2Storage } from "../../src/api/storage";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
@@ -17,11 +17,12 @@ const AUD = "offline-host-audience";
 const ORIGIN = "https://app.remit.test";
 const bodyKey = buildBodyPartKey(PARTITION, "account", "message", "1.2");
 let signingKey: CryptoKey;
+const publishedKids = ["offline-key"];
 
 const encoded = (value: unknown): string =>
   btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-const token = async (sub = SUBJECT, extra = {}): Promise<string> => {
-  const unsigned = `${encoded({ alg: "RS256", kid: "offline-key" })}.${encoded({ sub, email: "reader@remit.test", iss: `https://${TEAM}`, aud: AUD, exp: Date.now() / 1000 + 300, ...extra })}`;
+const token = async (sub = SUBJECT, extra = {}, kid = "offline-key"): Promise<string> => {
+  const unsigned = `${encoded({ alg: "RS256", kid })}.${encoded({ sub, email: "reader@remit.test", iss: `https://${TEAM}`, aud: AUD, exp: Date.now() / 1000 + 300, ...extra })}`;
   const signature = await crypto.subtle.sign(
     "RSASSA-PKCS1-v1_5",
     signingKey,
@@ -78,12 +79,14 @@ beforeAll(async () => {
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       expect(String(input)).toBe(`https://${TEAM}/cdn-cgi/access/certs`);
-      return Response.json({ keys: [{ ...jwk, kid: "offline-key" }] });
+      return Response.json({ keys: publishedKids.map((kid) => ({ ...jwk, kid })) });
     }),
   );
 });
 
 afterAll(() => vi.unstubAllGlobals());
+
+const jwksFetches = (): number => vi.mocked(fetch).mock.calls.length;
 
 describe("offline host contract", () => {
   it("returns only the derived partition with no storage calls", async () => {
@@ -241,5 +244,31 @@ describe("offline host contract", () => {
     const response = await get("/", workerEnv());
     expect(response.status).toBe(200);
     expect(response.headers.has("X-Remit-Partition")).toBe(false);
+  });
+});
+
+describe("Access signing key refresh", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("refreshes on the first sight of a kid rotated in while the old set is fresh", async () => {
+    expect((await get("/api/session", workerEnv(), await token())).status).toBe(200);
+    const before = jwksFetches();
+    publishedKids.push("rotated-key");
+    const rotated = await token(SUBJECT, {}, "rotated-key");
+    expect((await get("/api/session", workerEnv(), rotated)).status).toBe(200);
+    expect(jwksFetches()).toBe(before + 1);
+  });
+
+  it("refreshes a missed kid again only after the miss window", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const before = jwksFetches();
+    const late = await token(SUBJECT, {}, "late-key");
+    expect((await get("/api/session", workerEnv(), late)).status).toBe(401);
+    expect((await get("/api/session", workerEnv(), late)).status).toBe(401);
+    expect(jwksFetches()).toBe(before + 1);
+    publishedKids.push("late-key");
+    vi.advanceTimersByTime(30_000);
+    expect((await get("/api/session", workerEnv(), late)).status).toBe(200);
+    expect(jwksFetches()).toBe(before + 2);
   });
 });
