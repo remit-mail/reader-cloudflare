@@ -12,6 +12,7 @@ locals {
     "${var.app_hostname}/auth/device/code",
     "${var.app_hostname}/auth/jwks",
     "${var.app_hostname}/mcp",
+    "${var.app_hostname}/signout",
   ], [for path in keys(jsondecode(file("${path.module}/../src/pwa-assets.json"))) : "${var.app_hostname}${path}"])
 }
 

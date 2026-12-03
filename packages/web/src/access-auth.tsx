@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react
 
 const IDENTITY_URL = "/cdn-cgi/access/get-identity";
 const LOGIN_ORIGIN: string = import.meta.env.VITE_LOGIN_ORIGIN;
-const LOGOUT_URL = "/signout";
+const SIGN_OUT_URL = "/signout";
 export const SECURITY_URL = `${LOGIN_ORIGIN}/security`;
 export const PEOPLE_URL = `${LOGIN_ORIGIN}/admin`;
 export const SESSION_URL = "/api/session";
@@ -129,8 +129,13 @@ const AccessSessionGate = ({ children }: { children: ReactNode }) => {
   );
 };
 
+// A same-origin form post: the Worker refuses a cross-site one before it wipes.
 const signOut = async (): Promise<void> => {
-  window.location.assign(LOGOUT_URL);
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = SIGN_OUT_URL;
+  document.body.append(form);
+  form.submit();
 };
 
 const AccessAccount = ({ children }: AuthAccountProps) => {

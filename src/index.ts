@@ -237,7 +237,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     }
     return servePublic(request, env, callback.tenantId);
   }
-  if (url.pathname === SIGN_OUT_PATH && request.method === "GET") return serveSignOut(env);
+  if (url.pathname === SIGN_OUT_PATH) return serveSignOut(request, env);
   if (url.pathname === LOGIN_MAIL_PATH) return serveLoginMail(request, env);
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);

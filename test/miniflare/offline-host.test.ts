@@ -237,14 +237,23 @@ describe("offline host contract", () => {
     expect(env.MAIL.get).not.toHaveBeenCalled();
   });
 
-  it("wipes the origin's offline data on sign-out and hands on to the login Worker", async () => {
-    const response = await get("/signout", {
-      ...workerEnv(),
-      LOGIN_ORIGIN: "https://login.remit.test",
-    });
-    expect(response.status).toBe(302);
-    expect(response.headers.get("Location")).toBe("https://login.remit.test/sign-out");
-    expect(response.headers.get("Clear-Site-Data")).toBe('"cache", "storage"');
+  it("wipes the HTTP cache and hands on to the login Worker only on a same-origin sign-out post", async () => {
+    const env = { ...workerEnv(), LOGIN_ORIGIN: "https://login.remit.test" };
+    const signOut = (init: RequestInit) => get("/signout", env, undefined, init);
+
+    const signedOut = await signOut({ method: "POST", headers: { origin: ORIGIN } });
+    expect(signedOut.status).toBe(303);
+    expect(signedOut.headers.get("Location")).toBe("https://login.remit.test/sign-out");
+    expect(signedOut.headers.get("Clear-Site-Data")).toBe('"cache"');
+
+    for (const refused of [
+      await signOut({ method: "POST", headers: { origin: "https://attacker.example" } }),
+      await signOut({ method: "GET" }),
+    ]) {
+      expect(refused.status).toBe(403);
+      expect(refused.headers.has("Clear-Site-Data")).toBe(false);
+      expect(refused.headers.has("Location")).toBe(false);
+    }
   });
 
   it("does not label the SPA shell with data provenance", async () => {

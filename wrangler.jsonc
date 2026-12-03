@@ -27,6 +27,7 @@
       "/apps",
       "/manifest.webmanifest",
       "/sw.js",
+      "/signout",
       "/apple-touch-icon.png",
       "/favicon.ico",
       // Reject unknown icons before Assets can serve the SPA shell.
@@ -249,6 +250,7 @@
           "/apps",
           "/manifest.webmanifest",
           "/sw.js",
+          "/signout",
           "/apple-touch-icon.png",
           "/favicon.ico",
           // Reject unknown icons before Assets can serve the SPA shell.

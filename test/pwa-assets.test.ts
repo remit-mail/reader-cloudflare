@@ -82,6 +82,7 @@ describe("installation asset responses", () => {
       "/auth/device/code",
       "/auth/jwks",
       "/mcp",
+      "/signout",
     ].map((path) => `\${var.app_hostname}${path}`);
     assert.deepEqual(paths.sort(), expected.sort());
     assert.ok(
