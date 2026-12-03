@@ -89,6 +89,7 @@ export class DefaultTenant extends DurableObject<TestEnv> {
     if (route.kind === "NotFound") return new Response(null, { status: 404 });
     const [served, targetEmail] =
       route.kind === "Person" ? [route.request, route.email] : [request, email];
+    const audited: string[] = [];
     const response = await serveUserRequest(
       served,
       identity,
@@ -96,13 +97,19 @@ export class DefaultTenant extends DurableObject<TestEnv> {
       client,
       "miniflare-test",
       {
-        login,
+        login: {
+          writeAudit: async (record: OperatorAuditRecord) => {
+            await login.writeAudit(record);
+            audited.push(record.address);
+          },
+        },
         targetEmail,
       },
       deriveAccountConfigId(route.kind === "Person" ? route.tenantId : identity.sub),
     );
     const answered = new Response(response.body, response);
     answered.headers.set("x-account-config-read", accountConfigIds.join(","));
+    answered.headers.set("x-audited-address", audited.join(","));
     return answered;
   }
 }

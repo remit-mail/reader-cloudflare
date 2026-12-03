@@ -72,6 +72,26 @@ describe("person settings", () => {
     expect(unknown.headers.has("X-Remit-Partition")).toBe(false);
   });
 
+  it("audits the connecting address, not a client-supplied one", async () => {
+    await seedTenant("access-subject-of-a-person", "person@remit.test");
+
+    const patched = await SELF.fetch(
+      "http://example.test/api/people/login-id-of-a-person/settings",
+      {
+        method: "PATCH",
+        headers: {
+          ...OPERATOR_HEADERS,
+          "content-type": "application/json",
+          "cf-connecting-ip": "192.0.2.10",
+          "x-remit-client-ip": "198.51.100.66",
+        },
+        body: JSON.stringify({}),
+      },
+    );
+
+    expect(patched.headers.get("x-audited-address")).toBe("192.0.2.10");
+  });
+
   it("hides another operator's settings", async () => {
     await seedTenant("access-subject-of-another-operator", "other-operator@remit.test");
     const settings = "http://example.test/api/people/login-id-of-another-operator/settings";

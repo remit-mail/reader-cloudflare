@@ -64,7 +64,7 @@ const servedApi = (): ReturnType<typeof serveApi<QueueName>> => {
 export const ANONYMOUS: HandlerIdentity = { kind: "anonymous" };
 
 const clientIpOf = (request: Request): string =>
-  request.headers.get("x-remit-client-ip") ?? request.headers.get("cf-connecting-ip") ?? "unknown";
+  request.headers.get("cf-connecting-ip") ?? "unknown";
 
 const PERSON_SETTINGS = /^\/people\/([^/]+)\/settings(?:\/(classification-provider))?$/;
 
