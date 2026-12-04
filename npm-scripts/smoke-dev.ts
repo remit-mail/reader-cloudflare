@@ -157,8 +157,10 @@ const toolNames = Array.isArray(mcpTools.result?.tools)
   ? mcpTools.result.tools.map((tool: { name?: unknown }) => tool.name)
   : [];
 check(
-  "mcp lists the mailbox tools",
-  mcpTools.status === 200 && toolNames.includes("list_mailboxes"),
+  "mcp lists the mailbox and send tools",
+  mcpTools.status === 200 &&
+    toolNames.includes("list_mailboxes") &&
+    toolNames.includes("send_outbox_message"),
   `POST /api/mcp tools/list answered ${mcpTools.status} with tools ${JSON.stringify(toolNames)}`,
 );
 
@@ -186,6 +188,44 @@ check(
   missingDrafts.length === 0,
   `missing ${missingDrafts.map((d) => d.subject).join(", ")}`,
 );
+
+let mcpCallId = 3;
+const callTool = async (
+  name: string,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> => {
+  const called = await callAgentMcp(
+    { id: mcpCallId++, method: "tools/call", params: { name, arguments: args } },
+    { "mcp-protocol-version": MCP_PROTOCOL_VERSION },
+  );
+  const content = called.result?.content as readonly { text?: string }[] | undefined;
+  const text = content?.[0]?.text;
+  check(
+    `mcp ${name}`,
+    called.status === 200 && called.result?.isError !== true && text !== undefined,
+    `POST /api/mcp tools/call ${name} answered ${called.status} with result ${JSON.stringify(called.result)}`,
+  );
+  return JSON.parse(text as string) as Record<string, unknown>;
+};
+
+const draft = await callTool("create_outbox_message", {
+  accountId: outbox.items[0]?.accountId,
+  toAddresses: ["smoke@example.com"],
+  subject: `MCP smoke ${process.env.WORKERS_CI_COMMIT_SHA ?? started}`,
+  textBody: "Never sent.\n",
+});
+const { outboxMessageId } = draft;
+const attachment = await callTool("mint_outbox_attachment", {
+  outboxMessageId,
+  filename: "smoke.txt",
+  contentType: "text/plain",
+  contentBase64: Buffer.from("smoke\n").toString("base64"),
+});
+await callTool("complete_outbox_attachment", {
+  outboxMessageId,
+  outboxAttachmentId: attachment.outboxAttachmentId,
+});
+await callTool("delete_outbox_message", { outboxMessageId });
 
 const calendars = await must("calendar list", calendarOperationsListCalendars());
 const calendar = calendars.items.find((item) => item.urlSegment === CALENDAR.urlSegment);
