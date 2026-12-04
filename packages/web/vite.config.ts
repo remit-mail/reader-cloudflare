@@ -9,7 +9,15 @@ export default defineConfig(
     commit,
     pwa: {
       enabled: true,
-      navigationDenylist: ["/consent", "/device", "/apps"],
+      navigationDenylist: [
+        "/consent",
+        "/device",
+        "/apps",
+        "/exports/",
+        "/mcp",
+        "/.well-known/",
+        "/icons/",
+      ],
       beforePrecache: copyMcpPageAssets,
     },
     runtimeConfig: {

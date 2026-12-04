@@ -43,7 +43,8 @@ remit reader on Cloudflare Workers. A TypeScript Worker in `src/`, configured by
 | `npm run check`                    | Biome format and lint check                                                                        |
 | `npm run typecheck`                | `tsc` over `src` and every package, against declarations `build:vendor-types` emits                |
 | `npm run smoke:config-import`      | Runs the bundled Worker in Miniflare and imports a config file (default: the golden v1)            |
-| `npm run ci`                       | `check`, `check:no-config`, `check:retries`, `typecheck`, then `test`; run before push             |
+| `npm run ci`                       | `check`, `check:no-config`, `check:retries`, `check:host-paths`, `typecheck`, `test`               |
+| `npm run check:host-paths`         | Fails when `run_worker_first`, `navigationDenylist`, the PWA and Access public paths disagree      |
 | `npm run test`                     | vitest on `@cloudflare/vitest-plugin` for the login Worker in `packages/login`                     |
 | `npm run check:no-config`          | Fails on an account id, Access value, e-mail or deploy config value in git                         |
 | `npm run e2e`                      | reader's Dovecot and Mailpit, `wrangler dev --env e2e`, Playwright; `E2E_SLOT` names it            |
