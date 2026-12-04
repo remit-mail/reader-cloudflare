@@ -1,6 +1,6 @@
 import { api } from "@remit/backend/api";
 import { identityOf, isOperator, requireTenant, type Tenant } from "./access";
-import { API_BODY_MAX_BYTES, RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
+import { RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
 import {
   API_ROOT,
   CALENDAR_FEED_ROOT,
@@ -16,11 +16,9 @@ import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import {
   apiError,
-  contentLengthOf,
-  lengthRequired,
-  payloadTooLarge,
   quotaExceeded,
   rateLimited,
+  refusedApiBody,
   unauthorized,
   withPartition,
 } from "./http";
@@ -189,14 +187,6 @@ const crossOriginWrite = (request: Request): boolean => {
   return origin !== new URL(request.url).origin;
 };
 
-const refusedApiBody = (request: Request): Response | undefined => {
-  if (request.body === null) return undefined;
-  const size = contentLengthOf(request);
-  if (size === undefined) return lengthRequired("an API request body");
-  if (size > API_BODY_MAX_BYTES) return payloadTooLarge("An API request body", API_BODY_MAX_BYTES);
-  return undefined;
-};
-
 const serveApi: Serve = async (request, env, tenant) => {
   const refused = refusedApiBody(request);
   if (refused !== undefined) return refused;
@@ -294,12 +284,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     );
   }
   if (url.pathname === CLIENT_ERROR_PATH) {
-    return authenticated(
-      request,
-      env,
-      url.pathname,
-      async (request) => refusedApiBody(request) ?? serveClientError(request),
-    );
+    return authenticated(request, env, url.pathname, serveClientError);
   }
   if (url.pathname.startsWith("/api/")) {
     return authenticated(request, env, url.pathname, serveApi);

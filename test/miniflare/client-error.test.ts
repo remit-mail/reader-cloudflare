@@ -1,3 +1,4 @@
+import { env as testEnv } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commit } from "../../src/commit";
 import type { Env } from "../../src/env";
@@ -13,21 +14,21 @@ const BEACON = {
   clientTime: "2026-12-04T10:00:00.000Z",
 };
 
-const forbidden = (): never => {
-  throw new Error("a beacon must not touch D1");
-};
-
 const env = {
-  DB: { batch: forbidden, prepare: forbidden },
+  DB: (testEnv as unknown as { DB: D1Database }).DB,
   ACCESS_DEV_IDENTITY: EMAIL,
   TENANT_RATE_LIMIT: { limit: async () => ({ success: true }) },
 } as unknown as Env;
 
-const report = (beacon: unknown, headers: Record<string, string> = {}): Promise<Response> => {
+const report = (
+  beacon: unknown,
+  headers: Record<string, string> = {},
+  method = "POST",
+): Promise<Response> => {
   const body = JSON.stringify(beacon);
   return worker.fetch(
     new Request("http://localhost/api/client-errors", {
-      method: "POST",
+      method,
       headers: {
         "content-type": "application/json",
         "content-length": String(new TextEncoder().encode(body).length),
@@ -78,6 +79,10 @@ describe("client error beacon", () => {
       },
     ]);
     for (const line of lines()) expect(line).not.toHaveProperty("tenantId");
+    expect(lines().find((line) => line.event === "http.response")).toMatchObject({
+      status: 204,
+      d1Queries: 0,
+    });
   });
 
   it("refuses a concrete path as the route without logging", async () => {
@@ -85,6 +90,12 @@ describe("client error beacon", () => {
     const response = await report({ ...BEACON, route: "/mail/alice/payroll" });
     expect(response.status).toBe(400);
     expect(clientErrors(lines())).toEqual([]);
+  });
+
+  it("answers a body-bearing PUT with 405 before the size check", async () => {
+    const response = await report(BEACON, { "content-length": "" }, "PUT");
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("POST");
   });
 
   it("refuses a foreign origin before logging", async () => {
