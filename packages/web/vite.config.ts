@@ -2,6 +2,7 @@ import { webClientPreset } from "@remit/web-client/vite-preset";
 import { defineConfig } from "vite";
 import { copyMcpPageAssets } from "../../npm-scripts/mcp-pages.ts";
 import { commit } from "../../src/commit.ts";
+import navigationDenylist from "./navigation-denylist.json" with { type: "json" };
 
 export default defineConfig(
   webClientPreset({
@@ -9,15 +10,7 @@ export default defineConfig(
     commit,
     pwa: {
       enabled: true,
-      navigationDenylist: [
-        "/consent",
-        "/device",
-        "/apps",
-        "/exports/",
-        "/mcp",
-        "/.well-known/",
-        "/icons/",
-      ],
+      navigationDenylist,
       beforePrecache: copyMcpPageAssets,
     },
     runtimeConfig: {
