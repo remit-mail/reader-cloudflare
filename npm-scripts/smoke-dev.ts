@@ -10,7 +10,7 @@ import PWA_ASSETS from "../src/pwa-assets.json";
 import { accessHeaders, connect, must, succeeds } from "./dev-api.ts";
 import { CALENDAR, DRAFTS, WEEKLY_SUMMARY } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
-import { callMcp, MCP_PROTOCOL_VERSION } from "./smoke-mcp.ts";
+import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
@@ -119,42 +119,29 @@ check(
   `POST /mcp without a bearer answered ${mcpChallenge.status} with WWW-Authenticate ${JSON.stringify(challenge)}`,
 );
 
-const callAgentMcp = async (
-  body: Record<string, unknown>,
-  headers: Record<string, string> = {},
-): Promise<{ status: number; result: Record<string, unknown> | undefined }> => {
-  const response = await callMcp(
+let mcpCallId = 0;
+const agentMcp: McpCaller = (method, params) =>
+  callMcp(
     new URL("/api/mcp", target.appUrl),
-    {
-      ...accessHeaders(target),
-      ...headers,
-    },
-    body,
+    { ...accessHeaders(target), "mcp-protocol-version": MCP_PROTOCOL_VERSION },
+    { id: ++mcpCallId, method, params },
   );
-  return { status: response.status, result: response.body?.result };
-};
 
-const initialized = await callAgentMcp({
-  id: 1,
-  method: "initialize",
-  params: {
-    protocolVersion: MCP_PROTOCOL_VERSION,
-    capabilities: {},
-    clientInfo: { name: "smoke", version: "0" },
-  },
+const initialized = await agentMcp("initialize", {
+  protocolVersion: MCP_PROTOCOL_VERSION,
+  capabilities: {},
+  clientInfo: { name: "smoke", version: "0" },
 });
 check(
   "mcp initializes for the agent token",
-  initialized.status === 200 && initialized.result?.serverInfo !== undefined,
-  `POST /api/mcp initialize answered ${initialized.status} with result ${JSON.stringify(initialized.result)}`,
+  initialized.status === 200 && initialized.body?.result?.serverInfo !== undefined,
+  `POST /api/mcp initialize answered ${initialized.status} with result ${JSON.stringify(initialized.body?.result)}`,
 );
 
-const mcpTools = await callAgentMcp(
-  { id: 2, method: "tools/list" },
-  { "mcp-protocol-version": MCP_PROTOCOL_VERSION },
-);
-const toolNames = Array.isArray(mcpTools.result?.tools)
-  ? mcpTools.result.tools.map((tool: { name?: unknown }) => tool.name)
+const mcpTools = await agentMcp("tools/list");
+const listedTools = mcpTools.body?.result?.tools;
+const toolNames = Array.isArray(listedTools)
+  ? listedTools.map((tool: { name?: unknown }) => tool.name)
   : [];
 check(
   "mcp lists the mailbox and send tools",
@@ -189,43 +176,27 @@ check(
   `missing ${missingDrafts.map((d) => d.subject).join(", ")}`,
 );
 
-let mcpCallId = 3;
-const callTool = async (
-  name: string,
-  args: Record<string, unknown>,
-): Promise<Record<string, unknown>> => {
-  const called = await callAgentMcp(
-    { id: mcpCallId++, method: "tools/call", params: { name, arguments: args } },
-    { "mcp-protocol-version": MCP_PROTOCOL_VERSION },
-  );
-  const content = called.result?.content as readonly { text?: string }[] | undefined;
-  const text = content?.[0]?.text;
-  check(
-    `mcp ${name}`,
-    called.status === 200 && called.result?.isError !== true && text !== undefined,
-    `POST /api/mcp tools/call ${name} answered ${called.status} with result ${JSON.stringify(called.result)}`,
-  );
-  return JSON.parse(text as string) as Record<string, unknown>;
-};
-
-const draft = await callTool("create_outbox_message", {
+const draft = await callTool(agentMcp, "create_outbox_message", {
   accountId: outbox.items[0]?.accountId,
   toAddresses: ["smoke@example.com"],
   subject: `MCP smoke ${process.env.WORKERS_CI_COMMIT_SHA ?? started}`,
   textBody: "Never sent.\n",
 });
 const { outboxMessageId } = draft;
-const attachment = await callTool("mint_outbox_attachment", {
-  outboxMessageId,
-  filename: "smoke.txt",
-  contentType: "text/plain",
-  contentBase64: Buffer.from("smoke\n").toString("base64"),
-});
-await callTool("complete_outbox_attachment", {
-  outboxMessageId,
-  outboxAttachmentId: attachment.outboxAttachmentId,
-});
-await callTool("delete_outbox_message", { outboxMessageId });
+try {
+  const attachment = await callTool(agentMcp, "mint_outbox_attachment", {
+    outboxMessageId,
+    filename: "smoke.txt",
+    contentType: "text/plain",
+    contentBase64: Buffer.from("smoke\n").toString("base64"),
+  });
+  await callTool(agentMcp, "complete_outbox_attachment", {
+    outboxMessageId,
+    outboxAttachmentId: attachment.outboxAttachmentId,
+  });
+} finally {
+  await callTool(agentMcp, "delete_outbox_message", { outboxMessageId });
+}
 
 const calendars = await must("calendar list", calendarOperationsListCalendars());
 const calendar = calendars.items.find((item) => item.urlSegment === CALENDAR.urlSegment);
