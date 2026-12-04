@@ -12,6 +12,7 @@ const SUBJECT = "Mail retained after Access expires";
 const BODY = "These downloaded bytes survive a cold offline launch.";
 const IMAGE_URL = "https://images.remit.test/pixel.png?token=private";
 let messageId: string;
+let contentUrl: string;
 let partitionKey: string;
 let account: ImapAccount;
 
@@ -51,7 +52,8 @@ const stored = (page: Page) =>
     }
   });
 
-const downloaded = async (page: Page, id = messageId, body = BODY) => {
+const downloaded = async (page: Page, id = messageId, body = BODY, url = contentUrl) => {
+  const { origin, pathname } = new URL(url);
   await page.goto(`/downloads/${id}`);
   await shellReady(page);
   await expect
@@ -62,7 +64,11 @@ const downloaded = async (page: Page, id = messageId, body = BODY) => {
   await readBody(page, body);
   await expect
     .poll(
-      async () => (await stored(page)).records.some(({ key }) => String(key).startsWith("part:")),
+      async () =>
+        (await stored(page)).records.some(
+          ({ key }) =>
+            String(key).startsWith("part:") && String(key).endsWith(`:${origin}${pathname}`),
+        ),
       poll,
     )
     .toBe(true);
@@ -138,7 +144,7 @@ const syncMessage = async (subject: string, body: string, extraHtml = "") => {
 
 test.beforeAll(async () => {
   account = await connectImapAccount(json);
-  ({ messageId } = await syncMessage(
+  ({ messageId, contentUrl } = await syncMessage(
     SUBJECT,
     BODY,
     `<img alt="external test image" src="${IMAGE_URL}">`,
@@ -467,10 +473,7 @@ test("offline logout purges downloads before leaving for the login Worker", asyn
 
 // The edge answers an expired Access session with a 302 to its login page; under
 // `redirect: "manual"` that is an opaque redirect, never a 200 page.
-test("an Access login redirect cannot replace downloaded app content", async ({
-  context,
-  page,
-}) => {
+test("an Access login redirect is not stored as a mail part", async ({ context, page }) => {
   await page.goto("/downloads");
   await shellReady(page);
   await expect
@@ -492,12 +495,12 @@ test("an Access login redirect cannot replace downloaded app content", async ({
 });
 
 test("mail that mentions Cloudflare Access renders and downloads", async ({ page }) => {
+  const body = "Your Cloudflare Access login code is 482913.";
+  const message = await syncMessage(`Access code ${crypto.randomUUID()}`, body);
   // web-client 0.0.367 still refuses this body by content sniff; reader-ui#96
   // removes it. Drop this line with the bump that ships it.
   test.fail();
-  const body = "Your Cloudflare Access login code is 482913.";
-  const { messageId: id } = await syncMessage(`Access code ${crypto.randomUUID()}`, body);
-  await downloaded(page, id, body);
+  await downloaded(page, message.messageId, body, message.contentUrl);
 });
 
 test("the Chromium install button consumes the browser's PWA prompt", async ({ page }) => {
