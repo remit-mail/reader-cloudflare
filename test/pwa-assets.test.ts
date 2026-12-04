@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import PUBLIC_PATHS from "../infra/public-paths.json" with { type: "json" };
 import type { Env } from "../src/env";
 import { isPwaAssetPath, PWA_ASSETS, servePwaAsset } from "../src/pwa-assets";
 
@@ -67,9 +68,6 @@ describe("installation asset responses", () => {
 
   it("allows exactly the existing public routes and seven installation assets", () => {
     const infra = readFileSync("infra/access-public.tf", "utf8");
-    const block = /public_paths\s*=\s*concat\(\[([^\]]+)\]/.exec(infra)?.[1];
-    assert.ok(block);
-    const paths = [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     const expected = [
       "/api/feeds/calendar/*",
       "/api/accounts/oauth/microsoft/callback",
@@ -82,12 +80,11 @@ describe("installation asset responses", () => {
       "/auth/device/code",
       "/auth/jwks",
       "/mcp",
-    ].map((path) => `\${var.app_hostname}${path}`);
-    assert.deepEqual(paths.sort(), expected.sort());
+    ];
+    assert.deepEqual(PUBLIC_PATHS, expected);
     assert.ok(
-      infra.includes(
-        `[for path in keys(jsondecode(file("\${path.module}/../src/pwa-assets.json"))) : "\${var.app_hostname}\${path}"])`,
-      ),
+      infra.includes(`file("\${path.module}/public-paths.json")`) &&
+        infra.includes(`file("\${path.module}/../src/pwa-assets.json")`),
     );
   });
 });
