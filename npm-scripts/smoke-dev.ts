@@ -153,7 +153,7 @@ check(
 );
 
 const shell = await fetch(new URL("/calendar", target.appUrl), {
-  headers: accessHeaders(target),
+  headers: { ...accessHeaders(target), "Sec-Fetch-Mode": "navigate" },
   redirect: "manual",
 });
 const shellType = shell.headers.get("content-type") ?? "";
