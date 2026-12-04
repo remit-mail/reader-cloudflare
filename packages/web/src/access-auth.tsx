@@ -155,7 +155,9 @@ const AccessSessionGate = ({ children }: { children: ReactNode }) => {
         <Banner tone="warning">
           Your Cloudflare Access session has ended. Sign in again to return to this page.
         </Banner>
-        <ButtonLink href={renewalUrl()}>Sign in again</ButtonLink>
+        <ButtonLink className="min-h-11" href={renewalUrl()}>
+          Sign in again
+        </ButtonLink>
       </Frame>
     );
   }
@@ -164,8 +166,10 @@ const AccessSessionGate = ({ children }: { children: ReactNode }) => {
   return (
     <Frame>
       <Banner tone="danger">remit could not load its API. {detail}</Banner>
-      <Button onClick={() => void verify()}>Retry</Button>
-      <ButtonLink variant="ghost" href={reportUrl(detail)} external>
+      <Button className="min-h-11" onClick={() => void verify()}>
+        Retry
+      </Button>
+      <ButtonLink className="min-h-11" variant="ghost" href={reportUrl(detail)} external>
         Report an issue
       </ButtonLink>
     </Frame>

@@ -18,6 +18,10 @@ let account: ImapAccount;
 
 const poll = { timeout: 52_000, intervals: Array.from({ length: 9 }, (_, i) => 100 * 2 ** i) };
 
+// Persistent contexts skip the config's storageState, so they answer Yes here.
+const offlineYes = (context: BrowserContext) =>
+  context.addInitScript(() => localStorage.setItem("remit:offline", "yes"));
+
 const shellReady = (page: Page) => expect(page.getByRole("main")).toBeVisible();
 const readBody = (page: Page, body = BODY) =>
   expect(page.frameLocator('iframe[title="Email content"]').getByText(body)).toBeVisible();
@@ -187,6 +191,7 @@ const backgroundTest = test.extend<{
       extraHTTPHeaders: { "x-dev-identity": identity },
     });
     try {
+      await offlineYes(context);
       await context.route("**/*", (route) => {
         const request = route.request();
         return request.serviceWorker()
@@ -368,13 +373,16 @@ test("a blocked external image sends no proxy request", async ({ context, page }
 
 test("cold offline launch keeps downloaded mail after the Access cookie expires, then reconnects", async () => {
   const profile = await mkdtemp(join(tmpdir(), "remit-access-offline-"));
-  const launch = (offline = false) =>
-    chromium.launchPersistentContext(profile, {
+  const launch = async (offline = false) => {
+    const context = await chromium.launchPersistentContext(profile, {
       headless: true,
       offline,
       baseURL: baseUrl(),
       extraHTTPHeaders: { "x-dev-identity": identity },
     });
+    await offlineYes(context);
+    return context;
+  };
   let context = await launch();
   try {
     await context.addCookies([
