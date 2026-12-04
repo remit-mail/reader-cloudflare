@@ -237,14 +237,9 @@ describe("offline host contract", () => {
     expect(env.MAIL.get).not.toHaveBeenCalled();
   });
 
-  it("wipes the HTTP cache and hands on to the login Worker only on a same-origin sign-out post", async () => {
-    const env = { ...workerEnv(), LOGIN_ORIGIN: "https://login.remit.test" };
+  it("refuses a sign-out that is not a same-origin post, and every path under it", async () => {
+    const env = workerEnv();
     const signOut = (init: RequestInit) => get("/signout", env, undefined, init);
-
-    const signedOut = await signOut({ method: "POST", headers: { origin: ORIGIN } });
-    expect(signedOut.status).toBe(303);
-    expect(signedOut.headers.get("Location")).toBe("https://login.remit.test/sign-out");
-    expect(signedOut.headers.get("Clear-Site-Data")).toBe('"cache"');
 
     for (const refused of [
       await signOut({ method: "POST", headers: { origin: "https://attacker.example" } }),

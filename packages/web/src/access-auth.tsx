@@ -56,7 +56,7 @@ const renewedRecently = (): boolean => {
   }
 };
 
-const renewOnce = (): boolean => {
+export const renewOnce = (): boolean => {
   if (renewedRecently()) return false;
   try {
     window.sessionStorage.setItem(RENEWAL_KEY, String(Date.now()));
@@ -96,6 +96,7 @@ const verifyDirectly = async (): Promise<boolean> => {
   try {
     const signedIn = (await readSession(SESSION_URL)) !== null;
     setDirectSession({ status: signedIn ? "ready" : "signedOut" });
+    if (!signedIn && navigator.onLine) renewOnce();
     return signedIn;
   } catch (error) {
     setDirectSession({ status: "failed", error });
@@ -126,16 +127,6 @@ const useAccessSession = () => {
     session: useSyncExternalStore(source.subscribe, source.session),
     verify: source.verify,
   };
-};
-
-const AccessProbeProvider = ({ children }: { children: ReactNode }) => {
-  const { session } = useAccessSession();
-
-  useEffect(() => {
-    if (session?.status === "signedOut" && navigator.onLine) renewOnce();
-  }, [session]);
-
-  return <>{children}</>;
 };
 
 const AccessSessionGate = ({ children }: { children: ReactNode }) => {
@@ -205,7 +196,6 @@ export const accessAuthProvider: AuthProvider = {
   configure: () => {},
   getToken: async () => null,
   resetToken: () => {},
-  Provider: AccessProbeProvider,
   SessionGate: AccessSessionGate,
   Account: AccessAccount,
 };
