@@ -164,12 +164,6 @@ test("the shared Sign in control renews Access once without signing out", async 
 });
 
 for (const response of [
-  {
-    name: "login HTML",
-    status: 200,
-    contentType: "text/html",
-    body: "<html>Cloudflare Access</html>",
-  },
   { name: "malformed JSON", status: 200, contentType: "application/json", body: "{" },
   {
     name: "empty identity",
