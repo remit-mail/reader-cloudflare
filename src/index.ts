@@ -4,9 +4,11 @@ import { API_BODY_MAX_BYTES, RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits
 import {
   API_ROOT,
   CALENDAR_FEED_ROOT,
+  CLIENT_ERROR_PATH,
   LOGIN_MAIL_PATH,
   MICROSOFT_OAUTH_CALLBACK,
 } from "./api/paths";
+import { serveClientError } from "./client-error";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
@@ -267,6 +269,11 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
       serveImageProxy(request, tenant.accountConfigId),
     );
   }
+  if (url.pathname === CLIENT_ERROR_PATH) {
+    return authenticated(request, env, url.pathname, (request, _env, tenant) =>
+      serveClientError(request, tenant),
+    );
+  }
   if (url.pathname.startsWith("/api/")) {
     return authenticated(request, env, url.pathname, serveApi);
   }
@@ -296,6 +303,7 @@ const operationOf = (method: string, url: URL): string => {
 const routeOf = (method: string, url: URL): Promise<string> => {
   if (url.pathname === IMAGE_PROXY_PATH) return Promise.resolve("image-proxy");
   if (url.pathname === "/api/session") return Promise.resolve("session");
+  if (url.pathname === CLIENT_ERROR_PATH) return Promise.resolve("client-error");
   if (url.pathname === LOGIN_MAIL_PATH) return Promise.resolve("login-mail");
   if (url.pathname === MCP_API_PATH) return Promise.resolve("mcp-api");
   if (isMcpMachinePath(url.pathname)) return Promise.resolve("mcp");
