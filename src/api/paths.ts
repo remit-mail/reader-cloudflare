@@ -5,3 +5,5 @@ export const CALENDAR_FEED_ROOT = `${API_ROOT}/feeds/calendar/`;
 export const MICROSOFT_OAUTH_CALLBACK = `${API_ROOT}/accounts/oauth/microsoft/callback`;
 
 export const LOGIN_MAIL_PATH = `${API_ROOT}/dev/login-mail`;
+
+export const CLIENT_ERROR_PATH = `${API_ROOT}/client-errors`;

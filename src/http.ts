@@ -1,4 +1,5 @@
 import type { ApiError } from "@remit/api-openapi-types";
+import { API_BODY_MAX_BYTES } from "./api/host-limits";
 import { errorKindOfCode, quotaRefusal } from "./error-kind";
 import { annotateLog } from "./log";
 
@@ -46,4 +47,12 @@ export const contentLengthOf = (request: Request): number | undefined => {
   const header = request.headers.get("content-length");
   if (header === null || !/^\d+$/.test(header)) return undefined;
   return Number(header);
+};
+
+export const refusedApiBody = (request: Request): Response | undefined => {
+  if (request.body === null) return undefined;
+  const size = contentLengthOf(request);
+  if (size === undefined) return lengthRequired("an API request body");
+  if (size > API_BODY_MAX_BYTES) return payloadTooLarge("An API request body", API_BODY_MAX_BYTES);
+  return undefined;
 };

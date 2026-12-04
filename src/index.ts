@@ -1,12 +1,14 @@
 import { api } from "@remit/backend/api";
 import { identityOf, isOperator, requireTenant, type Tenant } from "./access";
-import { API_BODY_MAX_BYTES, RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
+import { RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
 import {
   API_ROOT,
   CALENDAR_FEED_ROOT,
+  CLIENT_ERROR_PATH,
   LOGIN_MAIL_PATH,
   MICROSOFT_OAUTH_CALLBACK,
 } from "./api/paths";
+import { serveClientError } from "./client-error";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
@@ -14,11 +16,9 @@ import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import {
   apiError,
-  contentLengthOf,
-  lengthRequired,
-  payloadTooLarge,
   quotaExceeded,
   rateLimited,
+  refusedApiBody,
   unauthorized,
   withPartition,
 } from "./http";
@@ -189,13 +189,8 @@ const crossOriginWrite = (request: Request): boolean => {
 };
 
 const serveApi: Serve = async (request, env, tenant) => {
-  if (request.body !== null) {
-    const size = contentLengthOf(request);
-    if (size === undefined) return lengthRequired("an API request body");
-    if (size > API_BODY_MAX_BYTES) {
-      return payloadTooLarge("An API request body", API_BODY_MAX_BYTES);
-    }
-  }
+  const refused = refusedApiBody(request);
+  if (refused !== undefined) return refused;
   return tenantMail(env, tenant.tenantId).api(
     request,
     identityOf(tenant),
@@ -204,6 +199,8 @@ const serveApi: Serve = async (request, env, tenant) => {
     currentCorrelationId(),
   );
 };
+
+const READ_ONLY_AUTH_PATHS = new Set(["/api/session", IMAGE_PROXY_PATH, CLIENT_ERROR_PATH]);
 
 const authenticated = async (
   request: Request,
@@ -216,14 +213,15 @@ const authenticated = async (
     return apiError(403, "CrossOriginRefused", "Writes must come from this origin");
   }
   const result = await requireTenant(request, env, {
-    recordEmail: path !== "/api/session" && path !== IMAGE_PROXY_PATH,
+    recordEmail: !READ_ONLY_AUTH_PATHS.has(path),
   });
   if (!result.ok) {
     log.warn("access denied", { path, reason: result.reason });
     return unauthorized(result.reason);
   }
   const { tenantId } = result.tenant;
-  annotateLog({ tenantId });
+  // A client error beacon logs no identity, so its lines carry no tenant.
+  if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId });
   const { success } = await env.TENANT_RATE_LIMIT.limit({ key: tenantId });
   if (!success) return rateLimited(RATE_LIMIT_PERIOD_SECONDS);
   return serve(request, env, result.tenant);
@@ -304,6 +302,9 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
       serveImageProxy(request, tenant.accountConfigId),
     );
   }
+  if (url.pathname === CLIENT_ERROR_PATH) {
+    return authenticated(request, env, url.pathname, serveClientError);
+  }
   if (url.pathname.startsWith("/api/")) {
     return authenticated(request, env, url.pathname, serveApi);
   }
@@ -333,6 +334,7 @@ const operationOf = (method: string, url: URL): string => {
 const routeOf = (method: string, url: URL): Promise<string> => {
   if (url.pathname === IMAGE_PROXY_PATH) return Promise.resolve("image-proxy");
   if (url.pathname === "/api/session") return Promise.resolve("session");
+  if (url.pathname === CLIENT_ERROR_PATH) return Promise.resolve("client-error");
   if (url.pathname === "/signout" || url.pathname.startsWith("/signout/")) {
     return Promise.resolve("sign-out");
   }
