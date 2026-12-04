@@ -65,6 +65,14 @@ export const mailStoreOf = (accountId: string): string => {
   return store;
 };
 
+export const loginStore = (): string => {
+  const [store] = storesUnder("d1", (name) => name === "miniflare-D1DatabaseObject").filter(
+    (path) => rowsIn(path, "select 1 from sqlite_master where name = 'audit_event'").length > 0,
+  );
+  if (store === undefined) throw new Error("no local login D1 store");
+  return store;
+};
+
 export const deadLettersOf = (identity: string): Record<string, unknown>[] =>
   rowsIn(
     d1Store(),
