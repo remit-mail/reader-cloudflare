@@ -24,7 +24,7 @@ const navigate = (url: URL, headers: Record<string, string>) =>
   new Promise<{ status: number; type: string }>((resolve, reject) => {
     const { get } = url.protocol === "https:" ? https : http;
     get(url, { headers: { ...headers, "Sec-Fetch-Mode": "navigate" } }, (response) => {
-      response.resume();
+      response.destroy();
       resolve({ status: response.statusCode ?? 0, type: response.headers["content-type"] ?? "" });
     }).on("error", reject);
   });
