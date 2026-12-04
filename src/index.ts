@@ -189,14 +189,17 @@ const crossOriginWrite = (request: Request): boolean => {
   return origin !== new URL(request.url).origin;
 };
 
+const refusedApiBody = (request: Request): Response | undefined => {
+  if (request.body === null) return undefined;
+  const size = contentLengthOf(request);
+  if (size === undefined) return lengthRequired("an API request body");
+  if (size > API_BODY_MAX_BYTES) return payloadTooLarge("An API request body", API_BODY_MAX_BYTES);
+  return undefined;
+};
+
 const serveApi: Serve = async (request, env, tenant) => {
-  if (request.body !== null) {
-    const size = contentLengthOf(request);
-    if (size === undefined) return lengthRequired("an API request body");
-    if (size > API_BODY_MAX_BYTES) {
-      return payloadTooLarge("An API request body", API_BODY_MAX_BYTES);
-    }
-  }
+  const refused = refusedApiBody(request);
+  if (refused !== undefined) return refused;
   return tenantMail(env, tenant.tenantId).api(
     request,
     identityOf(tenant),
@@ -205,6 +208,8 @@ const serveApi: Serve = async (request, env, tenant) => {
     currentCorrelationId(),
   );
 };
+
+const READ_ONLY_AUTH_PATHS = new Set(["/api/session", IMAGE_PROXY_PATH, CLIENT_ERROR_PATH]);
 
 const authenticated = async (
   request: Request,
@@ -217,14 +222,15 @@ const authenticated = async (
     return apiError(403, "CrossOriginRefused", "Writes must come from this origin");
   }
   const result = await requireTenant(request, env, {
-    recordEmail: path !== "/api/session" && path !== IMAGE_PROXY_PATH,
+    recordEmail: !READ_ONLY_AUTH_PATHS.has(path),
   });
   if (!result.ok) {
     log.warn("access denied", { path, reason: result.reason });
     return unauthorized(result.reason);
   }
   const { tenantId } = result.tenant;
-  annotateLog({ tenantId });
+  // A client error beacon logs no identity, so its lines carry no tenant.
+  if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId });
   const { success } = await env.TENANT_RATE_LIMIT.limit({ key: tenantId });
   if (!success) return rateLimited(RATE_LIMIT_PERIOD_SECONDS);
   return serve(request, env, result.tenant);
@@ -288,8 +294,11 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     );
   }
   if (url.pathname === CLIENT_ERROR_PATH) {
-    return authenticated(request, env, url.pathname, (request, _env, tenant) =>
-      serveClientError(request, tenant),
+    return authenticated(
+      request,
+      env,
+      url.pathname,
+      async (request) => refusedApiBody(request) ?? serveClientError(request),
     );
   }
   if (url.pathname.startsWith("/api/")) {
