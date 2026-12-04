@@ -36,3 +36,21 @@ export const callMcp = async (
     body: data === undefined || data === "" ? undefined : (JSON.parse(data) as McpMessage),
   };
 };
+
+export type McpCaller = (method: string, params?: Record<string, unknown>) => Promise<McpResponse>;
+
+export const callTool = async (
+  caller: McpCaller,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> => {
+  const response = await caller("tools/call", { name, arguments: args });
+  const result = response.body?.result;
+  const content = result?.content as readonly { type?: string; text?: string }[] | undefined;
+  const text = content?.find((part) => part.type === "text")?.text;
+  if (response.status !== 200 || result?.isError === true || typeof text !== "string") {
+    throw new Error(`${name}: answered ${response.status} without a successful tool result`);
+  }
+  console.log(`${name}: ok`);
+  return JSON.parse(text) as Record<string, unknown>;
+};
