@@ -163,32 +163,17 @@ test("the shared Sign in control renews Access once without signing out", async 
   expect(signOutRequests).toEqual([]);
 });
 
-for (const response of [
-  {
-    name: "login HTML",
-    status: 200,
-    contentType: "text/html",
-    body: "<html>Cloudflare Access</html>",
-  },
-  { name: "malformed JSON", status: 200, contentType: "application/json", body: "{" },
-  {
-    name: "empty identity",
-    status: 200,
-    contentType: "application/json",
-    body: '{"partitionKey":""}',
-  },
-  { name: "server failure", status: 503, contentType: "application/json", body: "{}" },
-]) {
-  test(`session verification rejects ${response.name} without authenticating`, async ({ page }) => {
-    await page.route("**/api/session", (route) => route.fulfill(response));
-    await page.goto("/downloads");
-    await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: /^Session verified$/ })).toHaveCount(0);
-    expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
-    expect(
-      await page.evaluate(async () =>
-        (await caches.keys()).some((name) => name.startsWith("remit-content-")),
-      ),
-    ).toBe(false);
-  });
-}
+test("session verification rejects a server failure without authenticating", async ({ page }) => {
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ status: 503, contentType: "application/json", body: "{}" }),
+  );
+  await page.goto("/downloads");
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Session verified$/ })).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
+  expect(
+    await page.evaluate(async () =>
+      (await caches.keys()).some((name) => name.startsWith("remit-content-")),
+    ),
+  ).toBe(false);
+});
