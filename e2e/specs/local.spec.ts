@@ -39,6 +39,7 @@ import {
   readAcceptedEnvelope,
   waitForAcceptedMessage,
 } from "../.reader/packages/e2e/src/smtp-sink.js";
+import { loginStore, rowsIn } from "./local-store.js";
 import { plainTextUrlOf, tenantRequest } from "./tenant";
 
 const DEV_IDENTITY = "e2e@remit.test";
@@ -138,6 +139,29 @@ test("operator operations admit the operator and refuse the agent identity", asy
 
   const agent = await tenantRequest("agent@remit.test")("GET", "/system/classification-default");
   expect(agent.status).toBe(403);
+});
+
+test("an operator mutation is audited with the connecting address, not a client-supplied one", async () => {
+  const since = Date.now();
+  const cleared = await fetch(`${process.env.E2E_BASE_URL}/api/system/classification-default`, {
+    method: "DELETE",
+    headers: {
+      "x-dev-identity": DEV_IDENTITY,
+      origin: process.env.E2E_BASE_URL ?? "",
+      "cf-connecting-ip": "192.0.2.10",
+      "x-remit-client-ip": "198.51.100.66",
+    },
+  });
+  expect(cleared.status).toBe(200);
+
+  expect(
+    rowsIn(
+      loginStore(),
+      "select address from audit_event where actor = ? and event = 'ClassificationCleared' and at >= ?",
+      DEV_IDENTITY,
+      since,
+    ),
+  ).toEqual([{ address: "192.0.2.10" }]);
 });
 
 test("an operator invites and disables a hosted person through the API", async () => {
