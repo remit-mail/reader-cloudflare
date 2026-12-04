@@ -49,7 +49,7 @@ export const callTool = async (
   const content = result?.content as readonly { type?: string; text?: string }[] | undefined;
   const text = content?.find((part) => part.type === "text")?.text;
   if (response.status !== 200 || result?.isError === true || typeof text !== "string") {
-    throw new Error(`${name}: answered ${response.status} with result ${JSON.stringify(result)}`);
+    throw new Error(`${name}: answered ${response.status} without a successful tool result`);
   }
   console.log(`${name}: ok`);
   return JSON.parse(text) as Record<string, unknown>;

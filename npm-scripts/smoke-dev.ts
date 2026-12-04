@@ -14,6 +14,7 @@ import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
+const MCP_SMOKE_SUBJECT = "MCP smoke ";
 
 const iso = (ms: number): string => new Date(ms).toISOString().replace("Z", "+00:00");
 
@@ -176,10 +177,13 @@ check(
   `missing ${missingDrafts.map((d) => d.subject).join(", ")}`,
 );
 
+for (const item of outbox.items.filter((item) => item.subject?.startsWith(MCP_SMOKE_SUBJECT))) {
+  await callTool(agentMcp, "delete_outbox_message", { outboxMessageId: item.outboxMessageId });
+}
 const draft = await callTool(agentMcp, "create_outbox_message", {
   accountId: outbox.items[0]?.accountId,
   toAddresses: ["smoke@example.com"],
-  subject: `MCP smoke ${process.env.WORKERS_CI_COMMIT_SHA ?? started}`,
+  subject: `${MCP_SMOKE_SUBJECT}${process.env.WORKERS_CI_COMMIT_SHA ?? started}`,
   textBody: "Never sent.\n",
 });
 const { outboxMessageId } = draft;
