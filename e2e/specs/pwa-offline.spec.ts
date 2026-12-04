@@ -11,9 +11,8 @@ const json = tenantJson(identity);
 const SUBJECT = "Mail retained after Access expires";
 const BODY = "These downloaded bytes survive a cold offline launch.";
 const IMAGE_URL = "https://images.remit.test/pixel.png?token=private";
-const LOGIN_HTML =
-  '<html><body>Cloudflare Access<form action="/login">Sign in</form></body></html>';
 let messageId: string;
+let contentUrl: string;
 let partitionKey: string;
 let account: ImapAccount;
 
@@ -53,18 +52,23 @@ const stored = (page: Page) =>
     }
   });
 
-const downloaded = async (page: Page) => {
-  await page.goto(`/downloads/${messageId}`);
+const downloaded = async (page: Page, id = messageId, body = BODY, url = contentUrl) => {
+  const { origin, pathname } = new URL(url);
+  await page.goto(`/downloads/${id}`);
   await shellReady(page);
   await expect
     .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), poll)
     .toBe(true);
   // Content reads start only after the packaged worker controls this document.
   await page.reload();
-  await readBody(page);
+  await readBody(page, body);
   await expect
     .poll(
-      async () => (await stored(page)).records.some(({ key }) => String(key).startsWith("part:")),
+      async () =>
+        (await stored(page)).records.some(
+          ({ key }) =>
+            String(key).startsWith("part:") && String(key).endsWith(`:${origin}${pathname}`),
+        ),
       poll,
     )
     .toBe(true);
@@ -73,7 +77,7 @@ const downloaded = async (page: Page) => {
       async () =>
         (await stored(page)).records.some(
           ({ key, value }) =>
-            String(key).startsWith("queries:") && JSON.stringify(value).includes(messageId),
+            String(key).startsWith("queries:") && JSON.stringify(value).includes(id),
         ),
       poll,
     )
@@ -140,7 +144,7 @@ const syncMessage = async (subject: string, body: string, extraHtml = "") => {
 
 test.beforeAll(async () => {
   account = await connectImapAccount(json);
-  ({ messageId } = await syncMessage(
+  ({ messageId, contentUrl } = await syncMessage(
     SUBJECT,
     BODY,
     `<img alt="external test image" src="${IMAGE_URL}">`,
@@ -467,52 +471,37 @@ test("offline logout purges downloads before the sign-out navigation", async ({
   await wiped(observer);
 });
 
-for (const hostile of ["Access HTML", "login redirect"]) {
-  test(`${hostile} cannot replace downloaded app content`, async ({ context, page }) => {
-    await page.goto("/downloads");
-    await shellReady(page);
-    await expect
-      .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), poll)
-      .toBe(true);
-    await context.route("**/content/**", (route) =>
-      route.fulfill(
-        hostile === "Access HTML"
-          ? {
-              status: 200,
-              contentType: "text/html",
-              body: LOGIN_HTML,
-              headers: { "X-Remit-Partition": partitionKey },
-            }
-          : { status: 302, headers: { location: "https://access.remit.test/login" } },
-      ),
-    );
-    await page.goto(`/downloads/${messageId}`);
-    await expect(page.getByRole("heading", { name: SUBJECT })).toBeVisible();
-    await expect(
-      page
-        .getByRole("alert")
-        .filter({ hasText: /message body|download|content|session/i })
-        .first(),
-    ).toBeVisible();
-    const state = await stored(page);
-    expect(state.records.some(({ key }) => String(key).startsWith("part:"))).toBe(false);
-    for (const name of state.caches) {
-      expect(
-        await page.evaluate(
-          async ({ name, html }) => {
-            const cache = await caches.open(name);
-            return (
-              await Promise.all(
-                (await cache.keys()).map(async (key) => (await cache.match(key))?.text()),
-              )
-            ).some((body) => body?.includes(html));
-          },
-          { name, html: LOGIN_HTML },
-        ),
-      ).toBe(false);
-    }
-  });
-}
+// The edge answers an expired Access session with a 302 to its login page; under
+// `redirect: "manual"` that is an opaque redirect, never a 200 page.
+test("an Access login redirect is not stored as a mail part", async ({ context, page }) => {
+  await page.goto("/downloads");
+  await shellReady(page);
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), poll)
+    .toBe(true);
+  await context.route("**/content/**", (route) =>
+    route.fulfill({ status: 302, headers: { location: "https://access.remit.test/login" } }),
+  );
+  await page.goto(`/downloads/${messageId}`);
+  await expect(page.getByRole("heading", { name: SUBJECT })).toBeVisible();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: /message body|download|content|session/i })
+      .first(),
+  ).toBeVisible();
+  const state = await stored(page);
+  expect(state.records.some(({ key }) => String(key).startsWith("part:"))).toBe(false);
+});
+
+test("mail that mentions Cloudflare Access renders and downloads", async ({ page }) => {
+  const body = "Your Cloudflare Access login code is 482913.";
+  const message = await syncMessage(`Access code ${crypto.randomUUID()}`, body);
+  // web-client 0.0.367 still refuses this body by content sniff; reader-ui#96
+  // removes it. Drop this line with the bump that ships it.
+  test.fail();
+  await downloaded(page, message.messageId, body, message.contentUrl);
+});
 
 test("the Chromium install button consumes the browser's PWA prompt", async ({ page }) => {
   await page.goto("/mail/brief");

@@ -5,6 +5,7 @@ import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { describe, expect, it } from "vitest";
 import { requireTenant } from "../../src/access";
 import type { Env } from "../../src/env";
+import worker from "../../src/index";
 import { mcpAuth } from "../../src/mcp/auth";
 import { serveMcpMachine } from "../../src/mcp/route";
 import { verifyMcpBearer } from "../../src/mcp/verify";
@@ -29,6 +30,7 @@ const workerEnv = (): Env =>
     PUBLIC_ORIGIN: ORIGIN,
     ACCESS_DEV_IDENTITY: OWNER,
     AGENT_TENANT: AGENT,
+    TENANT_RATE_LIMIT: { limit: async () => ({ success: true }) },
     MCP_AUTH_SECRET: { get: async () => "mcp-bearer-test-secret-of-at-least-32-chars" },
     LOGIN_OPERATOR: {
       isDisabled: async (email: string) => email !== OWNER,
@@ -207,5 +209,121 @@ describe("MCP connector token", () => {
     expect((await verifyMcpBearer(bearer, auth, env)).ok).toBe(false);
     expect(await credentialCounts()).toEqual([0, 0, 0, 0, 0, 0]);
     expect(await tenantOfFeedToken(db, "agent-feed", env.AGENT_TENANT)).toBe(AGENT);
+  });
+});
+
+describe("MCP page form posts", () => {
+  it("disconnects an app only on a post from this origin or with no Origin", async () => {
+    const env = workerEnv();
+    const db = env.DB;
+    const { clientId } = await issueBearer(env);
+    const grant = await db
+      .prepare("SELECT * FROM mcp_oauth_consent WHERE client_id = ?")
+      .bind(clientId)
+      .first<Record<string, unknown>>();
+    if (grant === null) throw new Error("consent was not recorded");
+    const columns = Object.keys(grant);
+    const reconnect = () =>
+      db
+        .prepare(
+          `INSERT INTO mcp_oauth_consent (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+        )
+        .bind(...Object.values(grant))
+        .run();
+    const disconnect = async (headers: Record<string, string>) => {
+      const response = await worker.fetch(
+        new Request(`${ORIGIN}/apps`, {
+          method: "POST",
+          headers: { "x-dev-identity": OWNER, ...headers },
+          body: new URLSearchParams({ client_id: clientId }),
+        }),
+        env,
+      );
+      const consents = await db
+        .prepare("SELECT COUNT(*) AS count FROM mcp_oauth_consent WHERE client_id = ?")
+        .bind(clientId)
+        .first<{ count: number }>();
+      return { status: response.status, consents: consents?.count };
+    };
+
+    for (const headers of [
+      { origin: "https://attacker.example", "sec-fetch-site": "cross-site" },
+      { origin: "null", "sec-fetch-site": "cross-site" },
+      { origin: "null", "sec-fetch-site": "none" },
+      { origin: "null" },
+    ]) {
+      expect(await disconnect(headers)).toEqual({ status: 403, consents: 1 });
+    }
+    for (const headers of [
+      { origin: ORIGIN, "sec-fetch-site": "same-origin" },
+      { origin: "null", "sec-fetch-site": "same-origin" },
+      {},
+    ]) {
+      expect(await disconnect(headers)).toEqual({ status: 200, consents: 0 });
+      await reconnect();
+    }
+  });
+});
+
+describe("MCP auth form posts", () => {
+  it("keeps Better Auth refusing a cookie-bearing post from another origin", async () => {
+    const env = workerEnv();
+    const db = env.DB;
+    const { auth, bearer, clientId } = await issueBearer(env);
+    const verified = await verifyMcpBearer(bearer, auth, env);
+    if (!verified.ok) throw new Error(verified.reason);
+    await db
+      .prepare(
+        "INSERT INTO mcp_device_code (id, device_code, user_code, user_id, expires_at, status) VALUES (?, ?, ?, ?, ?, 'pending')",
+      )
+      .bind(
+        "origin-device",
+        "origin-device-code",
+        "ORIGINCODE",
+        verified.tenant.tenantId,
+        Date.now() + 60_000,
+      )
+      .run();
+    const state = async () => ({
+      device: (
+        await db
+          .prepare("SELECT status FROM mcp_device_code WHERE id = 'origin-device'")
+          .first<{ status: string }>()
+      )?.status,
+      consents: (
+        await db
+          .prepare("SELECT COUNT(*) AS count FROM mcp_oauth_consent WHERE client_id = ?")
+          .bind(clientId)
+          .first<{ count: number }>()
+      )?.count,
+    });
+    const post = (path: string, body: unknown, origin: string) =>
+      worker.fetch(
+        new Request(`${ORIGIN}${path}`, {
+          method: "POST",
+          headers: {
+            "x-dev-identity": OWNER,
+            cookie: "CF_Authorization=access-session",
+            "content-type": "application/json",
+            origin,
+          },
+          body: JSON.stringify(body),
+        }),
+        env,
+      );
+    const approve = (origin: string) =>
+      post("/auth/device/approve", { userCode: "ORIGINCODE" }, origin);
+    const revoke = (origin: string) =>
+      post("/auth/mcp/revoke-client", { client_id: clientId }, origin);
+
+    expect((await approve("https://evil.example")).status).toBe(403);
+    expect((await revoke("https://evil.example")).status).toBe(403);
+    expect(await state()).toEqual({ device: "pending", consents: 1 });
+
+    // Approval reads only Better Auth's own session cookie, so from this origin it
+    // passes the origin check and stops at the session check.
+    expect((await approve(ORIGIN)).status).toBe(401);
+    expect((await revoke(ORIGIN)).status).toBe(200);
+    expect(await state()).toEqual({ device: "pending", consents: 0 });
   });
 });

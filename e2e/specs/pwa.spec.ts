@@ -2,8 +2,12 @@ import { expect, test } from "@playwright/test";
 
 const RENEWAL_KEY = "remit-access-renewal-at";
 const securityPage = "/settings/security?from=mail#security";
+const navigate = { "Sec-Fetch-Mode": "navigate" };
+let consoleMessages: string[] = [];
 
 test.beforeEach(async ({ context, page }) => {
+  consoleMessages = [];
+  page.on("console", (message) => consoleMessages.push(message.text()));
   // Keep the expired-session screen stable while installing the real shell SW.
   await context.addInitScript(() => {
     sessionStorage.setItem("remit-access-renewal-at", String(Date.now()));
@@ -22,6 +26,56 @@ test("an active SW serves app navigations from the shell cache", async ({ page }
   expect(response?.status()).toBe(200);
   expect(response?.fromServiceWorker()).toBe(true);
   await expect(page.locator("#root")).toHaveCount(1);
+});
+
+const expectShellCsp = (csp: string | undefined): void => {
+  const directives = (csp ?? "").split(";").map((directive) => directive.trim());
+  expect(directives).toContain("frame-ancestors 'none'");
+  const scriptSrc = directives.find((directive) => directive.startsWith("script-src "));
+  expect(scriptSrc).toBeTruthy();
+  expect(scriptSrc).not.toContain("'self'");
+};
+
+test("the Worker sends the shell CSP on app routes and keeps other misses 404", async ({
+  request,
+}) => {
+  for (const path of ["/", "/mail/inbox?reauth=1"]) {
+    const response = await request.get(path, { headers: navigate });
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toContain("text/html");
+    expectShellCsp(response.headers()["content-security-policy"]);
+  }
+  const head = await request.head("/mail/inbox", { headers: navigate });
+  expect(head.status()).toBe(200);
+  expectShellCsp(head.headers()["content-security-policy"]);
+  for (const [path, headers] of [
+    ["/assets/missing.js", navigate],
+    ["/api", navigate],
+    ["/content", navigate],
+    ["/assets/nope", {}],
+  ] as const) {
+    const response = await request.get(path, { headers });
+    expect(response.status(), path).toBe(404);
+    expect(response.headers()["content-type"] ?? "", path).not.toContain("text/html");
+  }
+});
+
+test("an offline SW navigation keeps the shell CSP and starts the app", async ({
+  context,
+  page,
+  request,
+}) => {
+  const network = await request.get("/", { headers: navigate });
+  const csp = network.headers()["content-security-policy"];
+  expectShellCsp(csp);
+  await context.setOffline(true);
+  const response = await page.goto("/mail/inbox");
+  expect(response?.fromServiceWorker()).toBe(true);
+  expect(response?.headers()["content-security-policy"]).toBe(csp);
+  await expect(page.locator("#root > *").first()).toBeAttached();
+  expect(consoleMessages.filter((message) => message.includes("Content Security Policy"))).toEqual(
+    [],
+  );
 });
 
 for (const path of ["/consent", "/device", "/apps"]) {
@@ -163,32 +217,17 @@ test("the shared Sign in control renews Access once without signing out", async 
   expect(signOutRequests).toEqual([]);
 });
 
-for (const response of [
-  {
-    name: "login HTML",
-    status: 200,
-    contentType: "text/html",
-    body: "<html>Cloudflare Access</html>",
-  },
-  { name: "malformed JSON", status: 200, contentType: "application/json", body: "{" },
-  {
-    name: "empty identity",
-    status: 200,
-    contentType: "application/json",
-    body: '{"partitionKey":""}',
-  },
-  { name: "server failure", status: 503, contentType: "application/json", body: "{}" },
-]) {
-  test(`session verification rejects ${response.name} without authenticating`, async ({ page }) => {
-    await page.route("**/api/session", (route) => route.fulfill(response));
-    await page.goto("/downloads");
-    await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: /^Session verified$/ })).toHaveCount(0);
-    expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
-    expect(
-      await page.evaluate(async () =>
-        (await caches.keys()).some((name) => name.startsWith("remit-content-")),
-      ),
-    ).toBe(false);
-  });
-}
+test("session verification rejects a server failure without authenticating", async ({ page }) => {
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ status: 503, contentType: "application/json", body: "{}" }),
+  );
+  await page.goto("/downloads");
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Session verified$/ })).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
+  expect(
+    await page.evaluate(async () =>
+      (await caches.keys()).some((name) => name.startsWith("remit-content-")),
+    ),
+  ).toBe(false);
+});

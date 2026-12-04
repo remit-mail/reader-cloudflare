@@ -13,8 +13,10 @@
   "assets": {
     "directory": "packages/web/dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    "not_found_handling": "none",
     "run_worker_first": [
+      // The shell, so it carries the CSP. Unmatched paths reach the Worker, which serves it.
+      "/",
       "/api/*",
       "/content/*",
       "/exports/*",
@@ -238,8 +240,10 @@
       "assets": {
         "directory": "packages/web/dist",
         "binding": "ASSETS",
-        "not_found_handling": "single-page-application",
+        "not_found_handling": "none",
         "run_worker_first": [
+          // The shell, so it carries the CSP. Unmatched paths reach the Worker, which serves it.
+          "/",
           "/api/*",
           "/content/*",
           "/outbox-upload/*",

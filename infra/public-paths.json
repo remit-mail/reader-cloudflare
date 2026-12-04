@@ -1,0 +1,14 @@
+[
+  "/api/feeds/calendar/*",
+  "/api/accounts/oauth/microsoft/callback",
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp",
+  "/auth/oauth2/token",
+  "/auth/oauth2/register",
+  "/auth/oauth2/revoke",
+  "/auth/device/code",
+  "/auth/jwks",
+  "/mcp",
+  "/signout"
+]

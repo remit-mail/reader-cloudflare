@@ -7,7 +7,7 @@ import { ImapFlow } from "imapflow";
 import { resolveAccountId } from "./cf-api.mjs";
 import { readDeploySecrets } from "./deploy-config.mjs";
 import { accessEnvOf, CF_ENV, readEnvFile, TEST_ACCOUNT_ENV } from "./env.mjs";
-import { callMcp, MCP_PROTOCOL_VERSION } from "./smoke-mcp.ts";
+import { callMcp, callTool, MCP_PROTOCOL_VERSION } from "./smoke-mcp.ts";
 import { PROD } from "./stages.mjs";
 
 const POLL_MS = 5_000;
@@ -144,18 +144,6 @@ const agentHeaders = {
   "CF-Access-Client-Secret": access.CF_ACCESS_CLIENT_SECRET,
 };
 const agentMcp = (method, params) => mcp("/api/mcp", agentHeaders, method, params);
-
-const callTool = async (caller, name, args = {}) => {
-  const response = await caller("tools/call", { name, arguments: args });
-  const result = response.body?.result;
-  const text = result?.content?.find((part) => part.type === "text")?.text;
-  check(
-    name,
-    response.status === 200 && result?.isError !== true && typeof text === "string",
-    `answered ${response.status} without a successful tool result`,
-  );
-  return JSON.parse(text);
-};
 
 const appendMessage = async () => {
   const test = readEnvFile(TEST_ACCOUNT_ENV);

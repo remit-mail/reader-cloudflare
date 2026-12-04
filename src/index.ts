@@ -53,6 +53,7 @@ import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
 import { parkDeadLetter } from "./queue/dead-letter";
 import { FAMILY_OF, parseEnvelope, type QueueFamily, roleOfQueue } from "./queue/routing";
 import { tickEveryTenant } from "./scheduler";
+import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
 import { tenantOfFeedToken } from "./tenant-directory";
 
@@ -173,6 +174,20 @@ const failed =
 
 type Serve = (request: Request, env: Env, tenant: Tenant) => Promise<Response>;
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+// Access sends its cookie on cross-site requests, so a browser write must come
+// from this origin. A request without Origin goes on to authentication. The MCP
+// pages render no-referrer, so their own form posts send Origin: null; only
+// Sec-Fetch-Site, which no page can set, tells those from an opaque cross-site origin.
+const crossOriginWrite = (request: Request): boolean => {
+  if (SAFE_METHODS.has(request.method)) return false;
+  const origin = request.headers.get("origin");
+  if (origin === null) return false;
+  if (origin === "null") return request.headers.get("sec-fetch-site") !== "same-origin";
+  return origin !== new URL(request.url).origin;
+};
+
 const serveApi: Serve = async (request, env, tenant) => {
   if (request.body !== null) {
     const size = contentLengthOf(request);
@@ -196,6 +211,10 @@ const authenticated = async (
   path: string,
   serve: Serve,
 ): Promise<Response> => {
+  if (crossOriginWrite(request)) {
+    log.warn("cross-origin write refused", { path });
+    return apiError(403, "CrossOriginRefused", "Writes must come from this origin");
+  }
   const result = await requireTenant(request, env, {
     recordEmail: path !== "/api/session" && path !== IMAGE_PROXY_PATH,
   });
@@ -299,7 +318,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   if (isUploadPath(url.pathname)) {
     return authenticated(request, env, url.pathname, serveUpload);
   }
-  return env.ASSETS.fetch(request);
+  return serveShell(request, env);
 };
 
 const operationOf = (method: string, url: URL): string => {

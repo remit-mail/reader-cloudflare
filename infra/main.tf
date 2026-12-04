@@ -170,11 +170,13 @@ resource "cloudflare_zero_trust_access_application" "reader" {
     type = "public"
     uri  = var.app_hostname
   }]
-  session_duration          = "15m"
-  auto_redirect_to_identity = true
-  enable_binding_cookie     = false
-  options_preflight_bypass  = false
-  allowed_idps              = [cloudflare_zero_trust_access_identity_provider.login.id]
+  session_duration           = "15m"
+  auto_redirect_to_identity  = true
+  enable_binding_cookie      = false
+  options_preflight_bypass   = false
+  same_site_cookie_attribute = "lax"
+  http_only_cookie_attribute = true
+  allowed_idps               = [cloudflare_zero_trust_access_identity_provider.login.id]
   policies = [
     { id = cloudflare_zero_trust_access_policy.login.id, precedence = 1 },
     { id = cloudflare_zero_trust_access_policy.agent.id, precedence = 2 },
