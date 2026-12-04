@@ -1,6 +1,6 @@
 import { AuthCard, AuthHero, Banner, Button, ButtonLink } from "@remit/ui";
 import type { AuthAccountProps, AuthProvider } from "@remit/web-client/auth/provider";
-import { getOfflineRuntime } from "@remit/web-client/offline";
+import { getOfflineRuntime, type OfflineState, readSession } from "@remit/web-client/offline";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
 const IDENTITY_URL = "/cdn-cgi/access/get-identity";
@@ -76,12 +76,55 @@ const Frame = ({ children }: { children: ReactNode }) => (
   </AuthCard>
 );
 
+type Session = OfflineState["session"];
+
+/**
+ * A browser without offline mail has no offline runtime, so the gate verifies
+ * the Access session itself, on the same request the runtime makes.
+ */
+let directSession: Session;
+const directListeners = new Set<() => void>();
+const setDirectSession = (next: Session): void => {
+  directSession = next;
+  for (const listener of directListeners) listener();
+};
+const verifyDirectly = async (): Promise<boolean> => {
+  if (!navigator.onLine) {
+    setDirectSession({ status: "offline" });
+    return false;
+  }
+  try {
+    const signedIn = (await readSession(SESSION_URL)) !== null;
+    setDirectSession({ status: signedIn ? "ready" : "signedOut" });
+    return signedIn;
+  } catch (error) {
+    setDirectSession({ status: "failed", error });
+    return false;
+  }
+};
+const direct = {
+  subscribe: (listener: () => void) => {
+    directListeners.add(listener);
+    if (directSession === undefined && directListeners.size === 1) void verifyDirectly();
+    return () => directListeners.delete(listener);
+  },
+  session: () => directSession,
+  verify: verifyDirectly,
+};
+
 const useAccessSession = () => {
-  // biome-ignore lint/style/noNonNullAssertion: mountApp installs the offline runtime before rendering the provider.
-  const runtime = getOfflineRuntime()!;
+  // Fixed for the page: changing the offline choice reloads it.
+  const runtime = getOfflineRuntime();
+  const source = runtime
+    ? {
+        subscribe: runtime.subscribe,
+        session: () => runtime.snapshot().session,
+        verify: runtime.verify,
+      }
+    : direct;
   return {
-    session: useSyncExternalStore(runtime.subscribe, runtime.snapshot).session,
-    verify: runtime.verify,
+    session: useSyncExternalStore(source.subscribe, source.session),
+    verify: source.verify,
   };
 };
 

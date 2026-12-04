@@ -248,12 +248,19 @@ describe("offline host contract", () => {
 
     for (const refused of [
       await signOut({ method: "POST", headers: { origin: "https://attacker.example" } }),
+      await signOut({ method: "POST" }),
       await signOut({ method: "GET" }),
     ]) {
       expect(refused.status).toBe(403);
       expect(refused.headers.has("Clear-Site-Data")).toBe(false);
       expect(refused.headers.has("Location")).toBe(false);
     }
+    const descendant = await get("/signout/x", env, undefined, {
+      method: "POST",
+      headers: { origin: ORIGIN },
+    });
+    expect(descendant.status).toBe(404);
+    expect(descendant.headers.has("Clear-Site-Data")).toBe(false);
   });
 
   it("does not label the SPA shell with data provenance", async () => {

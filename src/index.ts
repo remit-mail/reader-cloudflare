@@ -53,7 +53,6 @@ import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
 import { parkDeadLetter } from "./queue/dead-letter";
 import { FAMILY_OF, parseEnvelope, type QueueFamily, roleOfQueue } from "./queue/routing";
 import { tickEveryTenant } from "./scheduler";
-import { SIGN_OUT_PATH, serveSignOut } from "./sign-out";
 import { tenantMail } from "./stubs";
 import { tenantOfFeedToken } from "./tenant-directory";
 
@@ -237,7 +236,24 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     }
     return servePublic(request, env, callback.tenantId);
   }
-  if (url.pathname === SIGN_OUT_PATH) return serveSignOut(request, env);
+  // Access bypasses /signout and every path under it; only the exact path answers.
+  if (url.pathname.startsWith("/signout/")) return new Response(null, { status: 404 });
+  if (url.pathname === "/signout") {
+    if (request.method !== "POST" || request.headers.get("origin") !== url.origin) {
+      return new Response(null, { status: 403 });
+    }
+    return new Response(null, {
+      status: 303,
+      headers: {
+        location: `${env.LOGIN_ORIGIN}/sign-out`,
+        // Not "cookies": it clears the whole registrable domain, dropping the
+        // login session before the login Worker's sign-out revokes it. Not
+        // "storage": it would erase this browser's offline opt-in choice.
+        "clear-site-data": '"cache"',
+        "cache-control": "no-store",
+      },
+    });
+  }
   if (url.pathname === LOGIN_MAIL_PATH) return serveLoginMail(request, env);
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);
@@ -298,7 +314,9 @@ const operationOf = (method: string, url: URL): string => {
 const routeOf = (method: string, url: URL): Promise<string> => {
   if (url.pathname === IMAGE_PROXY_PATH) return Promise.resolve("image-proxy");
   if (url.pathname === "/api/session") return Promise.resolve("session");
-  if (url.pathname === SIGN_OUT_PATH) return Promise.resolve("sign-out");
+  if (url.pathname === "/signout" || url.pathname.startsWith("/signout/")) {
+    return Promise.resolve("sign-out");
+  }
   if (url.pathname === LOGIN_MAIL_PATH) return Promise.resolve("login-mail");
   if (url.pathname === MCP_API_PATH) return Promise.resolve("mcp-api");
   if (isMcpMachinePath(url.pathname)) return Promise.resolve("mcp");
