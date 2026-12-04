@@ -172,7 +172,7 @@ describe("offline host contract", () => {
       expect(await response.text()).toBe("mail bytes");
       expect(response.headers.get("X-Remit-Partition")).toBe(PARTITION);
       expect(response.headers.get("Content-Type")).toBe("text/html; charset=iso-8859-1");
-      expect(response.headers.get("Cache-Control")).toBe("private, max-age=3600");
+      expect(response.headers.get("Cache-Control")).toBe("private, no-cache");
       expect(response.headers.get("Content-Security-Policy")).toBe(
         "sandbox; default-src 'none'; img-src * data:; style-src 'unsafe-inline'",
       );
@@ -235,6 +235,27 @@ describe("offline host contract", () => {
     expect(foreign.status).toBe(404);
     expect(foreign.headers.get("Cache-Control")).toContain("no-store");
     expect(env.MAIL.get).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sign-out that is not a same-origin post, and every path under it", async () => {
+    const env = workerEnv();
+    const signOut = (init: RequestInit) => get("/signout", env, undefined, init);
+
+    for (const refused of [
+      await signOut({ method: "POST", headers: { origin: "https://attacker.example" } }),
+      await signOut({ method: "POST" }),
+      await signOut({ method: "GET" }),
+    ]) {
+      expect(refused.status).toBe(403);
+      expect(refused.headers.has("Clear-Site-Data")).toBe(false);
+      expect(refused.headers.has("Location")).toBe(false);
+    }
+    const descendant = await get("/signout/x", env, undefined, {
+      method: "POST",
+      headers: { origin: ORIGIN },
+    });
+    expect(descendant.status).toBe(404);
+    expect(descendant.headers.has("Clear-Site-Data")).toBe(false);
   });
 
   it("does not label the SPA shell with data provenance", async () => {

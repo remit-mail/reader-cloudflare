@@ -14,6 +14,12 @@ export default defineConfig({
   outputDir: "../.tmp/e2e-results",
   use: {
     baseURL,
+    // web-client asks each new browser whether to keep mail offline; every spec
+    // here runs as a browser that answered Yes.
+    storageState: {
+      cookies: [],
+      origins: [{ origin: baseURL, localStorage: [{ name: "remit:offline", value: "yes" }] }],
+    },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

@@ -80,6 +80,7 @@ describe("installation asset responses", () => {
       "/auth/device/code",
       "/auth/jwks",
       "/mcp",
+      "/signout",
     ];
     assert.deepEqual(PUBLIC_PATHS, expected);
     assert.ok(
