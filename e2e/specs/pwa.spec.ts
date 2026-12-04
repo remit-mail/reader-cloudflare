@@ -1,9 +1,65 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const RENEWAL_KEY = "remit-access-renewal-at";
 const securityPage = "/settings/security?from=mail#security";
 const navigate = { "Sec-Fetch-Mode": "navigate" };
 let consoleMessages: string[] = [];
+const ACCOUNT = {
+  accountId: "00000000-0000-0000-0000-000000000000",
+  accountConfigId: "pwa",
+  username: "reader",
+  email: "reader@remit.test",
+  authType: "password",
+  syncedServices: ["Mail"],
+  grantedScopes: [],
+  imapHost: "imap.remit.test",
+  imapPort: 993,
+  imapTls: true,
+  imapStartTls: false,
+  smtpEnabled: false,
+  smtpHost: "",
+  smtpPort: 587,
+  smtpTls: false,
+  smtpStartTls: true,
+  smtpUsername: "",
+  isActive: true,
+  connectionState: "authenticated",
+  createdAt: 0,
+  updatedAt: 0,
+  folderAppointments: [],
+};
+
+// Signs the page in with one empty mail account. Ancillary API requests still
+// reach the real Worker and must agree with the mocked session and config
+// about this tenant's provenance.
+const signedIn = async (page: Page, expired = () => false) => {
+  const session = await page.request.get("/api/session");
+  expect(session.status()).toBe(200);
+  const { partitionKey } = (await session.json()) as { partitionKey: string };
+  const headers = { "X-Remit-Partition": partitionKey };
+  await page.route("**/api/session", (route) =>
+    route.fulfill(expired() ? { status: 401, json: {} } : { json: { partitionKey } }),
+  );
+  await page.route("**/api/config", (route) =>
+    route.fulfill({
+      json: {
+        accounts: [ACCOUNT],
+        accountConfig: {
+          accountConfigId: "pwa",
+          userId: "pwa",
+          state: "active",
+          createdAt: 0,
+          updatedAt: 0,
+        },
+        buildCommit: process.env.E2E_COMMIT,
+      },
+      headers,
+    }),
+  );
+  await page.route("**/api/accounts/**", (route) =>
+    route.fulfill({ json: { items: [] }, headers }),
+  );
+};
 
 test.beforeEach(async ({ context, page }) => {
   consoleMessages = [];
@@ -108,34 +164,8 @@ test("an active SW leaves missing icon navigations as 404", async ({ page, reque
 });
 
 test("Access expiry renews through the network with an active SW", async ({ page }) => {
-  // Ancillary API requests still reach the real Worker and must agree with
-  // the mocked session and config about this tenant's provenance.
-  const session = await page.request.get("/api/session");
-  expect(session.status()).toBe(200);
-  const { partitionKey } = (await session.json()) as { partitionKey: string };
   let expired = false;
-  await page.route("**/api/session", (route) =>
-    route.fulfill({
-      status: expired ? 401 : 200,
-      json: expired ? {} : { partitionKey },
-    }),
-  );
-  await page.route("**/api/config", (route) =>
-    route.fulfill({
-      json: {
-        accounts: [],
-        accountConfig: {
-          accountConfigId: "pwa",
-          userId: "pwa",
-          state: "active",
-          createdAt: 0,
-          updatedAt: 0,
-        },
-        buildCommit: process.env.E2E_COMMIT,
-      },
-      headers: { "X-Remit-Partition": partitionKey },
-    }),
-  );
+  await signedIn(page, () => expired);
   await page.goto(securityPage);
   const security = page.getByRole("link", {
     name: "Manage two-factor authentication and passkeys",
@@ -192,7 +222,7 @@ test("the shared Sign in control renews Access once without signing out", async 
   const renewals: string[] = [];
   context.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.pathname === "/sign-out") signOutRequests.push(request.url());
+    if (url.pathname === "/signout") signOutRequests.push(request.url());
     if (request.isNavigationRequest() && url.searchParams.get("reauth") === "1") {
       renewals.push(request.url());
     }
@@ -230,4 +260,50 @@ test("session verification rejects a server failure without authenticating", asy
       (await caches.keys()).some((name) => name.startsWith("remit-content-")),
     ),
   ).toBe(false);
+});
+
+test.describe("first visit", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  for (const answer of ["Yes", "No"]) {
+    test(`answering ${answer} opens the app and is remembered`, async ({ page }) => {
+      await signedIn(page);
+      await page.goto(securityPage);
+      const prompt = page.getByRole("dialog", {
+        name: "Do you want Remit to make your email available offline?",
+      });
+      await prompt.getByRole("button", { name: answer, exact: true }).click();
+      const security = page.getByRole("link", {
+        name: "Manage two-factor authentication and passkeys",
+      });
+      await expect(security).toBeVisible();
+      await expect
+        .poll(() => page.evaluate(() => localStorage.getItem("remit:offline")))
+        .toBe(answer.toLowerCase());
+      await page.reload();
+      await expect(security).toBeVisible();
+      await expect(prompt).toHaveCount(0);
+    });
+  }
+});
+
+test("sign-out wipes the HTTP cache and hands on to the login Worker", async ({
+  context,
+  page,
+}) => {
+  await signedIn(page);
+  // The login Worker is another origin; keep the hop local.
+  await context.route("http://127.0.0.1:8791/sign-out", (route) => route.abort());
+  const login = page.waitForRequest("http://127.0.0.1:8791/sign-out");
+  await page.goto("/mail/brief");
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  const signedOut = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/signout",
+  );
+  await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
+  const response = await signedOut;
+  expect(response.status()).toBe(303);
+  expect(await response.headerValue("clear-site-data")).toBe('"cache"');
+  expect(response.fromServiceWorker()).toBe(false);
+  await login;
 });

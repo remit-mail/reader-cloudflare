@@ -18,6 +18,10 @@ let account: ImapAccount;
 
 const poll = { timeout: 52_000, intervals: Array.from({ length: 9 }, (_, i) => 100 * 2 ** i) };
 
+// Persistent contexts skip the config's storageState, so they answer Yes here.
+const offlineYes = (context: BrowserContext) =>
+  context.addInitScript(() => localStorage.setItem("remit:offline", "yes"));
+
 const shellReady = (page: Page) => expect(page.getByRole("main")).toBeVisible();
 const readBody = (page: Page, body = BODY) =>
   expect(page.frameLocator('iframe[title="Email content"]').getByText(body)).toBeVisible();
@@ -187,6 +191,7 @@ const backgroundTest = test.extend<{
       extraHTTPHeaders: { "x-dev-identity": identity },
     });
     try {
+      await offlineYes(context);
       await context.route("**/*", (route) => {
         const request = route.request();
         return request.serviceWorker()
@@ -368,13 +373,16 @@ test("a blocked external image sends no proxy request", async ({ context, page }
 
 test("cold offline launch keeps downloaded mail after the Access cookie expires, then reconnects", async () => {
   const profile = await mkdtemp(join(tmpdir(), "remit-access-offline-"));
-  const launch = (offline = false) =>
-    chromium.launchPersistentContext(profile, {
+  const launch = async (offline = false) => {
+    const context = await chromium.launchPersistentContext(profile, {
       headless: true,
       offline,
       baseURL: baseUrl(),
       extraHTTPHeaders: { "x-dev-identity": identity },
     });
+    await offlineYes(context);
+    return context;
+  };
   let context = await launch();
   try {
     await context.addCookies([
@@ -451,7 +459,7 @@ test("a different server partition wipes the previous tenant before reauthentica
   await expect(page.getByRole("link", { name: SUBJECT, exact: true })).toHaveCount(0);
 });
 
-test("offline logout purges downloads before leaving for the login Worker", async ({
+test("offline logout purges downloads before the sign-out navigation", async ({
   context,
   page,
 }) => {
@@ -463,9 +471,9 @@ test("offline logout purges downloads before leaving for the login Worker", asyn
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await context.setOffline(true);
   // Inspect from another tab: evaluating the navigating page while its request
-  // is paused deadlocks Chromium's navigation. Keep the external hop local.
-  await context.route("http://127.0.0.1:8791/sign-out", (route) => route.abort());
-  const logout = page.waitForRequest("http://127.0.0.1:8791/sign-out");
+  // is paused deadlocks Chromium's navigation. Keep the sign-out hop local.
+  await context.route("**/signout", (route) => route.abort());
+  const logout = page.waitForRequest((request) => new URL(request.url()).pathname === "/signout");
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await logout;
   await wiped(observer);
@@ -497,9 +505,6 @@ test("an Access login redirect is not stored as a mail part", async ({ context, 
 test("mail that mentions Cloudflare Access renders and downloads", async ({ page }) => {
   const body = "Your Cloudflare Access login code is 482913.";
   const message = await syncMessage(`Access code ${crypto.randomUUID()}`, body);
-  // web-client 0.0.367 still refuses this body by content sniff; reader-ui#96
-  // removes it. Drop this line with the bump that ships it.
-  test.fail();
   await downloaded(page, message.messageId, body, message.contentUrl);
 });
 
