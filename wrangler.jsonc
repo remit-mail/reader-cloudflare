@@ -13,8 +13,28 @@
   "assets": {
     "directory": "packages/web/dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": true
+    "not_found_handling": "none",
+    "run_worker_first": [
+      // The shell, so it carries the CSP. Unmatched paths reach the Worker, which serves it.
+      "/",
+      "/index.html",
+      "/api/*",
+      "/content/*",
+      "/exports/*",
+      "/outbox-upload/*",
+      "/mcp",
+      "/.well-known/*",
+      "/auth/*",
+      "/consent",
+      "/device",
+      "/apps",
+      "/manifest.webmanifest",
+      "/sw.js",
+      "/apple-touch-icon.png",
+      "/favicon.ico",
+      // Reject unknown icons before Assets can serve the SPA shell.
+      "/icons/*"
+    ]
   },
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -35,6 +55,7 @@
     "ACCESS_AUD": "local",
     "AGENT_TENANT": "local-agent",
     "PUBLIC_ORIGIN": "http://localhost:8790",
+    "LOGIN_ORIGIN": "http://localhost:8791",
     "OPERATOR_EMAILS": "operator@remit.test"
   },
   "d1_databases": [
@@ -218,8 +239,28 @@
       "assets": {
         "directory": "packages/web/dist",
         "binding": "ASSETS",
-        "not_found_handling": "single-page-application",
-        "run_worker_first": true
+        "not_found_handling": "none",
+        "run_worker_first": [
+          // The shell, so it carries the CSP. Unmatched paths reach the Worker, which serves it.
+          "/",
+          "/index.html",
+          "/api/*",
+          "/content/*",
+          "/outbox-upload/*",
+          "/mcp",
+          "/.well-known/*",
+          "/auth/*",
+          "/consent",
+          "/device",
+          "/apps",
+          "/manifest.webmanifest",
+          "/sw.js",
+          "/apple-touch-icon.png",
+          "/favicon.ico",
+          // Reject unknown icons before Assets can serve the SPA shell.
+          "/icons/*",
+          "/__scheduled"
+        ]
       },
       "routes": [],
       "vars": {
@@ -227,6 +268,7 @@
         "ACCESS_AUD": "local",
         "AGENT_TENANT": "local-agent",
         "PUBLIC_ORIGIN": "http://127.0.0.1:8790",
+        "LOGIN_ORIGIN": "http://127.0.0.1:8791",
         "OPERATOR_EMAILS": "e2e@remit.test",
         "ACCESS_DEV_IDENTITY": "e2e@remit.test",
         "PLAINTEXT_MAIL_HOSTS": "127.0.0.1"
