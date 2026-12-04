@@ -1,3 +1,5 @@
+import http from "node:http";
+import https from "node:https";
 import {
   calendarEventDetailOperationsDeleteCalendarEvent,
   calendarEventOperationsCreateCalendarEvent,
@@ -15,6 +17,17 @@ import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const MCP_SMOKE_SUBJECT = "MCP smoke ";
+
+// fetch overwrites Sec-Fetch-Mode with its own mode (cors), so a real
+// navigation goes through node:http. Like redirect: "manual", get never follows.
+const navigate = (url: URL, headers: Record<string, string>) =>
+  new Promise<{ status: number; type: string }>((resolve, reject) => {
+    const { get } = url.protocol === "https:" ? https : http;
+    get(url, { headers: { ...headers, "Sec-Fetch-Mode": "navigate" } }, (response) => {
+      response.destroy();
+      resolve({ status: response.statusCode ?? 0, type: response.headers["content-type"] ?? "" });
+    }).on("error", reject);
+  });
 
 const iso = (ms: number): string => new Date(ms).toISOString().replace("Z", "+00:00");
 
@@ -82,14 +95,14 @@ for (const path of ["/assets/pages.css", "/icons/missing.png", "/content/missing
     `GET ${path} without a service token answered ${response.status}`,
   );
 }
-const missingIcon = await fetch(new URL("/icons/missing.png", target.appUrl), {
-  headers: { ...accessHeaders(target), "Sec-Fetch-Mode": "navigate" },
-  redirect: "manual",
-});
+const missingIcon = await navigate(
+  new URL("/icons/missing.png", target.appUrl),
+  accessHeaders(target),
+);
 check(
   "a missing icon is 404 instead of the web shell",
-  missingIcon.status === 404 && !missingIcon.headers.get("content-type")?.startsWith("text/html"),
-  `GET /icons/missing.png answered ${missingIcon.status} ${missingIcon.headers.get("content-type")}`,
+  missingIcon.status === 404 && !missingIcon.type.startsWith("text/html"),
+  `GET /icons/missing.png answered ${missingIcon.status} ${missingIcon.type}`,
 );
 
 const authServer = await fetch(new URL("/.well-known/oauth-authorization-server", target.appUrl), {
@@ -152,15 +165,11 @@ check(
   `POST /api/mcp tools/list answered ${mcpTools.status} with tools ${JSON.stringify(toolNames)}`,
 );
 
-const shell = await fetch(new URL("/calendar", target.appUrl), {
-  headers: accessHeaders(target),
-  redirect: "manual",
-});
-const shellType = shell.headers.get("content-type") ?? "";
+const shell = await navigate(new URL("/calendar", target.appUrl), accessHeaders(target));
 check(
   "web client shell",
-  shell.ok && shellType.startsWith("text/html"),
-  `GET /calendar answered ${shell.status} ${shellType}`,
+  shell.status === 200 && shell.type.startsWith("text/html"),
+  `GET /calendar answered ${shell.status} ${shell.type}`,
 );
 
 const threads = await must(
