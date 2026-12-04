@@ -497,9 +497,6 @@ test("an Access login redirect is not stored as a mail part", async ({ context, 
 test("mail that mentions Cloudflare Access renders and downloads", async ({ page }) => {
   const body = "Your Cloudflare Access login code is 482913.";
   const message = await syncMessage(`Access code ${crypto.randomUUID()}`, body);
-  // web-client 0.0.367 still refuses this body by content sniff; reader-ui#96
-  // removes it. Drop this line with the bump that ships it.
-  test.fail();
   await downloaded(page, message.messageId, body, message.contentUrl);
 });
 
