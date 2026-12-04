@@ -53,6 +53,7 @@ import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
 import { parkDeadLetter } from "./queue/dead-letter";
 import { FAMILY_OF, parseEnvelope, type QueueFamily, roleOfQueue } from "./queue/routing";
 import { tickEveryTenant } from "./scheduler";
+import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
 import { tenantOfFeedToken } from "./tenant-directory";
 
@@ -281,7 +282,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   if (isUploadPath(url.pathname)) {
     return authenticated(request, env, url.pathname, serveUpload);
   }
-  return env.ASSETS.fetch(request);
+  return serveShell(request, env);
 };
 
 const operationOf = (method: string, url: URL): string => {
