@@ -1,5 +1,5 @@
-import { type BrowserContext, chromium, type Page } from "@playwright/test";
-import { accessEnvOf, readEnvFile } from "./env.mjs";
+import { type Browser, chromium, type Page } from "@playwright/test";
+import { accessHeaders, devTarget } from "./dev-api.ts";
 import { parseStage } from "./stages.mjs";
 
 const DEFAULT_RUNS = 7;
@@ -7,8 +7,9 @@ const STEP_TIMEOUT_MS = 60_000;
 const STEPS = ["coldLoad", "coldThread", "reload", "warmThread"] as const;
 type Step = (typeof STEPS)[number];
 type Timings = Record<Step, number>;
-type Variant = "offlineYes" | "offlineNo";
-const VARIANTS: readonly Variant[] = ["offlineYes", "offlineNo"];
+const OFFLINE = { offlineYes: "yes", offlineNo: "no" } as const;
+type Variant = keyof typeof OFFLINE;
+const VARIANTS = Object.keys(OFFLINE) as Variant[];
 
 const stage = parseStage(process.argv[2]);
 const runs = Number(process.argv[3] ?? DEFAULT_RUNS);
@@ -17,17 +18,7 @@ if (!Number.isInteger(runs) || runs < 1) {
   process.exit(1);
 }
 
-const accessEnv = accessEnvOf(stage);
-const env = readEnvFile(accessEnv);
-const appUrl = env.APP_URL;
-const clientId = env.CF_ACCESS_CLIENT_ID;
-const clientSecret = env.CF_ACCESS_CLIENT_SECRET;
-if (!appUrl || !clientId || !clientSecret) {
-  console.error(
-    `${accessEnv} does not set APP_URL, CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET; run npm run access-env:write ${stage}`,
-  );
-  process.exit(1);
-}
+const target = devTarget(stage);
 
 const THREAD_LINK =
   "xpath=//main//a[starts-with(@href, '/mail/') and string-length(@href) - string-length(translate(@href, '/', '')) >= 4]";
@@ -47,27 +38,15 @@ const waitForBodyText = (page: Page): Promise<unknown> =>
 const waitForFirstRow = (page: Page): Promise<unknown> =>
   threadLinks(page).first().waitFor({ timeout: STEP_TIMEOUT_MS });
 
-const newContext = (
-  browser: Awaited<ReturnType<typeof chromium.launch>>,
-): Promise<BrowserContext> =>
-  browser.newContext({
-    baseURL: appUrl,
+const measure = async (browser: Browser, variant: Variant): Promise<Timings> => {
+  const context = await browser.newContext({
+    baseURL: target.appUrl,
     serviceWorkers: "allow",
-    extraHTTPHeaders: {
-      "CF-Access-Client-Id": clientId,
-      "CF-Access-Client-Secret": clientSecret,
-    },
+    extraHTTPHeaders: accessHeaders(target),
   });
-
-const measure = async (
-  browser: Awaited<ReturnType<typeof chromium.launch>>,
-  variant: Variant,
-): Promise<Timings> => {
-  const context = await newContext(browser);
-  const offline = variant === "offlineYes" ? "yes" : "no";
   await context.addInitScript(
     (value: string) => localStorage.setItem("remit:offline", value),
-    offline,
+    OFFLINE[variant],
   );
   const page = await context.newPage();
 
@@ -84,9 +63,18 @@ const measure = async (
     await waitForFirstRow(page);
   });
 
-  const session = await page.request.get("/api/session");
-  if (session.status() !== 200) {
-    console.error(`/api/session answered ${session.status()} on the controlled page after reload`);
+  const check = await page.evaluate(async () => ({
+    controlled: navigator.serviceWorker.controller !== null,
+    status: await fetch("/api/session", { credentials: "include" }).then(
+      (response) => response.status,
+    ),
+  }));
+  if (!check.controlled) {
+    console.error("the service worker does not control the page after reload");
+    process.exit(1);
+  }
+  if (check.status !== 200) {
+    console.error(`/api/session answered ${check.status} on the controlled page after reload`);
     process.exit(1);
   }
 
@@ -99,11 +87,8 @@ const measure = async (
 };
 
 const median = (values: readonly number[]): number => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  const low = sorted[middle - 1] ?? 0;
-  const high = sorted[middle] ?? 0;
-  return sorted.length % 2 === 0 ? Math.round((low + high) / 2) : high;
+  const sorted = values.toSorted((a, b) => a - b);
+  return Math.min(...sorted.slice(Math.floor(sorted.length / 2)));
 };
 
 const browser = await chromium.launch({ headless: true });
