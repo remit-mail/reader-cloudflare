@@ -439,6 +439,35 @@ test.describe("choice No", () => {
     expect(await page.evaluate(() => sessionStorage.getItem("notice-seen"))).toBeNull();
   });
 
+  test("a refusal waits for a scheduled draft save before it renews", async ({ page }) => {
+    await signedIn(page);
+    const answer = await heldSession(page);
+    const events: string[] = [];
+    await page.route("**/api/outbox**", (route) => {
+      if (route.request().method() !== "GET") events.push("save");
+      return route.fulfill({ status: 401, json: {} });
+    });
+    page.on("request", (request) => {
+      if (
+        request.isNavigationRequest() &&
+        new URL(request.url()).searchParams.get("reauth") === "1"
+      ) {
+        events.push("renewal");
+      }
+    });
+    await page.goto("/mail/brief/compose");
+    await page.evaluate((key) => sessionStorage.removeItem(key), RENEWAL_KEY);
+    const recipients = page.getByPlaceholder("Recipients");
+    await recipients.fill("someone@remit.test");
+    await recipients.press("Enter");
+    await page.getByPlaceholder("Subject").fill("Kept through renewal");
+    const navigation = page.waitForNavigation();
+    answer(401);
+    await navigation;
+    expect(events[0]).toBe("save");
+    expect(events.filter((event) => event === "renewal")).toHaveLength(1);
+  });
+
   const returnWith = async (
     page: Page,
     options: {
