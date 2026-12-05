@@ -1,6 +1,12 @@
 import { AuthCard, AuthHero, Banner, Button, ButtonLink } from "@remit/ui";
 import type { AuthAccountProps, AuthProvider } from "@remit/web-client/auth/provider";
-import { getOfflineRuntime, type OfflineState, readSession } from "@remit/web-client/offline";
+import { reportClientError } from "@remit/web-client/client-errors";
+import {
+  checkSession,
+  getOfflineRuntime,
+  type OfflineState,
+  signedOutAt,
+} from "@remit/web-client/offline";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
 const IDENTITY_URL = "/cdn-cgi/access/get-identity";
@@ -11,6 +17,7 @@ export const PEOPLE_URL = `${LOGIN_ORIGIN}/admin`;
 export const SESSION_URL = "/api/session";
 const RENEWAL_KEY = "remit-access-renewal-at";
 const RENEWAL_GUARD_MS = 60_000;
+const EXPIRY_REPORT_KEY = "remit-access-expiry-report";
 const ISSUES_URL = "https://github.com/remit-mail/reader-cloudflare/issues/new";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -56,13 +63,68 @@ const renewedRecently = (): boolean => {
   }
 };
 
+type ExpiryReport = { clientTime: string; partition: string };
+
+const isExpiryReport = (value: unknown): value is ExpiryReport =>
+  isRecord(value) && typeof value.clientTime === "string" && typeof value.partition === "string";
+
+let directPartition: string | undefined;
+const sessionPartition = (): string | undefined => {
+  const runtime = getOfflineRuntime();
+  return runtime ? runtime.snapshot().partition?.key : directPartition;
+};
+
+// The expiry report is telemetry: a failed write drops it and never holds the renewal.
+const keepExpiryReport = (): void => {
+  const partition = sessionPartition();
+  if (!partition) return;
+  const report: ExpiryReport = { clientTime: new Date().toISOString(), partition };
+  try {
+    window.sessionStorage.setItem(EXPIRY_REPORT_KEY, JSON.stringify(report));
+  } catch {
+    return;
+  }
+};
+
+let pendingExpiryReport: ExpiryReport | undefined;
+
+/**
+ * Only the document a renewal returns to may send the report a lapsed session
+ * kept (#257); every other document drops it.
+ */
+export const takeExpiryReport = (): void => {
+  try {
+    const stored = window.sessionStorage.getItem(EXPIRY_REPORT_KEY);
+    window.sessionStorage.removeItem(EXPIRY_REPORT_KEY);
+    if (stored === null) return;
+    if (new URL(window.location.href).searchParams.get("reauth") !== "1") return;
+    const report: unknown = JSON.parse(stored);
+    if (isExpiryReport(report)) pendingExpiryReport = report;
+  } catch {
+    return;
+  }
+};
+
+const sendExpiryReport = (partition: string): void => {
+  const report = pendingExpiryReport;
+  pendingExpiryReport = undefined;
+  if (!report || report.partition !== partition) return;
+  if (signedOutAt() >= Date.parse(report.clientTime)) return;
+  reportClientError("signedOut", 401, report.clientTime);
+};
+
+let leftToRenew = false;
+
 export const renewOnce = (): boolean => {
+  if (leftToRenew) return true;
   if (renewedRecently()) return false;
   try {
     window.sessionStorage.setItem(RENEWAL_KEY, String(Date.now()));
   } catch {
     return false;
   }
+  keepExpiryReport();
+  leftToRenew = true;
   window.location.replace(renewalUrl());
   return true;
 };
@@ -94,10 +156,14 @@ const verifyDirectly = async (): Promise<boolean> => {
     return false;
   }
   try {
-    const signedIn = (await readSession(SESSION_URL)) !== null;
-    setDirectSession({ status: signedIn ? "ready" : "signedOut" });
-    if (!signedIn && navigator.onLine) renewOnce();
-    return signedIn;
+    const partition = await checkSession();
+    if (partition !== null) {
+      directPartition = partition;
+      setDirectSession({ status: "ready" });
+      return true;
+    }
+    if (!navigator.onLine || !renewOnce()) setDirectSession({ status: "signedOut" });
+    return false;
   } catch (error) {
     setDirectSession({ status: "failed", error });
     return false;
@@ -131,15 +197,15 @@ const useAccessSession = () => {
 
 const AccessSessionGate = ({ children }: { children: ReactNode }) => {
   const { session, verify } = useAccessSession();
+  const ready = session?.status === "ready";
 
-  if (session?.status === "ready") return <>{children}</>;
-  if (!session) {
-    return (
-      <Frame>
-        <p className="text-sm text-fg-muted">Connecting to remit…</p>
-      </Frame>
-    );
-  }
+  useEffect(() => {
+    const partition = ready ? sessionPartition() : undefined;
+    if (partition) sendExpiryReport(partition);
+  }, [ready]);
+
+  // Render first: the session check never holds the first paint, and a renewal on its way needs no notice.
+  if (!session || ready || (session.status === "signedOut" && leftToRenew)) return <>{children}</>;
   if (session.status === "signedOut") {
     return (
       <Frame>

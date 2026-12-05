@@ -5,9 +5,11 @@ import {
   PEOPLE_URL,
   renewOnce,
   SESSION_URL,
+  takeExpiryReport,
 } from "./access-auth";
 import { securitySlot } from "./security-slot";
 
+takeExpiryReport();
 dropRenewalMarker();
 mountApp({
   authProvider: accessAuthProvider,

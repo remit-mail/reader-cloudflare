@@ -195,7 +195,7 @@ The signing keys rotate every 90 days and the old public key stays published for
 | Invite                                     | 7 days, single use                                                               |
 | Reset link                                 | 1 hour, single use, replaced by a newer link                                     |
 
-When the Access session lapses, Access redirects to the login app. A live login session issues a code without a page, and the person lands back where they were. Reader probes its own session every 5 minutes while the tab is visible and when the tab becomes visible again. On a lapsed session it reloads the page once at the top level, which runs the renewal.
+When the Access session lapses, Access redirects to the login app. A live login session issues a code without a page, and the person lands back where they were. Reader checks its own session when a page loads and when the API refuses a request. The page renders while that check runs. When the check is refused, reader reloads the page once at the top level, which runs the renewal, and shows no notice. A second refusal within 60 seconds shows the signed-out notice instead. So a person who keeps reading gets a full page reload about every 15 minutes, when the Access session lapses. The page the renewal returns to reports the lapse once to the client error endpoint, with the time it happened, and only when the session comes back in the same partition. A sign-out in any tab drops that report.
 
 | Action                           | Ends                                                                            |
 | -------------------------------- | ------------------------------------------------------------------------------- |
