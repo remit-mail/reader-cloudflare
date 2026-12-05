@@ -2,7 +2,6 @@ import { mountApp } from "@remit/web-client/shell";
 import {
   accessAuthProvider,
   dropRenewalMarker,
-  holdWritesUntilVerdict,
   PEOPLE_URL,
   renewOnce,
   SESSION_URL,
@@ -13,7 +12,6 @@ import { securitySlot } from "./security-slot";
 
 takeExpiryReport();
 dropRenewalMarker();
-holdWritesUntilVerdict();
 mountApp({
   authProvider: accessAuthProvider,
   offline: {

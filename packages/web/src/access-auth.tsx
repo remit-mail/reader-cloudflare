@@ -1,4 +1,3 @@
-import { client } from "@remit/api-http-client/client.gen.ts";
 import { AuthCard, AuthHero, Banner, Button, ButtonLink } from "@remit/ui";
 import type { AuthAccountProps, AuthProvider } from "@remit/web-client/auth/provider";
 import { reportClientError } from "@remit/web-client/client-errors";
@@ -19,7 +18,6 @@ export const SESSION_URL = "/api/session";
 const RENEWAL_KEY = "remit-access-renewal-at";
 const RENEWAL_GUARD_MS = 60_000;
 const EXPIRY_REPORT_KEY = "remit-access-expiry-report";
-const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 const ISSUES_URL = "https://github.com/remit-mail/reader-cloudflare/issues/new";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -152,27 +150,10 @@ const setDirectSession = (next: Session): void => {
   directSession = next;
   for (const listener of directListeners) listener();
 };
-let releaseWrites: () => void = () => {};
-const sessionVerdict = new Promise<void>((resolve) => {
-  releaseWrites = resolve;
-});
-
-/**
- * Without the runtime, reads go out at once and writes wait for the first
- * session verdict. A refused write then reaches the client's shared renewal.
- */
-export const holdWritesUntilVerdict = (): void => {
-  client.interceptors.request.use(async (request) => {
-    if (!READ_METHODS.has(request.method) && !getOfflineRuntime()) await sessionVerdict;
-    return request;
-  });
-};
-
 // A refusal renews through the client's shared renewal gate, which every refused request reaches.
 const verifyDirectly = async (): Promise<boolean> => {
   if (!navigator.onLine) {
     setDirectSession({ status: "offline" });
-    releaseWrites();
     return false;
   }
   try {
@@ -187,8 +168,6 @@ const verifyDirectly = async (): Promise<boolean> => {
   } catch (error) {
     setDirectSession({ status: "failed", error });
     return false;
-  } finally {
-    releaseWrites();
   }
 };
 const direct = {
