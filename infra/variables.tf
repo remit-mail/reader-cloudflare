@@ -41,9 +41,9 @@ variable "usage_alert_limits" {
     worker_durable_objects_requests        = 1000000
     worker_durable_objects_duration        = 400000
     worker_durable_objects_stored_data     = 5000000000
-    worker_durable_objects_storage_reads   = 25000000000
-    worker_durable_objects_storage_writes  = 50000000
-    worker_durable_objects_storage_deletes = 50000000
+    worker_durable_objects_storage_reads   = 1000000
+    worker_durable_objects_storage_writes  = 1000000
+    worker_durable_objects_storage_deletes = 1000000
     d1_rows_read                           = 25000000000
     d1_rows_written                        = 50000000
     d1_storage                             = 5000000000
