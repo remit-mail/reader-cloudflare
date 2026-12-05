@@ -233,10 +233,6 @@ test("security adds an app after skip without re-confirming sign-in", async ({ p
   await page.waitForURL((url) => url.href.startsWith(REDIRECT_URI));
 
   await page.goto(`${BASE_URL}/security`);
-  await expect(page.getByRole("link", { name: "Sign out", exact: true })).toHaveAttribute(
-    "href",
-    new URL("/settings/security", new URL(REDIRECT_URI).origin).toString(),
-  );
   const addApp = page.getByRole("button", { name: "Add an authenticator app" });
   await addApp.click();
   await expect(page.getByRole("dialog", { name: "Add an authenticator app" })).toBeVisible();

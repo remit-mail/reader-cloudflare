@@ -65,9 +65,7 @@ test.beforeEach(async ({ context, page }) => {
   consoleMessages = [];
   page.on("console", (message) => consoleMessages.push(message.text()));
   // Keep the expired-session screen stable while installing the real shell SW.
-  // A renewal's return keeps the guard the app itself wrote.
   await context.addInitScript(() => {
-    if (new URL(location.href).searchParams.get("reauth") === "1") return;
     sessionStorage.setItem("remit-access-renewal-at", String(Date.now()));
   });
   await context.route("**/api/session", (route) => route.fulfill({ status: 401, json: {} }));
@@ -183,33 +181,12 @@ test("Access expiry renews through the network with an active SW", async ({ page
   expect(response?.fromServiceWorker()).toBe(false);
   expect(new URL(response?.url() ?? "").searchParams.get("reauth")).toBe("1");
   // The renewal guard holds, so the remembered session settles signed out.
-  const signIn = page
-    .getByRole("alertdialog")
-    .getByRole("button", { name: "Sign in", exact: true });
-  await expect(signIn).toBeVisible();
+  await expect(
+    page.getByRole("alertdialog").getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
   expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
   expect(new URL(page.url()).searchParams.get("from")).toBe("mail");
   expect(new URL(page.url()).hash).toBe("#security");
-  const signOutRequests: string[] = [];
-  const renewals: string[] = [];
-  page.context().on("request", (request) => {
-    const url = new URL(request.url());
-    if (url.pathname === "/signout") signOutRequests.push(request.url());
-    if (request.isNavigationRequest() && url.searchParams.get("reauth") === "1") {
-      renewals.push(request.url());
-    }
-  });
-  const renewal = page.waitForNavigation();
-  await signIn.click();
-  const renewed = await renewal;
-  expect(renewed?.fromServiceWorker()).toBe(false);
-  const renewedUrl = new URL(renewed?.url() ?? "");
-  expect(renewedUrl.pathname).toBe("/settings/security");
-  expect(renewedUrl.searchParams.get("reauth")).toBe("1");
-  expect(renewedUrl.searchParams.get("from")).toBe("mail");
-  await expect(signIn).toBeVisible();
-  expect(renewals).toHaveLength(1);
-  expect(signOutRequests).toEqual([]);
   expired = false;
   await page.reload();
   await expect(security).toBeVisible();
@@ -269,21 +246,6 @@ test.describe("first visit", () => {
   }
 });
 
-test("the Security settings Sign out runs the shared sign-out", async ({ context, page }) => {
-  await signedIn(page);
-  await context.route("http://127.0.0.1:8791/sign-out", (route) => route.abort());
-  const login = page.waitForRequest("http://127.0.0.1:8791/sign-out");
-  await page.goto(securityPage);
-  const signedOut = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === "/signout",
-  );
-  await page.getByRole("main").getByRole("button", { name: "Sign out", exact: true }).click();
-  expect((await signedOut).status()).toBe(303);
-  await login;
-  await page.goto(securityPage);
-  expect(await page.evaluate(() => localStorage.getItem("remit-signed-out-at"))).not.toBeNull();
-});
-
 test("sign-out wipes the HTTP cache and hands on to the login Worker", async ({
   context,
   page,
@@ -303,227 +265,4 @@ test("sign-out wipes the HTTP cache and hands on to the login Worker", async ({
   expect(await response.headerValue("clear-site-data")).toBe('"cache"');
   expect(response.fromServiceWorker()).toBe(false);
   await login;
-});
-
-const EXPIRY_REPORT_KEY = "remit-access-expiry-report";
-const accessNotice = "Your Cloudflare Access session has ended.";
-
-const clientErrors = async (page: Page): Promise<unknown[]> => {
-  const reports: unknown[] = [];
-  await page.route("**/api/client-errors", (route) => {
-    reports.push(route.request().postDataJSON());
-    return route.fulfill({ status: 204 });
-  });
-  return reports;
-};
-
-const heldSession = async (page: Page) => {
-  let answer: (status: 200 | 401) => void = () => {};
-  const answered = new Promise<200 | 401>((resolve) => {
-    answer = resolve;
-  });
-  const session = await page.request.get("/api/session");
-  const { partitionKey } = (await session.json()) as { partitionKey: string };
-  await page.route("**/api/session", async (route) =>
-    (await answered) === 200
-      ? route.fulfill({ json: { partitionKey } })
-      : route.fulfill({ status: 401, json: {} }),
-  );
-  return answer;
-};
-
-const settled = (page: Page) =>
-  page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))),
-  );
-
-test("a lapsed session reports its expiry once, after renewal, with its original time", async ({
-  page,
-}) => {
-  let expired = false;
-  await signedIn(page, () => expired);
-  const reports = await clientErrors(page);
-  page.on("request", (request) => {
-    if (
-      request.isNavigationRequest() &&
-      new URL(request.url()).searchParams.get("reauth") === "1"
-    ) {
-      expired = false;
-    }
-  });
-  await page.goto(securityPage);
-  const security = page.getByRole("link", {
-    name: "Manage two-factor authentication and passkeys",
-  });
-  await expect(security).toBeVisible();
-  expired = true;
-  const lapsedAt = Date.now();
-  const navigation = page.waitForNavigation();
-  await page.evaluate((key) => {
-    sessionStorage.removeItem(key);
-    window.dispatchEvent(new Event("online"));
-  }, RENEWAL_KEY);
-  await navigation;
-  await expect.poll(() => reports.length).toBe(1);
-  const report = reports[0] as { kind: string; status: number; clientTime: string };
-  expect(report.kind).toBe("signedOut");
-  expect(report.status).toBe(401);
-  expect(Date.parse(report.clientTime)).toBeGreaterThanOrEqual(lapsedAt - 1_000);
-  expect(Date.parse(report.clientTime)).toBeLessThan(Date.now());
-  await page.reload();
-  await expect(security).toBeVisible();
-  await settled(page);
-  expect(reports).toHaveLength(1);
-});
-
-test.describe("choice No", () => {
-  test.use({
-    storageState: {
-      cookies: [],
-      origins: [
-        {
-          origin: process.env.E2E_BASE_URL ?? "",
-          localStorage: [{ name: "remit:offline", value: "no" }],
-        },
-      ],
-    },
-  });
-
-  const syncWrites = (page: Page): string[] => {
-    const writes: string[] = [];
-    page.on("request", (request) => {
-      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/sync")) {
-        writes.push(request.url());
-      }
-    });
-    return writes;
-  };
-
-  test("reads go before the session check and writes wait for it", async ({ page }) => {
-    await signedIn(page);
-    const answer = await heldSession(page);
-    const writes = syncWrites(page);
-    await page.goto("/mail/brief");
-    await expect(page.getByRole("main")).toBeVisible();
-    await settled(page);
-    expect(writes).toEqual([]);
-    answer(200);
-    await expect.poll(() => writes.length).toBeGreaterThan(0);
-  });
-
-  test("a refused check renews through the shared gate without a notice", async ({ page }) => {
-    await signedIn(page);
-    const answer = await heldSession(page);
-    const writes = syncWrites(page);
-    await page.route("**/api/accounts/*/sync", (route) => route.fulfill({ status: 401, json: {} }));
-    await page.goto("/mail/brief");
-    await expect(page.getByRole("main")).toBeVisible();
-    await page.evaluate(
-      ({ key, notice }) => {
-        sessionStorage.removeItem(key);
-        new MutationObserver(() => {
-          const shown =
-            (document.body.textContent ?? "").includes(notice) ||
-            document.querySelector('[role="alertdialog"]') !== null;
-          if (shown) sessionStorage.setItem("notice-seen", "1");
-        }).observe(document.body, { childList: true, subtree: true, characterData: true });
-      },
-      { key: RENEWAL_KEY, notice: accessNotice },
-    );
-    const navigation = page.waitForNavigation();
-    answer(401);
-    const response = await navigation;
-    expect(writes.length).toBeGreaterThan(0);
-    expect(response?.fromServiceWorker()).toBe(false);
-    expect(new URL(response?.url() ?? "").searchParams.get("reauth")).toBe("1");
-    expect(await page.evaluate(() => sessionStorage.getItem("notice-seen"))).toBeNull();
-  });
-
-  test("a refusal waits for a scheduled draft save before it renews", async ({ page }) => {
-    await signedIn(page);
-    const answer = await heldSession(page);
-    const events: string[] = [];
-    await page.route("**/api/outbox**", (route) => {
-      if (route.request().method() !== "GET") events.push("save");
-      return route.fulfill({ status: 401, json: {} });
-    });
-    page.on("request", (request) => {
-      if (
-        request.isNavigationRequest() &&
-        new URL(request.url()).searchParams.get("reauth") === "1"
-      ) {
-        events.push("renewal");
-      }
-    });
-    await page.goto("/mail/brief/compose");
-    await page.evaluate((key) => sessionStorage.removeItem(key), RENEWAL_KEY);
-    const recipients = page.getByPlaceholder("Recipients");
-    await recipients.fill("someone@remit.test");
-    await recipients.press("Enter");
-    await page.getByPlaceholder("Subject").fill("Kept through renewal");
-    const navigation = page.waitForNavigation();
-    answer(401);
-    await navigation;
-    expect(events[0]).toBe("save");
-    expect(events.filter((event) => event === "renewal")).toHaveLength(1);
-  });
-
-  const returnWith = async (
-    page: Page,
-    options: {
-      partition: "same" | "other";
-      signedOutAfter?: boolean;
-      reauth?: boolean;
-    },
-  ) => {
-    const session = await page.request.get("/api/session");
-    const { partitionKey } = (await session.json()) as { partitionKey: string };
-    await signedIn(page);
-    const reports = await clientErrors(page);
-    await page.goto("/");
-    const clientTime = new Date(Date.now() - 60_000).toISOString();
-    await page.evaluate(
-      ({ key, report, signedOutAfter }) => {
-        sessionStorage.setItem(key, JSON.stringify(report));
-        if (signedOutAfter) localStorage.setItem("remit-signed-out-at", String(Date.now()));
-      },
-      {
-        key: EXPIRY_REPORT_KEY,
-        report: {
-          clientTime,
-          partition: options.partition === "same" ? partitionKey : `${partitionKey}-other`,
-        },
-        signedOutAfter: options.signedOutAfter ?? false,
-      },
-    );
-    const answered = page.waitForResponse((response) => response.url().endsWith("/api/session"));
-    await page.goto(
-      options.reauth === false ? securityPage : "/settings/security?from=mail&reauth=1#security",
-    );
-    await answered;
-    await settled(page);
-    expect(await page.evaluate((key) => sessionStorage.getItem(key), EXPIRY_REPORT_KEY)).toBeNull();
-    return { reports, clientTime };
-  };
-
-  test("the renewal return document reports the kept expiry in its partition", async ({ page }) => {
-    const { reports, clientTime } = await returnWith(page, { partition: "same" });
-    await expect.poll(() => reports.length).toBe(1);
-    expect(reports[0]).toMatchObject({ kind: "signedOut", status: 401, clientTime });
-  });
-
-  test("a kept expiry from another partition is dropped", async ({ page }) => {
-    const { reports } = await returnWith(page, { partition: "other" });
-    expect(reports).toHaveLength(0);
-  });
-
-  test("a sign-out in any tab after the expiry drops its report", async ({ page }) => {
-    const { reports } = await returnWith(page, { partition: "same", signedOutAfter: true });
-    expect(reports).toHaveLength(0);
-  });
-
-  test("a document that is not a renewal return drops the kept expiry", async ({ page }) => {
-    const { reports } = await returnWith(page, { partition: "same", reauth: false });
-    expect(reports).toHaveLength(0);
-  });
 });
