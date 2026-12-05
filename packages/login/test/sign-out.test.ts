@@ -10,7 +10,7 @@ import {
   welcome,
 } from "./helpers";
 
-const LOGOUT = `${testEnv.READER_ORIGIN}/cdn-cgi/access/logout?${new URLSearchParams({ returnTo: `${testEnv.READER_ORIGIN}/?signed-out=1` })}`;
+const LOGOUT = `${testEnv.READER_ORIGIN}/cdn-cgi/access/logout?${new URLSearchParams({ returnTo: `${testEnv.READER_ORIGIN}/` })}`;
 
 const count = async (where: string, value: string): Promise<number> =>
   (

@@ -270,10 +270,13 @@ export const SecurityView = (props: SecurityViewProps) => {
       <Section title="Sign out">
         <Row
           title="Signed in on this device"
+          sub="Sign out in mail, so it also removes downloaded mail"
           action={
-            <ButtonLink variant="secondary" size="sm" href="/sign-out">
-              Sign out
-            </ButtonLink>
+            mailSecurityUrl === null ? null : (
+              <ButtonLink variant="secondary" size="sm" href={mailSecurityUrl}>
+                Sign out
+              </ButtonLink>
+            )
           }
         />
         <Row

@@ -269,6 +269,21 @@ test.describe("first visit", () => {
   }
 });
 
+test("the Security settings Sign out runs the shared sign-out", async ({ context, page }) => {
+  await signedIn(page);
+  await context.route("http://127.0.0.1:8791/sign-out", (route) => route.abort());
+  const login = page.waitForRequest("http://127.0.0.1:8791/sign-out");
+  await page.goto(securityPage);
+  const signedOut = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/signout",
+  );
+  await page.getByRole("main").getByRole("button", { name: "Sign out", exact: true }).click();
+  expect((await signedOut).status()).toBe(303);
+  await login;
+  await page.goto(securityPage);
+  expect(await page.evaluate(() => localStorage.getItem("remit-signed-out-at"))).not.toBeNull();
+});
+
 test("sign-out wipes the HTTP cache and hands on to the login Worker", async ({
   context,
   page,
@@ -429,7 +444,6 @@ test.describe("choice No", () => {
     options: {
       partition: "same" | "other";
       signedOutAfter?: boolean;
-      loginSignOut?: boolean;
       reauth?: boolean;
     },
   ) => {
@@ -437,11 +451,7 @@ test.describe("choice No", () => {
     const { partitionKey } = (await session.json()) as { partitionKey: string };
     await signedIn(page);
     const reports = await clientErrors(page);
-    await page.goto(options.loginSignOut ? "/?signed-out=1" : "/");
-    if (options.loginSignOut) {
-      expect(new URL(page.url()).searchParams.has("signed-out")).toBe(false);
-      expect(await page.evaluate(() => localStorage.getItem("remit-signed-out-at"))).not.toBeNull();
-    }
+    await page.goto("/");
     const clientTime = new Date(Date.now() - 60_000).toISOString();
     await page.evaluate(
       ({ key, report, signedOutAfter }) => {
@@ -480,11 +490,6 @@ test.describe("choice No", () => {
 
   test("a sign-out in any tab after the expiry drops its report", async ({ page }) => {
     const { reports } = await returnWith(page, { partition: "same", signedOutAfter: true });
-    expect(reports).toHaveLength(0);
-  });
-
-  test("a sign-out from the login app after the expiry drops its report", async ({ page }) => {
-    const { reports } = await returnWith(page, { partition: "same", loginSignOut: true });
     expect(reports).toHaveLength(0);
   });
 

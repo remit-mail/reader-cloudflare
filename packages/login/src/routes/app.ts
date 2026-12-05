@@ -42,7 +42,7 @@ const grantCookie = (config: LoginConfig, value: string, maxAge: number): string
   ].join("; ");
 
 export const accessLogoutUrl = (config: LoginConfig): string =>
-  `${config.readerOrigin}/cdn-cgi/access/logout?${new URLSearchParams({ returnTo: `${config.readerOrigin}/?signed-out=1` })}`;
+  `${config.readerOrigin}/cdn-cgi/access/logout?${new URLSearchParams({ returnTo: `${config.readerOrigin}/` })}`;
 
 const tokenOf = (body: unknown): string | null => {
   const parsed = z.object({ token: z.string().min(1).max(200) }).safeParse(body);

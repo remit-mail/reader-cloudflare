@@ -4,7 +4,6 @@ import {
   dropRenewalMarker,
   holdWritesUntilVerdict,
   PEOPLE_URL,
-  recordLoginSignOut,
   renewOnce,
   SESSION_URL,
   sendExpiryReportOnceVerified,
@@ -12,7 +11,6 @@ import {
 } from "./access-auth";
 import { securitySlot } from "./security-slot";
 
-recordLoginSignOut();
 takeExpiryReport();
 dropRenewalMarker();
 holdWritesUntilVerdict();

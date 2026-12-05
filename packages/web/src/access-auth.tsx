@@ -19,8 +19,6 @@ export const SESSION_URL = "/api/session";
 const RENEWAL_KEY = "remit-access-renewal-at";
 const RENEWAL_GUARD_MS = 60_000;
 const EXPIRY_REPORT_KEY = "remit-access-expiry-report";
-const SIGNED_OUT_AT_KEY = "remit-signed-out-at";
-const LOGIN_SIGNED_OUT_PARAM = "signed-out";
 const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 const ISSUES_URL = "https://github.com/remit-mail/reader-cloudflare/issues/new";
 
@@ -109,39 +107,12 @@ export const takeExpiryReport = (): void => {
   }
 };
 
-/**
- * The login Worker's own sign-out returns here with a marker, so it drops a
- * kept expiry report as a sign-out from this app does.
- */
-export const recordLoginSignOut = (): void => {
-  const url = new URL(window.location.href);
-  if (url.searchParams.get(LOGIN_SIGNED_OUT_PARAM) !== "1") return;
-  url.searchParams.delete(LOGIN_SIGNED_OUT_PARAM);
-  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  try {
-    window.localStorage.setItem(SIGNED_OUT_AT_KEY, String(Date.now()));
-  } catch {
-    return;
-  }
-};
-
 const sendExpiryReport = (partition: string): void => {
   const report = pendingExpiryReport;
   pendingExpiryReport = undefined;
   if (!report || report.partition !== partition) return;
   if (signedOutAt() >= Date.parse(report.clientTime)) return;
   reportClientError("signedOut", 401, report.clientTime);
-};
-
-export const sendExpiryReportOnceVerified = (): void => {
-  const runtime = getOfflineRuntime();
-  if (!runtime || !pendingExpiryReport) return;
-  const unsubscribe = runtime.subscribe(() => {
-    const { verified, partition } = runtime.snapshot();
-    if (!verified || !partition) return;
-    unsubscribe();
-    sendExpiryReport(partition.key);
-  });
 };
 
 let leftToRenew = false;
@@ -212,7 +183,6 @@ const verifyDirectly = async (): Promise<boolean> => {
     }
     directPartition = partition;
     setDirectSession({ status: "ready" });
-    sendExpiryReport(partition);
     return true;
   } catch (error) {
     setDirectSession({ status: "failed", error });
@@ -229,6 +199,22 @@ const direct = {
   },
   session: () => directSession,
   verify: verifyDirectly,
+};
+
+/** The offline runtime bypasses the gate for a remembered partition, so the report follows the verdict itself. */
+export const sendExpiryReportOnceVerified = (): void => {
+  if (!pendingExpiryReport) return;
+  const runtime = getOfflineRuntime();
+  const subscribe = runtime ? runtime.subscribe : direct.subscribe;
+  const unsubscribe = subscribe(() => {
+    const ready = runtime
+      ? runtime.snapshot().verified && runtime.snapshot().session?.status === "ready"
+      : directSession?.status === "ready";
+    const partition = sessionPartition();
+    if (!ready || !partition) return;
+    unsubscribe();
+    sendExpiryReport(partition);
+  });
 };
 
 const useAccessSession = () => {
