@@ -34,7 +34,7 @@ variable "alert_email" {
 
 variable "usage_alert_limits" {
   type        = map(number)
-  description = "billing_usage_alert threshold per Cloudflare product id. Defaults sit at the Workers Paid monthly included amount of each product."
+  description = "billing_usage_alert threshold per Cloudflare product id. Defaults use the Workers Paid monthly included amounts, and the R2 Standard free tier for R2."
   default = {
     worker_requests                        = 10000000
     worker_standard_cpu_ms                 = 30000000
