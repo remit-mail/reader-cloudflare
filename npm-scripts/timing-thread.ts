@@ -52,8 +52,9 @@ const openThread = async (page: Page, index: number, previous: string | null): P
     previous,
     { timeout: STEP_TIMEOUT_MS },
   );
-  await page
-    .frameLocator('iframe[title="Email content"]')
+  await emailFrame(page)
+    .first()
+    .contentFrame()
     .locator("body")
     .getByText(/\S/)
     .first()
@@ -63,10 +64,10 @@ const openThread = async (page: Page, index: number, previous: string | null): P
 const waitForFirstRow = (page: Page): Promise<unknown> =>
   threadLinks(page).first().waitFor({ timeout: STEP_TIMEOUT_MS });
 
-const isWorkerThreadList = (response: Response): boolean =>
+const isWorkerBoundRead = (response: Response): boolean =>
   response.request().method() === "GET" &&
   response.fromServiceWorker() &&
-  /\/mailboxes\/[^/]+\/threads$/.test(new URL(response.url()).pathname);
+  response.headers()["x-remit-binding"] === "checked";
 
 const measure = async (browser: Browser, variant: Variant): Promise<Timings> => {
   const context = await browser.newContext({
@@ -101,21 +102,24 @@ const measure = async (browser: Browser, variant: Variant): Promise<Timings> => 
       process.exit(1);
     });
 
-  const workerThreadList = page
-    .waitForResponse(isWorkerThreadList, { timeout: STEP_TIMEOUT_MS })
-    .catch((error: unknown) => {
-      console.error(
-        `no thread list response came from the service worker after reload (transport failure): ${error instanceof Error ? error.message : error}`,
-      );
-      return process.exit(1);
-    });
+  const workerRead =
+    variant === "offlineYes"
+      ? page
+          .waitForResponse(isWorkerBoundRead, { timeout: STEP_TIMEOUT_MS })
+          .catch((error: unknown) => {
+            console.error(
+              `no bound read came from the service worker after reload: ${error instanceof Error ? error.message : error}`,
+            );
+            return process.exit(1);
+          })
+      : undefined;
   const reload = await timed(async () => {
     await page.reload({ waitUntil: "commit" });
     await waitForFirstRow(page);
   });
-  const listed = await workerThreadList;
-  if (listed.status() !== 200) {
-    console.error(`the service worker thread list answered HTTP ${listed.status()} after reload`);
+  const bound = await workerRead;
+  if (bound && bound.status() !== 200) {
+    console.error(`the service worker bound read answered HTTP ${bound.status()} after reload`);
     process.exit(1);
   }
 
