@@ -181,12 +181,33 @@ test("Access expiry renews through the network with an active SW", async ({ page
   expect(response?.fromServiceWorker()).toBe(false);
   expect(new URL(response?.url() ?? "").searchParams.get("reauth")).toBe("1");
   // The renewal guard holds, so the remembered session settles signed out.
-  await expect(
-    page.getByRole("alertdialog").getByRole("button", { name: "Sign in", exact: true }),
-  ).toBeVisible();
+  const signIn = page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Sign in", exact: true });
+  await expect(signIn).toBeVisible();
   expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
   expect(new URL(page.url()).searchParams.get("from")).toBe("mail");
   expect(new URL(page.url()).hash).toBe("#security");
+  const signOutRequests: string[] = [];
+  const renewals: string[] = [];
+  page.context().on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/signout") signOutRequests.push(request.url());
+    if (request.isNavigationRequest() && url.searchParams.get("reauth") === "1") {
+      renewals.push(request.url());
+    }
+  });
+  const renewal = page.waitForNavigation();
+  await signIn.click();
+  const renewed = await renewal;
+  expect(renewed?.fromServiceWorker()).toBe(false);
+  const renewedUrl = new URL(renewed?.url() ?? "");
+  expect(renewedUrl.pathname).toBe("/settings/security");
+  expect(renewedUrl.searchParams.get("reauth")).toBe("1");
+  expect(renewedUrl.searchParams.get("from")).toBe("mail");
+  await expect(signIn).toBeVisible();
+  expect(renewals).toHaveLength(1);
+  expect(signOutRequests).toEqual([]);
   expired = false;
   await page.reload();
   await expect(security).toBeVisible();
