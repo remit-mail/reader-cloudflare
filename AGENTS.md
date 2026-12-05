@@ -28,42 +28,43 @@ remit reader on Cloudflare Workers. A TypeScript Worker in `src/`, configured by
 
 ## Scripts
 
-| Script                             | Does                                                                                               |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `npm run dev`                      | `wrangler dev` on port 8790, bound to `0.0.0.0`                                                    |
-| `npm run build`                    | Vite builds the web client into `packages/web/dist`                                                |
-| `npm run dashboards`               | Create or update the Observability saved queries in `npm-scripts/dashboards.mjs`                   |
-| `npm run tail`                     | `wrangler tail --format pretty`; needs Workers Tail Read, which no agent token holds               |
-| `npm run logs -- <minutes> [text]` | Workers Observability events from the last minutes, one JSON line each                             |
-| `npm run builds`                   | The last 10 Workers Builds of the Worker: id, status, branch, short sha, created                   |
-| `npm run builds:log -- [build-id]` | Log lines of a build, token-like strings redacted; default the latest failed on `main`             |
-| `npm run builds:retry`             | Open and auto-merge a PR with an empty commit so Workers Builds rebuilds `main`; prints the PR URL |
-| `npm run commit`                   | Write `src/commit.ts` with the commit sha baked into the Worker                                    |
-| `npm run fix`                      | Biome rewrites files                                                                               |
-| `npm run check`                    | Biome format and lint check                                                                        |
-| `npm run typecheck`                | `tsc` over `src` and every package, against declarations `build:vendor-types` emits                |
-| `npm run smoke:config-import`      | Runs the bundled Worker in Miniflare and imports a config file (default: the golden v1)            |
-| `npm run ci`                       | `check`, `check:no-config`, `check:retries`, `check:host-paths`, `typecheck`, `test`               |
-| `npm run check:host-paths`         | Fails when `run_worker_first`, `navigationDenylist`, the PWA and Access public paths disagree      |
-| `npm run test`                     | vitest on `@cloudflare/vitest-plugin` for the login Worker in `packages/login`                     |
-| `npm run check:no-config`          | Fails on an account id, Access value, e-mail or deploy config value in git                         |
-| `npm run e2e`                      | reader's Dovecot and Mailpit, `wrangler dev --env e2e`, Playwright; `E2E_SLOT` names it            |
-| `npm run e2e:login`                | The login Worker on `wrangler dev`: invite, sign-in, TOTP, reset and the OIDC code flow            |
-| `npm run infra:plan [dev]`         | `tofu init` and `plan` of a stage with the runner token and state keys from the env                |
-| `npm run db:generate`              | drizzle-kit writes SQL migrations into `migrations/`                                               |
-| `npm run db:generate:mail`         | drizzle-kit writes the tenant mail Durable Object migrations into `migrations/mail/`               |
-| `npm run db:generate:login`        | drizzle-kit writes the login D1 migrations into `packages/login/migrations/`                       |
-| `npm run db:migrate`               | `wrangler d1 migrations apply` on the D1 in `wrangler.deploy.jsonc`; runs in `deploy`              |
-| `npm run wrangler -- <args>`       | `wrangler` with the Cloudflare token from the environment, else `cf-env`                           |
-| `npm run deploy`                   | Builds on `main` only: `tofu apply`, render, `db:migrate`, `wrangler deploy`                       |
-| `npm run cf-env:write`             | Write the tofu-minted debug token from the remote state into `cf-env`                              |
-| `npm run access-env:write [dev]`   | Write a stage's app URL and agent service token from tofu state into `access-env[-dev]`            |
-| `npm run api -- <METHOD> <path>`   | Call the deployed API as the agent service token, JSON body third; prints status, body             |
-| `npm run mcp:login [dev]`          | Device login to a stage's MCP server; prints the `claude mcp add` command                          |
-| `npm run login:mail [dev]`         | Login mail the dev stage captured in the last hour: time, recipient, subject, links                |
-| `npm run smoke:sync`               | Connect, sync and read the test account on the deployed API; prints counts and timings             |
-| `npm run seed:dev`                 | Fill dev with the fixtures in `npm-scripts/dev-fixtures.ts`; does nothing when present             |
-| `npm run smoke:dev`                | Access refusal, web shell, mail list, calendar week, create and delete an event on dev             |
+| Script                                    | Does                                                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm run dev`                             | `wrangler dev` on port 8790, bound to `0.0.0.0`                                                    |
+| `npm run build`                           | Vite builds the web client into `packages/web/dist`                                                |
+| `npm run dashboards`                      | Create or update the Observability saved queries in `npm-scripts/dashboards.mjs`                   |
+| `npm run tail`                            | `wrangler tail --format pretty`; needs Workers Tail Read, which no agent token holds               |
+| `npm run logs -- <minutes> [text]`        | Workers Observability events from the last minutes, one JSON line each                             |
+| `npm run builds`                          | The last 10 Workers Builds of the Worker: id, status, branch, short sha, created                   |
+| `npm run builds:log -- [build-id]`        | Log lines of a build, token-like strings redacted; default the latest failed on `main`             |
+| `npm run builds:retry`                    | Open and auto-merge a PR with an empty commit so Workers Builds rebuilds `main`; prints the PR URL |
+| `npm run commit`                          | Write `src/commit.ts` with the commit sha baked into the Worker                                    |
+| `npm run fix`                             | Biome rewrites files                                                                               |
+| `npm run check`                           | Biome format and lint check                                                                        |
+| `npm run typecheck`                       | `tsc` over `src` and every package, against declarations `build:vendor-types` emits                |
+| `npm run smoke:config-import`             | Runs the bundled Worker in Miniflare and imports a config file (default: the golden v1)            |
+| `npm run ci`                              | `check`, `check:no-config`, `check:retries`, `check:host-paths`, `typecheck`, `test`               |
+| `npm run check:host-paths`                | Fails when `run_worker_first`, `navigationDenylist`, the PWA and Access public paths disagree      |
+| `npm run test`                            | vitest on `@cloudflare/vitest-plugin` for the login Worker in `packages/login`                     |
+| `npm run check:no-config`                 | Fails on an account id, Access value, e-mail or deploy config value in git                         |
+| `npm run e2e`                             | reader's Dovecot and Mailpit, `wrangler dev --env e2e`, Playwright; `E2E_SLOT` names it            |
+| `npm run e2e:login`                       | The login Worker on `wrangler dev`: invite, sign-in, TOTP, reset and the OIDC code flow            |
+| `npm run infra:plan [dev]`                | `tofu init` and `plan` of a stage with the runner token and state keys from the env                |
+| `npm run db:generate`                     | drizzle-kit writes SQL migrations into `migrations/`                                               |
+| `npm run db:generate:mail`                | drizzle-kit writes the tenant mail Durable Object migrations into `migrations/mail/`               |
+| `npm run db:generate:login`               | drizzle-kit writes the login D1 migrations into `packages/login/migrations/`                       |
+| `npm run db:migrate`                      | `wrangler d1 migrations apply` on the D1 in `wrangler.deploy.jsonc`; runs in `deploy`              |
+| `npm run wrangler -- <args>`              | `wrangler` with the Cloudflare token from the environment, else `cf-env`                           |
+| `npm run deploy`                          | Builds on `main` only: `tofu apply`, render, `db:migrate`, `wrangler deploy`                       |
+| `npm run cf-env:write`                    | Write the tofu-minted debug token from the remote state into `cf-env`                              |
+| `npm run access-env:write [dev]`          | Write a stage's app URL and agent service token from tofu state into `access-env[-dev]`            |
+| `npm run api -- <METHOD> <path>`          | Call the deployed API as the agent service token, JSON body third; prints status, body             |
+| `npm run mcp:login [dev]`                 | Device login to a stage's MCP server; prints the `claude mcp add` command                          |
+| `npm run login:mail [dev]`                | Login mail the dev stage captured in the last hour: time, recipient, subject, links                |
+| `npm run smoke:sync`                      | Connect, sync and read the test account on the deployed API; prints counts and timings             |
+| `npm run seed:dev`                        | Fill dev with the fixtures in `npm-scripts/dev-fixtures.ts`; does nothing when present             |
+| `npm run smoke:dev`                       | Access refusal, web shell, mail list, calendar week, create and delete an event on dev             |
+| `npm run timing:thread -- [stage] [runs]` | Headless cold and warm thread open timings, offline Yes and No, JSON line per run then medians     |
 
 ## Infra
 
