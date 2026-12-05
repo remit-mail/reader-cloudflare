@@ -65,7 +65,9 @@ test.beforeEach(async ({ context, page }) => {
   consoleMessages = [];
   page.on("console", (message) => consoleMessages.push(message.text()));
   // Keep the expired-session screen stable while installing the real shell SW.
+  // A renewal's return keeps the guard the app itself wrote.
   await context.addInitScript(() => {
+    if (new URL(location.href).searchParams.get("reauth") === "1") return;
     sessionStorage.setItem("remit-access-renewal-at", String(Date.now()));
   });
   await context.route("**/api/session", (route) => route.fulfill({ status: 401, json: {} }));
@@ -372,24 +374,35 @@ test.describe("choice No", () => {
     },
   });
 
-  test("the app renders before the session check answers", async ({ page }) => {
+  const syncWrites = (page: Page): string[] => {
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/sync")) {
+        writes.push(request.url());
+      }
+    });
+    return writes;
+  };
+
+  test("reads go before the session check and writes wait for it", async ({ page }) => {
     await signedIn(page);
     const answer = await heldSession(page);
-    await page.goto(securityPage);
-    await expect(
-      page.getByRole("link", { name: "Manage two-factor authentication and passkeys" }),
-    ).toBeVisible();
-    await expect(page.getByText("Connecting to remit")).toHaveCount(0);
+    const writes = syncWrites(page);
+    await page.goto("/mail/brief");
+    await expect(page.getByRole("main")).toBeVisible();
+    await settled(page);
+    expect(writes).toEqual([]);
     answer(200);
+    await expect.poll(() => writes.length).toBeGreaterThan(0);
   });
 
-  test("a refused session check renews without a notice", async ({ page }) => {
+  test("a refused check renews through the shared gate without a notice", async ({ page }) => {
     await signedIn(page);
     const answer = await heldSession(page);
-    await page.goto(securityPage);
-    await expect(
-      page.getByRole("link", { name: "Manage two-factor authentication and passkeys" }),
-    ).toBeVisible();
+    const writes = syncWrites(page);
+    await page.route("**/api/accounts/*/sync", (route) => route.fulfill({ status: 401, json: {} }));
+    await page.goto("/mail/brief");
+    await expect(page.getByRole("main")).toBeVisible();
     await page.evaluate(
       ({ key, notice }) => {
         sessionStorage.removeItem(key);
@@ -405,6 +418,7 @@ test.describe("choice No", () => {
     const navigation = page.waitForNavigation();
     answer(401);
     const response = await navigation;
+    expect(writes.length).toBeGreaterThan(0);
     expect(response?.fromServiceWorker()).toBe(false);
     expect(new URL(response?.url() ?? "").searchParams.get("reauth")).toBe("1");
     expect(await page.evaluate(() => sessionStorage.getItem("notice-seen"))).toBeNull();
@@ -412,13 +426,22 @@ test.describe("choice No", () => {
 
   const returnWith = async (
     page: Page,
-    options: { partition: "same" | "other"; signedOutAfter?: boolean; reauth?: boolean },
+    options: {
+      partition: "same" | "other";
+      signedOutAfter?: boolean;
+      loginSignOut?: boolean;
+      reauth?: boolean;
+    },
   ) => {
     const session = await page.request.get("/api/session");
     const { partitionKey } = (await session.json()) as { partitionKey: string };
     await signedIn(page);
     const reports = await clientErrors(page);
-    await page.goto("/");
+    await page.goto(options.loginSignOut ? "/?signed-out=1" : "/");
+    if (options.loginSignOut) {
+      expect(new URL(page.url()).searchParams.has("signed-out")).toBe(false);
+      expect(await page.evaluate(() => localStorage.getItem("remit-signed-out-at"))).not.toBeNull();
+    }
     const clientTime = new Date(Date.now() - 60_000).toISOString();
     await page.evaluate(
       ({ key, report, signedOutAfter }) => {
@@ -457,6 +480,11 @@ test.describe("choice No", () => {
 
   test("a sign-out in any tab after the expiry drops its report", async ({ page }) => {
     const { reports } = await returnWith(page, { partition: "same", signedOutAfter: true });
+    expect(reports).toHaveLength(0);
+  });
+
+  test("a sign-out from the login app after the expiry drops its report", async ({ page }) => {
+    const { reports } = await returnWith(page, { partition: "same", loginSignOut: true });
     expect(reports).toHaveLength(0);
   });
 
