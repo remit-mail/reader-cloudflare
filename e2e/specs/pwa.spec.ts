@@ -262,7 +262,7 @@ test("sign-out wipes the HTTP cache and hands on to the login Worker", async ({
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   const response = await signedOut;
   expect(response.status()).toBe(303);
-  expect(await response.headerValue("clear-site-data")).toBe('"cache"');
+  expect(await response.headerValue("clear-site-data")).toBe('"cache", "storage"');
   expect(response.fromServiceWorker()).toBe(false);
   await login;
 });

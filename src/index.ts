@@ -172,7 +172,7 @@ const failed =
     return response;
   };
 
-type Serve = (request: Request, env: Env, tenant: Tenant) => Promise<Response>;
+type Serve = (request: Request, env: Env, tenant: Tenant, exp: number | null) => Promise<Response>;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -224,7 +224,7 @@ const authenticated = async (
   if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId });
   const { success } = await env.TENANT_RATE_LIMIT.limit({ key: tenantId });
   if (!success) return rateLimited(RATE_LIMIT_PERIOD_SECONDS);
-  return serve(request, env, result.tenant);
+  return serve(request, env, result.tenant, result.exp);
 };
 
 const servePublic = (request: Request, env: Env, tenantId: string): Promise<Response> => {
@@ -263,10 +263,8 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
       status: 303,
       headers: {
         location: `${env.LOGIN_ORIGIN}/sign-out`,
-        // Not "cookies": it clears the whole registrable domain, dropping the
-        // login session before the login Worker's sign-out revokes it. Not
-        // "storage": it would erase this browser's offline opt-in choice.
-        "clear-site-data": '"cache"',
+        // Keep the login cookie so the login Worker can revoke the session.
+        "clear-site-data": '"cache", "storage"',
         "cache-control": "no-store",
       },
     });
@@ -282,14 +280,17 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
       request,
       env,
       url.pathname,
-      async (_request, _env, tenant) => {
+      async (_request, _env, tenant, exp) => {
         if (request.method !== "GET") {
           return apiError(405, "MethodNotAllowed", "Read the session with GET", {
             Allow: "GET",
           });
         }
         return withPartition(
-          Response.json({ partitionKey: tenant.accountConfigId }),
+          Response.json({
+            partitionKey: tenant.accountConfigId,
+            expiresAt: exp === null ? null : new Date(exp * 1000).toISOString(),
+          }),
           tenant.accountConfigId,
         );
       },

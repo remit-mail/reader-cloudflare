@@ -11,7 +11,7 @@ export interface Tenant {
 }
 
 export type TenantResult =
-  | { readonly ok: true; readonly tenant: Tenant }
+  | { readonly ok: true; readonly tenant: Tenant; readonly exp: number | null }
   | { readonly ok: false; readonly reason: string };
 
 interface RsaJwk {
@@ -153,9 +153,15 @@ const denied = (reason: string): { readonly ok: false; readonly reason: string }
 
 const subjectOf = (claims: AccessClaims): string => claims.sub || (claims.common_name ?? "");
 
-const admitted = (tenantId: string, email: string, service: boolean): TenantResult => ({
+const admitted = (
+  tenantId: string,
+  email: string,
+  service: boolean,
+  exp: number | null,
+): TenantResult => ({
   ok: true,
   tenant: { tenantId, accountConfigId: deriveAccountConfigId(tenantId), email, service },
+  exp,
 });
 
 export const isOperator = (tenant: Tenant, env: Pick<Env, "OPERATOR_EMAILS">): boolean =>
@@ -186,9 +192,10 @@ const admittedPerson = async (
   tenantId: string,
   email: string,
   recordEmail: boolean,
+  exp: number | null,
 ): Promise<TenantResult> => {
   if (recordEmail) await recordTenantEmail(env.DB, tenantId, email);
-  return admitted(tenantId, email, false);
+  return admitted(tenantId, email, false, exp);
 };
 
 const devTenant = async (
@@ -202,7 +209,7 @@ const devTenant = async (
   }
   if (!email.includes("@")) return denied("malformed dev identity");
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(email.toLowerCase()));
-  return admittedPerson(env, `dev-${toHex(digest).slice(0, 32)}`, email, recordEmail);
+  return admittedPerson(env, `dev-${toHex(digest).slice(0, 32)}`, email, recordEmail, null);
 };
 
 type ClaimsResult =
@@ -265,19 +272,19 @@ export const requireTenant = async (
   if (!verified.ok) return verified;
   const subject = subjectOf(verified.claims);
   if (subject === "") return denied("Access token names no subject");
-  const { email } = verified.claims;
-  if (verified.claims.sub === "" || email === undefined || email === "") {
-    return admitted(subject, email || subject, verified.claims.sub === "");
+  const { email, exp, sub } = verified.claims;
+  if (sub === "" || email === undefined || email === "") {
+    return admitted(subject, email || subject, sub === "", exp);
   }
-  return admittedPerson(env, subject, email, recordEmail);
+  return admittedPerson(env, subject, email, recordEmail, exp);
 };
 
 export const requireServiceTenant = async (request: Request, env: Env): Promise<TenantResult> => {
   const verified = await verifiedClaims(request, env);
   if (!verified.ok) return verified;
-  const { sub, common_name: commonName } = verified.claims;
+  const { sub, common_name: commonName, exp } = verified.claims;
   if (sub !== "" || commonName === undefined || commonName === "") {
     return denied("Access token is not a service token");
   }
-  return admitted(commonName, commonName, true);
+  return admitted(commonName, commonName, true, exp);
 };
