@@ -172,7 +172,7 @@ const failed =
     return response;
   };
 
-type Serve = (request: Request, env: Env, tenant: Tenant, exp: number | null) => Promise<Response>;
+type Serve = (request: Request, env: Env, tenant: Tenant) => Promise<Response>;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -224,7 +224,7 @@ const authenticated = async (
   if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId });
   const { success } = await env.TENANT_RATE_LIMIT.limit({ key: tenantId });
   if (!success) return rateLimited(RATE_LIMIT_PERIOD_SECONDS);
-  return serve(request, env, result.tenant, result.exp);
+  return serve(request, env, result.tenant);
 };
 
 const servePublic = (request: Request, env: Env, tenantId: string): Promise<Response> => {
@@ -280,7 +280,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
       request,
       env,
       url.pathname,
-      async (_request, _env, tenant, exp) => {
+      async (_request, _env, tenant) => {
         if (request.method !== "GET") {
           return apiError(405, "MethodNotAllowed", "Read the session with GET", {
             Allow: "GET",
@@ -289,7 +289,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
         return withPartition(
           Response.json({
             partitionKey: tenant.accountConfigId,
-            expiresAt: exp === null ? null : new Date(exp * 1000).toISOString(),
+            expiresAt: new Date(tenant.expiresAt).toISOString(),
           }),
           tenant.accountConfigId,
         );

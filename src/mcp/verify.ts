@@ -11,7 +11,7 @@ import { emailOfTenant } from "../tenant-email";
 export type McpBearerResult =
   | {
       readonly ok: true;
-      readonly tenant: Tenant;
+      readonly tenant: Omit<Tenant, "expiresAt">;
       readonly principal: McpPrincipal;
       readonly operator: boolean;
     }

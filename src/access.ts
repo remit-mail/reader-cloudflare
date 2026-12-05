@@ -8,10 +8,11 @@ export interface Tenant {
   readonly accountConfigId: string;
   readonly email: string;
   readonly service: boolean;
+  readonly expiresAt: number;
 }
 
 export type TenantResult =
-  | { readonly ok: true; readonly tenant: Tenant; readonly exp: number | null }
+  | { readonly ok: true; readonly tenant: Tenant }
   | { readonly ok: false; readonly reason: string };
 
 interface RsaJwk {
@@ -153,15 +154,9 @@ const denied = (reason: string): { readonly ok: false; readonly reason: string }
 
 const subjectOf = (claims: AccessClaims): string => claims.sub || (claims.common_name ?? "");
 
-const admitted = (
-  tenantId: string,
-  email: string,
-  service: boolean,
-  exp: number | null,
-): TenantResult => ({
+const admitted = (tenant: Omit<Tenant, "accountConfigId">): TenantResult => ({
   ok: true,
-  tenant: { tenantId, accountConfigId: deriveAccountConfigId(tenantId), email, service },
-  exp,
+  tenant: { ...tenant, accountConfigId: deriveAccountConfigId(tenant.tenantId) },
 });
 
 export const isOperator = (tenant: Tenant, env: Pick<Env, "OPERATOR_EMAILS">): boolean =>
@@ -181,6 +176,7 @@ export const identityOf = (tenant: Tenant): UserIdentity => ({
 });
 
 const DEV_IDENTITY_HEADER = "x-dev-identity";
+const DEV_SESSION_TTL_MS = 5 * 60 * 1000;
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -189,13 +185,11 @@ const toHex = (bytes: ArrayBuffer): string =>
 
 const admittedPerson = async (
   env: Env,
-  tenantId: string,
-  email: string,
+  person: Omit<Tenant, "accountConfigId" | "service">,
   recordEmail: boolean,
-  exp: number | null,
 ): Promise<TenantResult> => {
-  if (recordEmail) await recordTenantEmail(env.DB, tenantId, email);
-  return admitted(tenantId, email, false, exp);
+  if (recordEmail) await recordTenantEmail(env.DB, person.tenantId, person.email);
+  return admitted({ ...person, service: false });
 };
 
 const devTenant = async (
@@ -209,7 +203,15 @@ const devTenant = async (
   }
   if (!email.includes("@")) return denied("malformed dev identity");
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(email.toLowerCase()));
-  return admittedPerson(env, `dev-${toHex(digest).slice(0, 32)}`, email, recordEmail, null);
+  return admittedPerson(
+    env,
+    {
+      tenantId: `dev-${toHex(digest).slice(0, 32)}`,
+      email,
+      expiresAt: Date.now() + DEV_SESSION_TTL_MS,
+    },
+    recordEmail,
+  );
 };
 
 type ClaimsResult =
@@ -270,13 +272,14 @@ export const requireTenant = async (
   }
   const verified = await verifiedClaims(request, env);
   if (!verified.ok) return verified;
-  const subject = subjectOf(verified.claims);
-  if (subject === "") return denied("Access token names no subject");
+  const tenantId = subjectOf(verified.claims);
+  if (tenantId === "") return denied("Access token names no subject");
   const { email, exp, sub } = verified.claims;
+  const expiresAt = exp * 1000;
   if (sub === "" || email === undefined || email === "") {
-    return admitted(subject, email || subject, sub === "", exp);
+    return admitted({ tenantId, email: email || tenantId, service: sub === "", expiresAt });
   }
-  return admittedPerson(env, subject, email, recordEmail, exp);
+  return admittedPerson(env, { tenantId, email, expiresAt }, recordEmail);
 };
 
 export const requireServiceTenant = async (request: Request, env: Env): Promise<TenantResult> => {
@@ -286,5 +289,10 @@ export const requireServiceTenant = async (request: Request, env: Env): Promise<
   if (sub !== "" || commonName === undefined || commonName === "") {
     return denied("Access token is not a service token");
   }
-  return admitted(commonName, commonName, true, exp);
+  return admitted({
+    tenantId: commonName,
+    email: commonName,
+    service: true,
+    expiresAt: exp * 1000,
+  });
 };
