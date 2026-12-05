@@ -1,9 +1,10 @@
-import { type Browser, chromium, type Page } from "@playwright/test";
-import { accessHeaders, devTarget } from "./dev-api.ts";
+import { type Browser, chromium, type Page, type Response } from "@playwright/test";
+import { accessHeaders, stageTarget } from "./dev-api.ts";
 import { parseStage } from "./stages.mjs";
 
 const DEFAULT_RUNS = 7;
 const STEP_TIMEOUT_MS = 60_000;
+const CONTROLLER_TIMEOUT_MS = 10_000;
 const STEPS = ["coldLoad", "coldThread", "reload", "warmThread"] as const;
 type Step = (typeof STEPS)[number];
 type Timings = Record<Step, number>;
@@ -18,13 +19,12 @@ if (!Number.isInteger(runs) || runs < 1) {
   process.exit(1);
 }
 
-const target = devTarget(stage);
+const target = stageTarget(stage);
+const appOrigin = new URL(target.appUrl).origin;
+const headers = accessHeaders(target);
 
-const THREAD_LINK =
-  "xpath=//main//a[starts-with(@href, '/mail/') and string-length(@href) - string-length(translate(@href, '/', '')) >= 4]";
-const threadLinks = (page: Page) => page.locator(THREAD_LINK);
-const emailBody = (page: Page) =>
-  page.frameLocator('iframe[title="Email content"]').locator("body");
+const threadLinks = (page: Page) => page.locator("main a[data-message-row]");
+const emailFrame = (page: Page) => page.locator('iframe[title="Email content"]');
 
 const timed = async (action: () => Promise<unknown>): Promise<number> => {
   const started = performance.now();
@@ -32,17 +32,50 @@ const timed = async (action: () => Promise<unknown>): Promise<number> => {
   return Math.round(performance.now() - started);
 };
 
-const waitForBodyText = (page: Page): Promise<unknown> =>
-  emailBody(page).getByText(/\S/).first().waitFor({ timeout: STEP_TIMEOUT_MS });
+const frameSignature = (page: Page): Promise<string | null> =>
+  emailFrame(page)
+    .first()
+    .evaluate((frame) => `${frame.getAttribute("src")}|${frame.getAttribute("srcdoc")}`, null, {
+      timeout: 1_000,
+    })
+    .catch(() => null);
+
+const openThread = async (page: Page, index: number, previous: string | null): Promise<void> => {
+  const link = threadLinks(page).nth(index);
+  await link.click();
+  await page.waitForFunction(
+    (before: string | null) => {
+      const frame = document.querySelector('iframe[title="Email content"]');
+      if (!frame) return false;
+      return `${frame.getAttribute("src")}|${frame.getAttribute("srcdoc")}` !== before;
+    },
+    previous,
+    { timeout: STEP_TIMEOUT_MS },
+  );
+  await page
+    .frameLocator('iframe[title="Email content"]')
+    .locator("body")
+    .getByText(/\S/)
+    .first()
+    .waitFor({ timeout: STEP_TIMEOUT_MS });
+};
 
 const waitForFirstRow = (page: Page): Promise<unknown> =>
   threadLinks(page).first().waitFor({ timeout: STEP_TIMEOUT_MS });
+
+const isWorkerThreadList = (response: Response): boolean =>
+  response.request().method() === "GET" &&
+  response.fromServiceWorker() &&
+  /\/mailboxes\/[^/]+\/threads$/.test(new URL(response.url()).pathname);
 
 const measure = async (browser: Browser, variant: Variant): Promise<Timings> => {
   const context = await browser.newContext({
     baseURL: target.appUrl,
     serviceWorkers: "allow",
-    extraHTTPHeaders: accessHeaders(target),
+  });
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin !== appOrigin) return route.continue();
+    return route.continue({ headers: { ...route.request().headers(), ...headers } });
   });
   await context.addInitScript(
     (value: string) => localStorage.setItem("remit:offline", value),
@@ -51,37 +84,43 @@ const measure = async (browser: Browser, variant: Variant): Promise<Timings> => 
   const page = await context.newPage();
 
   const coldLoad = await timed(async () => {
-    await page.goto("/");
+    await page.goto("/", { waitUntil: "commit" });
     await waitForFirstRow(page);
   });
-  const coldThread = await timed(async () => {
-    await threadLinks(page).first().click();
-    await waitForBodyText(page);
-  });
+  const beforeCold = await frameSignature(page);
+  const coldThread = await timed(() => openThread(page, 0, beforeCold));
+
+  await page
+    .waitForFunction(() => navigator.serviceWorker.controller !== null, null, {
+      timeout: CONTROLLER_TIMEOUT_MS,
+    })
+    .catch(() => {
+      console.error(
+        `the service worker did not control the page within ${CONTROLLER_TIMEOUT_MS} ms`,
+      );
+      process.exit(1);
+    });
+
+  const workerThreadList = page
+    .waitForResponse(isWorkerThreadList, { timeout: STEP_TIMEOUT_MS })
+    .catch((error: unknown) => {
+      console.error(
+        `no thread list response came from the service worker after reload (transport failure): ${error instanceof Error ? error.message : error}`,
+      );
+      return process.exit(1);
+    });
   const reload = await timed(async () => {
-    await page.reload();
+    await page.reload({ waitUntil: "commit" });
     await waitForFirstRow(page);
   });
-
-  const check = await page.evaluate(async () => ({
-    controlled: navigator.serviceWorker.controller !== null,
-    status: await fetch("/api/session", { credentials: "include" }).then(
-      (response) => response.status,
-    ),
-  }));
-  if (!check.controlled) {
-    console.error("the service worker does not control the page after reload");
-    process.exit(1);
-  }
-  if (check.status !== 200) {
-    console.error(`/api/session answered ${check.status} on the controlled page after reload`);
+  const listed = await workerThreadList;
+  if (listed.status() !== 200) {
+    console.error(`the service worker thread list answered HTTP ${listed.status()} after reload`);
     process.exit(1);
   }
 
-  const warmThread = await timed(async () => {
-    await threadLinks(page).nth(1).click();
-    await waitForBodyText(page);
-  });
+  const beforeWarm = await frameSignature(page);
+  const warmThread = await timed(() => openThread(page, 1, beforeWarm));
   await context.close();
   return { coldLoad, coldThread, reload, warmThread };
 };

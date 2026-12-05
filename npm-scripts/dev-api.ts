@@ -14,19 +14,22 @@ export interface Target {
 
 const TARGET_VARS = ["APP_URL", "CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"] as const;
 
-export const devTarget = (stage: string = DEV): Target => {
-  const fromProcess = TARGET_VARS.every((name) => process.env[name]);
-  const env: Record<string, string | undefined> = fromProcess
-    ? process.env
-    : readEnvFile(accessEnvOf(stage));
+export const stageTarget = (stage: string): Target => {
+  const env = readEnvFile(accessEnvOf(stage));
   const [appUrl, clientId, clientSecret] = TARGET_VARS.map((name) => env[name]);
   if (!appUrl || !clientId || !clientSecret) {
     console.error(
-      `set ${TARGET_VARS.join(", ")} or write ${accessEnvOf(stage)} with npm run access-env:write -- ${stage}`,
+      `${accessEnvOf(stage)} does not set ${TARGET_VARS.join(", ")}; run npm run access-env:write -- ${stage}`,
     );
     process.exit(1);
   }
   return { appUrl, clientId, clientSecret };
+};
+
+export const devTarget = (): Target => {
+  const [appUrl, clientId, clientSecret] = TARGET_VARS.map((name) => process.env[name]);
+  if (appUrl && clientId && clientSecret) return { appUrl, clientId, clientSecret };
+  return stageTarget(DEV);
 };
 
 export const accessHeaders = (target: Target): Record<string, string> => ({
