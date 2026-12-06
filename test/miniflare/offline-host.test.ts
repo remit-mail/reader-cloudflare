@@ -86,7 +86,10 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe("offline host contract", () => {
-  it("returns only the derived partition with no storage calls", async () => {
+  const exp = Math.floor(Date.now() / 1000) + 300;
+  const expiresAt = exp * 1000;
+
+  it("returns the derived partition and expiry with no storage calls", async () => {
     const forbidden = vi.fn(() => {
       throw new Error("session must not touch storage");
     });
@@ -95,11 +98,15 @@ describe("offline host contract", () => {
       DB: { batch: forbidden, prepare: forbidden } as unknown as D1Database,
       TENANT_MAIL: { get: forbidden, idFromName: forbidden } as unknown as Env["TENANT_MAIL"],
     };
-    const response = await get("/api/session?partitionKey=forged", env, await token());
+    const response = await get(
+      "/api/session?partitionKey=forged",
+      env,
+      await token(SUBJECT, { exp }),
+    );
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("X-Remit-Partition")).toBe(PARTITION);
-    expect(await response.json()).toEqual({ partitionKey: PARTITION });
+    expect(await response.json()).toEqual({ partitionKey: PARTITION, expiresAt });
     expect(forbidden).not.toHaveBeenCalled();
   });
 
@@ -126,10 +133,10 @@ describe("offline host contract", () => {
     const response = await get(
       "/api/session",
       workerEnv(),
-      await token("", { common_name: "agent-client-id" }),
+      await token("", { common_name: "agent-client-id", exp }),
     );
     const partitionKey = deriveAccountConfigId("agent-client-id");
-    expect(await response.json()).toEqual({ partitionKey });
+    expect(await response.json()).toEqual({ partitionKey, expiresAt });
     expect(response.headers.get("X-Remit-Partition")).toBe(partitionKey);
     expect(partitionKey).not.toBe(PARTITION);
   });

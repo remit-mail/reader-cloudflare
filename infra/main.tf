@@ -170,7 +170,7 @@ resource "cloudflare_zero_trust_access_application" "reader" {
     type = "public"
     uri  = var.app_hostname
   }]
-  session_duration           = "15m"
+  session_duration           = "730h"
   auto_redirect_to_identity  = true
   enable_binding_cookie      = false
   options_preflight_bypass   = false

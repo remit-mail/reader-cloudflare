@@ -263,10 +263,8 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
       status: 303,
       headers: {
         location: `${env.LOGIN_ORIGIN}/sign-out`,
-        // Not "cookies": it clears the whole registrable domain, dropping the
-        // login session before the login Worker's sign-out revokes it. Not
-        // "storage": it would erase this browser's offline opt-in choice.
-        "clear-site-data": '"cache"',
+        // Keep the login cookie so the login Worker can revoke the session.
+        "clear-site-data": '"cache", "storage"',
         "cache-control": "no-store",
       },
     });
@@ -289,7 +287,10 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
           });
         }
         return withPartition(
-          Response.json({ partitionKey: tenant.accountConfigId }),
+          Response.json({
+            partitionKey: tenant.accountConfigId,
+            expiresAt: tenant.expiresAt,
+          }),
           tenant.accountConfigId,
         );
       },

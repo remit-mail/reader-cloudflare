@@ -106,7 +106,7 @@ moved {
 
 resource "cloudflare_zero_trust_organization" "this" {
   account_id       = var.account_id
-  session_duration = "15m"
+  session_duration = "730h"
 
   lifecycle {
     prevent_destroy = true

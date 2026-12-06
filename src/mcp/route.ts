@@ -45,7 +45,7 @@ const resourceConfig = (env: Env): McpResourceConfig => ({ origin: env.PUBLIC_OR
 const serveTools = async (
   request: Request,
   env: Env,
-  tenant: Tenant,
+  tenant: Pick<Tenant, "tenantId" | "email">,
   principal: McpPrincipal,
   operator: boolean,
 ): Promise<Response> => {
