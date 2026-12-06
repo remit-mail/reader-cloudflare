@@ -176,7 +176,7 @@ export const identityOf = (tenant: Tenant): UserIdentity => ({
 });
 
 const DEV_IDENTITY_HEADER = "x-dev-identity";
-const DEV_SESSION_TTL_MS = 5 * 60 * 1000;
+const DEV_SESSION_TTL_MS = 730 * 60 * 60 * 1000;
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
