@@ -289,7 +289,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
         return withPartition(
           Response.json({
             partitionKey: tenant.accountConfigId,
-            expiresAt: new Date(tenant.expiresAt).toISOString(),
+            expiresAt: tenant.expiresAt,
           }),
           tenant.accountConfigId,
         );

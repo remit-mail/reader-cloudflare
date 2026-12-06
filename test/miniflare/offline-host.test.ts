@@ -87,7 +87,7 @@ afterAll(() => vi.unstubAllGlobals());
 
 describe("offline host contract", () => {
   const exp = Math.floor(Date.now() / 1000) + 300;
-  const expiresAt = new Date(exp * 1000).toISOString();
+  const expiresAt = exp * 1000;
 
   it("returns the derived partition and expiry with no storage calls", async () => {
     const forbidden = vi.fn(() => {

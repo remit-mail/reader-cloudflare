@@ -7,6 +7,7 @@ const tenant = (email: string, service = false): Tenant => ({
   accountConfigId: "account-config",
   email,
   service,
+  expiresAt: 0,
 });
 
 describe("operator access", () => {
