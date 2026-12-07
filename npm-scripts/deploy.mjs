@@ -80,6 +80,8 @@ if (config.account_id !== accountId) {
   process.exit(1);
 }
 failOnHits(scanRepo(configLiterals(config)));
+process.env.CLOUDFLARE_API_TOKEN = objects.CLOUDFLARE_TOFU_TOKEN;
+process.env.CLOUDFLARE_ACCOUNT_ID = accountId;
 await grantRunner(objects.CLOUDFLARE_TOFU_TOKEN, accountId, config.zone_name);
 
 const exitOnFailure = (status) => {
