@@ -116,12 +116,7 @@ const SecurityDialogFrame = ({
   children: ReactNode;
 }) => (
   <Dialog open onClose={onClose} title={title}>
-    <div className="flex flex-col gap-4 p-5">
-      <p aria-hidden="true" className="text-body font-semibold text-foreground">
-        {title}
-      </p>
-      {children}
-    </div>
+    {children}
   </Dialog>
 );
 
