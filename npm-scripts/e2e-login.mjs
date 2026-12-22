@@ -158,6 +158,8 @@ const main = async () => {
       "dev",
       "--config",
       loginConfig,
+      "--config",
+      join(root, "test", "fixtures", "login-app-worker.jsonc"),
       "--env",
       "e2e",
       "--ip",
