@@ -240,7 +240,12 @@ export class TenantMail extends DurableObject<Env> {
   }
 
   override alarm(): Promise<void> {
-    return runSearchFill(this.ctx, this.searchIndex, this.mail.threadMessage);
+    return runSearchFill(
+      this.ctx,
+      this.env.FANOUT_QUEUE,
+      this.searchIndex,
+      this.mail.threadMessage,
+    );
   }
 
   async api(
@@ -416,7 +421,7 @@ export class TenantMail extends DurableObject<Env> {
     const fields = { correlationId, tenantId, family, attempt: attempts, ...accountOf(event) };
     return withLogContext(fields, () =>
       withD1Meter(() =>
-        metered(meter, () => this.dispatch(family, event, tenantId, attempts)).then(
+        metered(meter, () => this.dispatch(family, envelope, attempts)).then(
           (): ConsumeReport => ({
             outcome: "Acked",
             poolWaitMs: meter.waitedMs,
@@ -444,7 +449,6 @@ export class TenantMail extends DurableObject<Env> {
     correlationId: string,
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
-      await resumeSearchFill(this.ctx.storage);
       const composed = await this.compose(tenantId);
       return schedulerTick(composed.client, composed.process, now);
     });
@@ -452,15 +456,14 @@ export class TenantMail extends DurableObject<Env> {
 
   private async dispatch(
     family: QueueFamily,
-    event: ReaderEvent,
-    tenantId: string,
+    envelope: QueueEnvelope,
     attempts: number,
   ): Promise<void> {
+    const { tenantId, event } = envelope;
     const composed = await this.compose(tenantId);
     switch (family) {
       case "fanout":
-        if (await waitsForSearchFill(this.ctx.storage, this.env.FANOUT_QUEUE, event, tenantId))
-          return;
+        if (waitsForSearchFill(this.ctx.storage, envelope)) return;
         return consumeFanout(event, composed);
       case "sync":
         return consumeSync(event, composed.process, attempts);
