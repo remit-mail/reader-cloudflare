@@ -14,6 +14,7 @@ import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { openAppStore } from "../../src/db/client";
 import type { Env } from "../../src/env";
 import { SEARCH_FILL_KEY, SEARCH_LAYOUT, waitsForSearchFill } from "../../src/mail/search-fill";
+import type { TenantMail } from "../../src/mail/tenant-mail";
 import type { QueueEnvelope, ReaderEvent } from "../../src/queue/routing";
 
 const { DB, TENANT_MAIL } = env as unknown as Env;
@@ -25,8 +26,9 @@ const HOUR_MS = 60 * 60 * 1000;
 const tenant = (name: string) => {
   const stub = TENANT_MAIL.get(TENANT_MAIL.idFromName(name));
   const accountConfigId = deriveAccountConfigId(name);
-  const inObject = <T>(run: (state: DurableObjectState) => T | Promise<T>): Promise<T> =>
-    runInDurableObject(stub, (_, state) => run(state));
+  const inObject = <T>(
+    run: (state: DurableObjectState, object: TenantMail) => T | Promise<T>,
+  ): Promise<T> => runInDurableObject(stub, (object: TenantMail, state) => run(state, object));
 
   const fill = () => inObject(({ storage }) => storage.get<{ state: string }>(SEARCH_FILL_KEY));
 
@@ -55,6 +57,13 @@ const tenant = (name: string) => {
           "INSERT INTO thread_message_fts (rowid, thread_message_id, account_config_id, subject) SELECT uid, thread_message_id, account_config_id, subject FROM thread_message",
         );
       }),
+    tables: () =>
+      inObject(({ storage }) =>
+        storage.sql
+          .exec("SELECT name FROM sqlite_master")
+          .toArray()
+          .map(({ name }) => name),
+      ),
     found: () =>
       inObject(async ({ storage }) => {
         const mail = syncStore(drizzle(storage), CLOUDFLARE_SQLITE_LIMITS, (work) =>
@@ -76,24 +85,35 @@ const tenant = (name: string) => {
 
 const everyUid = Array.from({ length: MESSAGES }, (_, index) => index + 1);
 
-it("fills the new index from the stored mail, also when it is cut off and loses its alarm", async () => {
-  const mail = tenant("cut-off");
+it("fills the new index from the mail that an older release stored", async () => {
+  const mail = tenant("older-release");
   await mail.beforeRelease();
-  await mail.restart();
-  await vi.waitFor(
-    async () => expect(await mail.fill()).toMatchObject({ continuationToken: expect.any(String) }),
-    { timeout: 20_000, interval: 1 },
-  );
-  await mail.inObject(({ storage }) => storage.deleteAlarm());
 
   await mail.restart();
   await mail.filled();
 
   expect(await mail.found()).toEqual(everyUid);
-  const tables = await mail.inObject(({ storage }) =>
-    storage.sql.exec("SELECT name FROM sqlite_master WHERE name LIKE '%replaced%'").toArray(),
-  );
-  expect(tables).toEqual([]);
+  expect(await mail.tables()).not.toContain("replaced_thread_message_fts");
+});
+
+it("finishes a fill that was cut off after a page and lost its alarm", async () => {
+  const mail = tenant("cut-off");
+  await mail.beforeRelease();
+  await mail.restart();
+  await mail.filled();
+  await mail.inObject(async ({ storage }, object) => {
+    storage.sql.exec("DELETE FROM thread_message_fts");
+    await storage.put(SEARCH_FILL_KEY, { layout: SEARCH_LAYOUT, state: "Filling", indexed: 0 });
+    await object.alarm();
+    await storage.deleteAlarm();
+  });
+  expect(await mail.fill()).toMatchObject({ state: "Filling", indexed: 50 });
+  expect(await mail.found()).toEqual(everyUid.slice(-50));
+
+  await mail.restart();
+  await mail.filled();
+
+  expect(await mail.found()).toEqual(everyUid);
 });
 
 it("sends a job that changes the mail it finds back until the index is filled", async () => {
