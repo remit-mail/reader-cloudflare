@@ -5,7 +5,7 @@ remit reader on Cloudflare Workers. A TypeScript Worker in `src/`, configured by
 ## Rules
 
 - TypeScript only. No Python.
-- npm workspaces with one lockfile at the root. Current major versions of every tool; Node 24 (`.nvmrc`).
+- npm workspaces with one lockfile at the root. Current major versions of every tool; Node 26.13.1 (`.nvmrc`).
 - Biome formats and lints. Run `npm run fix` before every commit.
 - Run `npm run ci` before every push.
 - `main` is protected. Branch from `origin/main`, run `npm run ci` before pushing, and open a pull request with a conventional title under 72 characters and a four-line body. Arm `gh pr merge --squash --auto`; it squash merges once `ci` is green and deletes the branch.
