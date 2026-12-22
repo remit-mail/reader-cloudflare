@@ -9,6 +9,7 @@ import {
   MICROSOFT_OAUTH_CALLBACK,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
+import { commit } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
@@ -69,6 +70,8 @@ export { OperatorSettings } from "./operator-settings";
 installRemitLogger();
 
 const CORRELATION_HEADER = "x-correlation-id";
+// An open tab whose own build differs from this one moves to the new release.
+const BUILD_HEADER = "x-remit-build";
 const INBOUND_CORRELATION = /^[A-Za-z0-9._:-]{1,128}$/;
 
 const correlationIdOf = (request: Request): string => {
@@ -361,6 +364,7 @@ const statusClassOf = (status: number): string => `${Math.floor(status / 100)}xx
 const tagged = (response: Response, correlationId: string): Response => {
   const copy = new Response(response.body, response);
   copy.headers.set(CORRELATION_HEADER, correlationId);
+  copy.headers.set(BUILD_HEADER, commit);
   return copy;
 };
 
