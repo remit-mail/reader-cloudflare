@@ -3,8 +3,11 @@ import { client } from "@remit/api-http-client/client.gen.ts";
 import { accessEnvOf, readEnvFile } from "./env.mjs";
 import { DEV } from "./stages.mjs";
 
-const READY_TIMEOUT_MS = 5 * 60_000;
-const READY_POLL_MS = 5_000;
+// After a deploy Cloudflare lets a busy Durable Object keep its old code for up to 300 s, and an
+// idle one hibernates after 10 s and wakes on the new code. So poll slower than 10 s, to let the
+// tenant object go idle, and wait longer than 300 s.
+const READY_TIMEOUT_MS = 8 * 60_000;
+const READY_POLL_MS = 15_000;
 
 export interface Target {
   readonly appUrl: string;
