@@ -63,7 +63,7 @@ export const mcpAuthSecretName = (stage) =>
   stage === PROD ? "MCP_AUTH_SECRET" : `${stage.toUpperCase()}_MCP_AUTH_SECRET`;
 
 export const renderWrangler = (base, outputs, config, stage) => {
-  const { mailSync } = STAGES[stage];
+  const { mailSync, codeUpdate } = STAGES[stage];
   const captureLoginMail = capturesLoginMail(stage);
   const { env: _environments, routes: _routes, ...portable } = base;
   const queueOf = (queue) => {
@@ -86,6 +86,7 @@ export const renderWrangler = (base, outputs, config, stage) => {
     name: outputs.worker_name,
     account_id: config.account_id,
     triggers: mailSync ? base.triggers : { crons: [] },
+    durable_objects: { ...base.durable_objects, code_update_strategy: codeUpdate },
     routes: [{ pattern: outputs.app_hostname, zone_name: config.zone_name, custom_domain: true }],
     vars: {
       ...base.vars,
