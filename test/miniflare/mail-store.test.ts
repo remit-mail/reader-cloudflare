@@ -1,5 +1,10 @@
 import { env } from "cloudflare:workers";
-import { composeSqliteRepositories, messageObjectsInMemory } from "@remit/drizzle-service";
+import {
+  composeSqliteRepositories,
+  messageObjectsInMemory,
+  SearchIndex,
+} from "@remit/drizzle-service";
+import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { commit } from "../../src/commit";
@@ -23,7 +28,7 @@ const open = (tenant: string) => {
     { app, mail, search: mail },
     messageObjectsInMemory(),
   );
-  return { calls, ...repositories };
+  return { calls, mail, ...repositories };
 };
 
 const message = (messageId: string, uid: number) => ({
@@ -81,3 +86,27 @@ it("sends ten reads started together in one call", async () => {
   expect(read.map((row) => row.messageId)).toEqual(ids);
   expect(calls.made).toBe(1);
 });
+
+// Reader keeps up to 524,288 characters of a message for search, and a call carries
+// two bytes for each once one of them is outside Latin-1.
+it("indexes as many of the longest texts as reader writes at once", async () => {
+  const { mail } = open("longest-texts");
+  const ids = Array.from({ length: CLOUDFLARE_SQLITE_LIMITS.searchDocumentsPerWrite }, (_, i) =>
+    String(i),
+  );
+  for (const id of ids) {
+    await mail.db.run(sql`
+      insert into thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, uid, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, created_at, updated_at)
+      values (${id}, 'config', ${id}, ${id}, 'inbox', ${Number(id)}, 0, 0, 0, 1, 0, 'none', 0, 0, 'uncategorized', 0, 0)`);
+    await mail.db.run(sql`
+      insert into message_search_text (message_id, text, created_at, updated_at) values (${id}, replace(hex(zeroblob(131072)), '0', 'я '), 0, 0)`);
+  }
+
+  await new SearchIndex(mail.db, mail).sync(ids);
+
+  expect(
+    await mail.db.get(
+      sql`select count(*) as indexed, min(length(body)) as shortest from thread_message_fts`,
+    ),
+  ).toEqual({ indexed: ids.length, shortest: 524_288 });
+}, 60_000);

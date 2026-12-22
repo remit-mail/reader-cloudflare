@@ -41,6 +41,10 @@ const unitRunner = (call: MailCall) => {
   };
 };
 
+// Cloudflare refuses a call over 32 MiB. A document takes up to 1 MiB, and three jobs
+// that index at the same moment share one call.
+const SEARCH_DOCUMENTS_PER_CALL = 10;
+
 // Reader's repositories run on this store as they do on the tenant object's own.
 export const openMailStore = (
   call: MailCall,
@@ -59,5 +63,10 @@ export const openMailStore = (
     },
     { codecs: durableSQLiteCodecs },
   );
-  return { ...limits, db, batch: asyncBatch(db) };
+  return {
+    ...limits,
+    searchDocumentsPerWrite: SEARCH_DOCUMENTS_PER_CALL,
+    db,
+    batch: asyncBatch(db),
+  };
 };
