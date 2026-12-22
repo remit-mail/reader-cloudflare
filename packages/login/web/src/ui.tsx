@@ -45,7 +45,7 @@ export const Page = ({
           {children}
         </div>
       ) : (
-        <Card raised className="flex flex-col gap-4 p-6">
+        <Card className="px-6 py-6">
           {heading}
           {children}
         </Card>
@@ -177,16 +177,8 @@ export const Form = ({
   </form>
 );
 
-export const Submit = ({
-  children,
-  disabled,
-  variant = "primary",
-}: {
-  children: ReactNode;
-  disabled?: boolean;
-  variant?: "primary" | "secondary" | "danger";
-}) => (
-  <Button type="submit" variant={variant} disabled={disabled} className="w-full">
+export const Submit = ({ children, disabled }: { children: ReactNode; disabled?: boolean }) => (
+  <Button type="submit" disabled={disabled} className="w-full">
     {children}
   </Button>
 );
