@@ -2,6 +2,7 @@ import type {
   RemitImapCreateAccountInput,
   RemitImapCreateCalendarEventInput,
   RemitImapCreateCalendarInput,
+  RemitImapCreateLabelInput,
   RemitImapCreateOutboxMessageInput,
 } from "@remit/api-http-client";
 
@@ -16,6 +17,8 @@ export const ACCOUNT: RemitImapCreateAccountInput = {
   imapStartTls: false,
   smtpEnabled: false,
 };
+
+export const LABEL: RemitImapCreateLabelInput = { name: "Dev fixtures", color: "Blue" };
 
 export const DRAFTS: readonly Omit<RemitImapCreateOutboxMessageInput, "accountId">[] = [
   {

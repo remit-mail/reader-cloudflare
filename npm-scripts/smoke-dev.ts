@@ -6,11 +6,12 @@ import {
   calendarEventOperationsListCalendarEvents,
   calendarOperationsListCalendars,
   outboxOperationsListOutboxMessages,
+  sidebarOperationsListSidebar,
   unifiedThreadOperationsListAllThreads,
 } from "@remit/api-http-client";
 import PWA_ASSETS from "../src/pwa-assets.json";
 import { accessHeaders, connect, must, succeeds } from "./dev-api.ts";
-import { CALENDAR, DRAFTS, WEEKLY_SUMMARY } from "./dev-fixtures.ts";
+import { CALENDAR, DRAFTS, LABEL, WEEKLY_SUMMARY } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
 
@@ -177,6 +178,12 @@ const threads = await must(
   unifiedThreadOperationsListAllThreads({ query: { limit: 25 } }),
 );
 console.log(`  threads ${threads.items?.length ?? 0}`);
+const sidebar = await must("sidebar", sidebarOperationsListSidebar());
+check(
+  "sidebar lists the seeded label",
+  sidebar.items.some((row) => row.kind === "Label" && row.name === LABEL.name),
+  `no label ${LABEL.name} in ${sidebar.items.length} rows`,
+);
 const outbox = await must("outbox list", outboxOperationsListOutboxMessages());
 const subjects = new Set(outbox.items.map((item) => item.subject));
 const missingDrafts = DRAFTS.filter((draft) => !subjects.has(draft.subject));
