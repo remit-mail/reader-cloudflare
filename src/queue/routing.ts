@@ -51,6 +51,14 @@ export const MAX_RETRIES = {
 
 export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] + 1;
 
+// Reader finishes a half-done folder delete on redelivery, so a storage failure
+// needs time to clear before the tries run out: 10 s, then 100 s.
+export const retryOptionsOf = (
+  family: QueueFamily,
+  attempt: number,
+): QueueRetryOptions | undefined =>
+  family === "mutation" ? { delaySeconds: 10 ** attempt } : undefined;
+
 export const DEAD_LETTER_SUFFIX = "dlq";
 
 export const queueFamilyOf = (queue: string): string => queue.slice(queue.lastIndexOf("-") + 1);

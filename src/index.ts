@@ -51,7 +51,13 @@ import {
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
 import { parkDeadLetter } from "./queue/dead-letter";
-import { FAMILY_OF, parseEnvelope, type QueueFamily, roleOfQueue } from "./queue/routing";
+import {
+  FAMILY_OF,
+  parseEnvelope,
+  type QueueFamily,
+  retryOptionsOf,
+  roleOfQueue,
+} from "./queue/routing";
 import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
@@ -117,10 +123,10 @@ const consumeEnveloped = async (
               message.ack();
               return;
             }
-            message.retry();
+            message.retry(retryOptionsOf(family, message.attempts));
           },
           (error: unknown) => {
-            message.retry();
+            message.retry(retryOptionsOf(family, message.attempts));
             logQueueConsume({
               ...fields,
               durationMs: Date.now() - started,
