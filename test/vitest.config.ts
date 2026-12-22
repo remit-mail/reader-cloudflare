@@ -37,5 +37,8 @@ export default defineConfig(async () => ({
     provide: { webBuild: JSON.parse(web.define?.__APP_SHA__) },
     include: ["test/miniflare/*.test.ts"],
     setupFiles: ["./test/miniflare-setup.ts"],
+    // A tenant object fills its search index in an alarm, which can log after its test
+    // file has ended. Relayed through vitest, that late line fails the run.
+    disableConsoleIntercept: true,
   },
 }));
