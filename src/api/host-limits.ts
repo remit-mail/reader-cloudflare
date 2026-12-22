@@ -1,11 +1,7 @@
 import type { SqliteLimits } from "@remit/drizzle-service";
 import type { QueueFamily } from "../queue/routing";
 
-export const CLOUDFLARE_SQLITE_LIMITS: SqliteLimits = {
-  maxBoundParameters: 100,
-  searchMatchesPerRead: 8000,
-  searchDocumentsPerWrite: 50,
-};
+export const CLOUDFLARE_SQLITE_LIMITS: SqliteLimits = { maxBoundParameters: 100 };
 
 // Workers Paid lets one invocation run up to 5 minutes of CPU; an export compresses a whole mailbox in one.
 export const CPU_MS_PER_INVOCATION = 300_000;

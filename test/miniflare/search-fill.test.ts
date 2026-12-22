@@ -9,7 +9,7 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { expect, it, vi } from "vitest";
-import oldLayout from "../../migrations/mail/20261025201958_unicode61_tokenizer/migration.sql";
+import dateOrdered from "../../migrations/mail/20261222192045_date_ordered_search/migration.sql";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { openAppStore } from "../../src/db/client";
 import type { Env } from "../../src/env";
@@ -38,16 +38,16 @@ const tenant = (name: string) => {
     restart: () => evictDurableObject(stub),
     filled: () =>
       vi.waitFor(async () => expect(await fill()).toMatchObject({ state: "Filled" }), 20_000),
-    // The object as the release before the date-ordered index left it, with mail
-    // and an index in the old layout.
+    // The object as the release with the date-ordered index left it, with mail and
+    // a permanent delete that waits for the worker.
     beforeRelease: () =>
       inObject(async ({ storage }) => {
         await storage.deleteAlarm();
         await storage.delete(SEARCH_FILL_KEY);
         storage.sql.exec("DROP TABLE IF EXISTS replaced_thread_message_fts");
-        storage.sql.exec(oldLayout);
+        storage.sql.exec(dateOrdered);
         storage.sql.exec(
-          "DELETE FROM __drizzle_migrations WHERE name = '20261222192045_date_ordered_search'",
+          "DELETE FROM __drizzle_migrations WHERE name = '20261222202012_undated_search'",
         );
         drizzle(storage).run(sql`
           with recursive n(i) as (select 1 union all select i + 1 from n where i < ${MESSAGES})
@@ -55,6 +55,10 @@ const tenant = (name: string) => {
           select 'row' || i, ${accountConfigId}, 'thread' || i, 'message' || i, 'inbox', i, 0, i, (i / 3) * 1000, 1, 0, 'none', 0, 0, 'uncategorized', 'edition ' || i, 0, 0 from n`);
         storage.sql.exec(
           "INSERT INTO thread_message_fts (rowid, thread_message_id, account_config_id, subject) SELECT uid, thread_message_id, account_config_id, subject FROM thread_message",
+        );
+        storage.sql.exec("UPDATE thread_message SET is_deleted = 1 WHERE message_id = 'message7'");
+        storage.sql.exec(
+          "INSERT INTO message (message_id, mailbox_id, uid, sequence_number, rfc822_size, internal_date, envelope_id, root_body_part_id, status, sync_status, abandoned_mutation, created_at, updated_at) VALUES ('message7', 'inbox', 7, 7, 1, 7, '', '', 'deleting', 'pending', 'delete', 0, 0)",
         );
       }),
     tables: () =>
@@ -85,8 +89,8 @@ const tenant = (name: string) => {
 
 const everyUid = Array.from({ length: MESSAGES }, (_, index) => index + 1);
 
-it("fills the new index from the mail that an older release stored", async () => {
-  const mail = tenant("older-release");
+it("fills the index again and gives a waiting delete back after going back", async () => {
+  const mail = tenant("newer-release");
   await mail.beforeRelease();
 
   await mail.restart();
@@ -94,6 +98,11 @@ it("fills the new index from the mail that an older release stored", async () =>
 
   expect(await mail.found()).toEqual(everyUid);
   expect(await mail.tables()).not.toContain("replaced_thread_message_fts");
+  expect(
+    await mail.inObject(({ storage }) =>
+      storage.sql.exec("SELECT status, sync_status, abandoned_mutation FROM message").toArray(),
+    ),
+  ).toEqual([{ status: "active", sync_status: "abandoned", abandoned_mutation: "delete" }]);
 });
 
 it("finishes a fill that was cut off after a page and lost its alarm", async () => {

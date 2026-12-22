@@ -28,6 +28,7 @@ import m0026 from "./20261222091145_junk_rescue/migration.sql";
 import m0027 from "./20261222095259_message_by_pending_placement/migration.sql";
 import m0028 from "./20261222095309_reseed_applied_uid_cursor/migration.sql";
 import m0029 from "./20261222192045_date_ordered_search/migration.sql";
+import m0030 from "./20261222202012_undated_search/migration.sql";
 
 export default {
   migrations: {
@@ -61,5 +62,6 @@ export default {
     "20261222095259_message_by_pending_placement": m0027,
     "20261222095309_reseed_applied_uid_cursor": m0028,
     "20261222192045_date_ordered_search": m0029,
+    "20261222202012_undated_search": m0030,
   },
 };

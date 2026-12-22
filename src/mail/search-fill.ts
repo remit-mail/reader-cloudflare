@@ -7,7 +7,7 @@ import type { TenantRepositories } from "./memory-mailbox-lock";
 
 // Names the columns and row numbers of the search index. A migration that empties
 // the index changes this name in the same release, and every object fills it again.
-export const SEARCH_LAYOUT = "date-ordered";
+export const SEARCH_LAYOUT = "unindexed-ids";
 
 export const SEARCH_FILL_KEY = "searchFill";
 
