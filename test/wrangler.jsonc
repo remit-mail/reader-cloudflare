@@ -16,6 +16,7 @@
       "migrations_pattern": "../migrations/{*.sql,*/migration.sql}"
     }
   ],
+  "r2_buckets": [{ "binding": "MAIL", "bucket_name": "folder-sync-test" }],
   "durable_objects": {
     "bindings": [
       { "name": "TENANTS", "class_name": "DefaultTenant" },
