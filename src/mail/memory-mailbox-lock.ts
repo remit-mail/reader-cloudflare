@@ -14,8 +14,8 @@ const heldUntilReleased: MailboxLease = { renew: async () => {} };
 
 const keyOf = (mailboxId: string, eventName: string): string => `${mailboxId}\u0000${eventName}`;
 
-// The tenant object is the only runner of its syncs, so a lock is held until it
-// is released or the instance goes away. The port's ttl is recorded, never enforced.
+// One object runs all of a tenant's syncs, so a lock is held until it is released
+// or the instance goes away. The port's ttl is recorded, never enforced.
 export class MemoryMailboxLock implements IMailboxLockRepository {
   private readonly locks = new Map<string, MailboxLockItem>();
 
