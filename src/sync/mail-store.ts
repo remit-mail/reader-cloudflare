@@ -44,7 +44,7 @@ const unitRunner = (call: MailCall) => {
 // Reader's repositories run on this store as they do on the tenant object's own.
 export const openMailStore = (
   call: MailCall,
-  { maxBoundParameters }: SqliteLimits,
+  limits: SqliteLimits,
 ): SqliteStore<Record<string, unknown>> => {
   const runUnit = unitRunner(call);
   // `never` fits every row shape drizzle overloads its executors with.
@@ -59,5 +59,5 @@ export const openMailStore = (
     },
     { codecs: durableSQLiteCodecs },
   );
-  return { db, batch: asyncBatch(db), maxBoundParameters };
+  return { ...limits, db, batch: asyncBatch(db) };
 };
