@@ -56,7 +56,7 @@ export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] +
 export const retryOptionsOf = (
   family: QueueFamily,
   attempt: number,
-): QueueRetryOptions | undefined =>
+): { delaySeconds: number } | undefined =>
   family === "mutation" ? { delaySeconds: 10 ** attempt } : undefined;
 
 export const DEAD_LETTER_SUFFIX = "dlq";
