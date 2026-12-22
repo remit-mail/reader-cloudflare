@@ -92,10 +92,12 @@ const serveFixtures = async (context: BrowserContext, state: Fixtures) => {
         buildCommit: state.buildCommit,
       });
     }
-    if (url.pathname.endsWith("/mailboxes"))
+    // Builds before @remit/web-client 0.0.380 list folders per account.
+    if (url.pathname === "/api/sidebar" || url.pathname.endsWith("/mailboxes"))
       return json({
         items: [
           {
+            kind: "Folder",
             accountId: row.accountId,
             mailboxId: row.mailboxId,
             fullPath: "INBOX",
