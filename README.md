@@ -5,7 +5,7 @@ remit reader on Cloudflare Workers.
 
 ## Run it locally
 
-You need Node 24.
+You need Node 26.13.1 (`.nvmrc`).
 
 ```sh
 npm ci

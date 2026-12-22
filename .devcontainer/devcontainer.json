@@ -1,4 +1,21 @@
 {
-  "image": "node:24",
-  "postCreateCommand": "npm ci"
+  "name": "reader-cloudflare",
+  "onCreateCommand": "npm ci",
+  "customizations": {
+    "tumpel": {
+      "prebuild": {
+        "cacheKey": {
+          "files": [
+            "package.json",
+            "package-lock.json",
+            "packages/*/package.json",
+            "e2e/package.json",
+            ".nvmrc",
+            "packages/*-db-schema/*.ts",
+            "packages/*-db-schema/tsconfig.json"
+          ]
+        }
+      }
+    }
+  }
 }
