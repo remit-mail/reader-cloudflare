@@ -243,6 +243,7 @@ const accountIdFor = async (email: string): Promise<string> => {
 interface SyncSnapshot {
   readonly syncPhase: string;
   readonly lastSyncAt: number;
+  readonly syncRequestedAt: number;
   readonly mailboxes: ReadonlyMap<string, number>;
 }
 
@@ -263,6 +264,7 @@ const syncSnapshot = async (accountId: string): Promise<SyncSnapshot> => {
   return {
     syncPhase: typeof body.syncPhase === "string" ? body.syncPhase : "",
     lastSyncAt: numberOf(body.lastSyncAt),
+    syncRequestedAt: numberOf(body.syncRequestedAt),
     mailboxes,
   };
 };
@@ -476,36 +478,21 @@ test.describe("reader on a local Worker", () => {
     }
   });
 
-  test("a second GET /config within a minute queues no message sync", async () => {
+  test("GET /config within a minute of a sync round starts no other round", async () => {
     const askedAt = Date.now();
     await api.triggerSync(shared.accountId);
     const fresh = await waitFor(
       () => syncSnapshot(shared.accountId),
-      (snapshot) =>
-        snapshot.syncPhase === "complete" &&
-        snapshot.mailboxes.size > 0 &&
-        [...snapshot.mailboxes.values()].every((syncedAt) => syncedAt >= askedAt),
-      { timeoutMs: 60_000, what: "every mailbox synced by the explicit trigger" },
+      (snapshot) => snapshot.syncPhase === "complete" && snapshot.syncRequestedAt >= askedAt,
+      { timeoutMs: 60_000, what: "the requested sync round to complete" },
     );
 
-    const oldest = Math.min(...fresh.mailboxes.values());
-    let lastSyncAt = fresh.lastSyncAt;
-    let configAt = 0;
-    for (const round of ["first", "second"]) {
-      configAt = Date.now();
-      const config = await api.request("GET", "/config");
-      expect(config.status).toBe(200);
-      const after = await waitFor(
-        () => syncSnapshot(shared.accountId),
-        (snapshot) => snapshot.lastSyncAt > lastSyncAt && snapshot.syncPhase === "complete",
-        { timeoutMs: 30_000, what: `the mailbox sync the ${round} GET /config queued` },
-      );
-      lastSyncAt = after.lastSyncAt;
-    }
-    expect(configAt - oldest).toBeLessThan(60_000);
+    const config = await api.request("GET", "/config");
+    expect(config.status).toBe(200);
     await new Promise((settle) => setTimeout(settle, QUEUE_SETTLE_MS));
 
-    expect((await syncSnapshot(shared.accountId)).mailboxes).toEqual(fresh.mailboxes);
+    expect(Date.now() - fresh.lastSyncAt).toBeLessThan(60_000);
+    expect(await syncSnapshot(shared.accountId)).toEqual(fresh);
   });
 
   test("a connection test with the right password passes IMAP and SMTP", async () => {
