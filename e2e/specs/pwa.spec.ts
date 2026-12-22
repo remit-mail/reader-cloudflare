@@ -254,7 +254,7 @@ test("sign-out wipes the HTTP cache and hands on to the login Worker", async ({
   // The login Worker is another origin; keep the hop local.
   await context.route("http://127.0.0.1:8791/sign-out", (route) => route.abort());
   const login = page.waitForRequest("http://127.0.0.1:8791/sign-out");
-  await page.goto("/mail/brief");
+  await page.goto("/mail/inbox");
   await page.getByRole("button", { name: "Account", exact: true }).click();
   const signedOut = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/signout",
