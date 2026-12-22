@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
@@ -40,6 +41,7 @@ const slot = (
 const project = `rcf-e2e-${slot}`;
 const stateDir = join(root, ".tmp", "e2e", slot);
 const wranglerLog = join(stateDir, "wrangler.log");
+const loginStateDir = join(stateDir, "login");
 
 const onPath = (name) =>
   (process.env.PATH ?? "").split(delimiter).some((dir) => {
@@ -104,19 +106,19 @@ const fetchReader = () => {
   git("checkout", "--quiet", "FETCH_HEAD");
 };
 
+// Wrangler says it listens, then holds the first request until its Worker is up.
 const waitForReady = async (url, wrangler) => {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (wrangler.exitCode !== null)
-      throw new Error(`wrangler dev exited with ${wrangler.exitCode}`);
-    const ready = await fetch(url).then(
-      (response) => response.ok,
-      () => false,
-    );
-    if (ready) return;
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-  }
-  throw new Error(`wrangler dev was not ready at ${url} within ${READY_TIMEOUT_MS}ms`);
+  const signal = AbortSignal.timeout(READY_TIMEOUT_MS);
+  const exited = once(wrangler, "exit").then(([code]) => {
+    throw new Error(`wrangler dev exited with ${code}`);
+  });
+  const listening = once(wrangler, "message", { signal }).then(([message]) => {
+    const { event } = JSON.parse(message);
+    if (event !== "DEV_SERVER_READY") throw new Error(`wrangler dev sent ${event}`);
+  });
+  await Promise.race([listening, exited]);
+  const response = await Promise.race([fetch(url, { signal }), exited]);
+  if (!response.ok) throw new Error(`wrangler dev answered ${response.status} at ${url}`);
 };
 
 const matching = (marker) => output("pgrep", ["-f", "--", marker]).split(/\s+/).filter(Boolean);
@@ -201,14 +203,19 @@ const main = async () => {
     faultSmtpPort,
     faultSmtpControlPort,
     harnessControlPort,
-  ] = await Promise.all(Array.from({ length: 15 }, freePort));
+    loginPort,
+    loginInspectorPort,
+  ] = await Promise.all(Array.from({ length: 17 }, freePort));
   const commit = output("git", ["rev-parse", "HEAD"]);
   const env = {
     ...process.env,
     WRANGLER_SEND_METRICS: "false",
-    VITE_LOGIN_ORIGIN: "http://127.0.0.1:8791",
+    // The app and login Workers bind to each other through this run's own registry.
+    WRANGLER_REGISTRY_PATH: join(stateDir, "registry"),
+    VITE_LOGIN_ORIGIN: `http://127.0.0.1:${loginPort}`,
     E2E_COMMIT: commit,
     E2E_BASE_URL: `http://127.0.0.1:${workerPort}`,
+    E2E_LOGIN_BASE_URL: `http://127.0.0.1:${loginPort}`,
     E2E_HTTP_PORT: String(workerPort),
     E2E_IMAP_HOST: "127.0.0.1",
     E2E_IMAP_PORT: String(imapPort),
@@ -251,6 +258,7 @@ const main = async () => {
   rmSync(stateDir, { recursive: true, force: true });
   mkdirSync(stateDir, { recursive: true });
   let wrangler;
+  let login;
   let log;
   let control;
   let xoauth2;
@@ -294,7 +302,7 @@ const main = async () => {
         "--config",
         "packages/login/wrangler.jsonc",
         "--persist-to",
-        stateDir,
+        loginStateDir,
       ],
       { env },
     );
@@ -311,13 +319,13 @@ const main = async () => {
         "--config",
         "packages/login/wrangler.jsonc",
         "--persist-to",
-        stateDir,
+        loginStateDir,
         "--command",
         `INSERT INTO user (id, name, email, email_verified, created_at, updated_at, banned, two_factor_enabled) VALUES ('e2e@remit.test', 'e2e@remit.test', 'e2e@remit.test', 1, ${now}, ${now}, 0, 0), ('e2e-person', 'person@remit.test', 'person@remit.test', 1, ${now}, ${now}, 0, 0)`,
       ],
       { env },
     );
-    const createLocalSecret = (name, value) =>
+    const createLocalSecret = (name, value, persistTo = stateDir) =>
       run(
         bin("wrangler"),
         [
@@ -332,14 +340,14 @@ const main = async () => {
           "--value",
           value,
           "--persist-to",
-          stateDir,
+          persistTo,
         ],
         { env },
       );
     createLocalSecret("MASTER_KEY", randomBytes(32).toString("base64"));
     createLocalSecret("MSOAUTH_CLIENT_SECRET", readerEnv.MSOAUTH_CLIENT_SECRET);
     createLocalSecret("MCP_AUTH_SECRET", randomBytes(32).toString("base64"));
-    createLocalSecret("LOGIN_AUTH_SECRET", randomBytes(32).toString("base64"));
+    createLocalSecret("LOGIN_AUTH_SECRET", randomBytes(32).toString("base64"), loginStateDir);
     xoauth2 = spawn(process.execPath, [join(e2eDir, "xoauth2-shim.mjs")], {
       cwd: root,
       env,
@@ -359,6 +367,7 @@ const main = async () => {
     }
     const vars = {
       PUBLIC_ORIGIN: env.E2E_BASE_URL,
+      LOGIN_ORIGIN: env.E2E_LOGIN_BASE_URL,
       MSOAUTH_CLIENT_ID: readerEnv.MSOAUTH_CLIENT_ID,
       MSOAUTH_OVERRIDES: JSON.stringify(msOAuthOverrides),
     };
@@ -367,8 +376,6 @@ const main = async () => {
       "dev",
       "--config",
       WRANGLER_E2E_CONFIG,
-      "--config",
-      "packages/login/wrangler.jsonc",
       "--config",
       SYNC_WRANGLER_E2E_CONFIG,
       ...(durableQueues ? ["--config", DURABLE_QUEUES_E2E_CONFIG] : []),
@@ -385,21 +392,41 @@ const main = async () => {
       "--show-interactive-dev-session=false",
       "--test-scheduled",
     ];
+    const spawnWrangler = (command, args) =>
+      spawn(command, args, { cwd: root, env, detached: true, stdio: ["ignore", log, log, "ipc"] });
     const startWrangler = async (query = new URLSearchParams()) => {
       const switchedTo = query.get("mailJobs");
       const durableQueues = switchedTo !== null;
       writeWranglerE2e(vars, switchedTo ?? runsJobs);
       if (durableQueues) writeDurableQueuesE2e(switchedTo, query.get("silentQueue"));
-      const [command, args] = withCap(bin("wrangler"), wranglerArgs(durableQueues));
-      wrangler = spawn(command, args, {
-        cwd: root,
-        env,
-        detached: true,
-        stdio: ["ignore", log, log],
-      });
+      wrangler = spawnWrangler(...withCap(bin("wrangler"), wranglerArgs(durableQueues)));
       await waitForReady(`${env.E2E_BASE_URL}/`, wrangler);
     };
     await startWrangler();
+    login = spawnWrangler(
+      ...withCap(bin("wrangler"), [
+        "dev",
+        "--config",
+        "packages/login/wrangler.jsonc",
+        "--env",
+        "e2e",
+        "--ip",
+        "127.0.0.1",
+        "--port",
+        String(loginPort),
+        "--inspector-port",
+        String(loginInspectorPort),
+        "--persist-to",
+        loginStateDir,
+        "--var",
+        `LOGIN_ORIGIN:${env.E2E_LOGIN_BASE_URL}`,
+        "--var",
+        `READER_ORIGIN:${env.E2E_BASE_URL}`,
+        "--show-interactive-dev-session=false",
+        "--test-scheduled",
+      ]),
+    );
+    await waitForReady(`${env.E2E_LOGIN_BASE_URL}/sign-in`, login);
     control = await serveControl(harnessControlPort, async (query) => {
       await stop(wrangler, `--inspector-port ${inspectorPort}`);
       await startWrangler(query);
@@ -419,6 +446,7 @@ const main = async () => {
   } finally {
     control?.close();
     if (wrangler !== undefined) await stop(wrangler, `--inspector-port ${inspectorPort}`);
+    if (login !== undefined) await stop(login, `--inspector-port ${loginInspectorPort}`);
     if (log !== undefined) closeSync(log);
     xoauth2?.kill();
     for (const proxy of faultProxies) proxy.kill();

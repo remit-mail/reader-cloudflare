@@ -15,8 +15,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const devTenantId = (identity: string): string =>
   `dev-${createHash("sha256").update(identity.toLowerCase()).digest("hex").slice(0, 32)}`;
 
-const storesUnder = (plugin: string, objectClass: (name: string) => boolean): string[] => {
-  const root = join(dirname(wranglerLogPath()), "v3", plugin);
+const storesUnder = (
+  plugin: string,
+  objectClass: (name: string) => boolean,
+  stateDir = dirname(wranglerLogPath()),
+): string[] => {
+  const root = join(stateDir, "v3", plugin);
   return readdirSync(root)
     .filter(objectClass)
     .flatMap((dir) =>
@@ -66,8 +70,10 @@ export const mailStoreOf = (accountId: string): string => {
 };
 
 export const loginStore = (): string => {
-  const [store] = storesUnder("d1", (name) => name === "miniflare-D1DatabaseObject").filter(
-    (path) => rowsIn(path, "select 1 from sqlite_master where name = 'audit_event'").length > 0,
+  const [store] = storesUnder(
+    "d1",
+    (name) => name === "miniflare-D1DatabaseObject",
+    join(dirname(wranglerLogPath()), "login"),
   );
   if (store === undefined) throw new Error("no local login D1 store");
   return store;
