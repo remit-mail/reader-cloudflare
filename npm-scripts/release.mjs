@@ -19,7 +19,7 @@ export const releaseWorkers = ({ mailJobs, queues, app, sync, run, output, await
     for (const queue of queues) run(onQueues("resume-delivery", queue));
   } catch (error) {
     console.error(
-      `deploy: STOPPED, AND MAIL MAY STAND STILL. These queues can still be paused: ${queues.join(", ")}. Mail waits in them until a deploy finishes, and a queue drops what it holds longer than its retention period. Merge a fix or run npm run builds:retry.`,
+      `deploy: STOPPED, AND MAIL MAY STAND STILL. These queues can still be paused: ${queues.join(", ")}. Mail waits in them until a deploy finishes, and a queue drops what it holds longer than its retention period. Merge a fix or run npm run builds:retry. Do not revert to a release whose deploy has no release.mjs: it would leave them paused and still turn green.`,
     );
     throw error;
   }
