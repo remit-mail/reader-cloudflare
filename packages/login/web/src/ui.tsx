@@ -1,7 +1,8 @@
 import {
+  AlertDescription,
+  AlertTitle,
   AuthCard,
   Banner,
-  type BannerTone,
   Button,
   Card,
   FieldLabel,
@@ -95,19 +96,26 @@ export const Notice = ({
   children,
   report,
 }: {
-  tone?: BannerTone;
+  tone?: "info" | "success" | "warning" | "danger";
   title: string;
   children?: ReactNode;
   report?: string;
 }) => (
-  <Banner tone={tone} variant="soft">
-    <p className="font-medium">{title}</p>
-    {children ? <p>{children}</p> : null}
-    {report === undefined ? null : (
-      <p className="pt-1">
-        <ReportLink detail={report} />
-      </p>
-    )}
+  <Banner
+    variant={tone === "danger" ? "destructive" : "default"}
+    role={tone === "info" || tone === "success" ? "status" : "alert"}
+  >
+    <AlertTitle>{title}</AlertTitle>
+    {children || report !== undefined ? (
+      <AlertDescription>
+        {children ? <p>{children}</p> : null}
+        {report === undefined ? null : (
+          <p>
+            <ReportLink detail={report} />
+          </p>
+        )}
+      </AlertDescription>
+    ) : null}
   </Banner>
 );
 
