@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { inWorkersBuilds, wrangler } from "./cf.mjs";
+import { inWorkersBuilds, wrangler, wranglerOutput } from "./cf.mjs";
 import { r2ObjectText, resolveAccountId } from "./cf-api.mjs";
 import { failOnHits, scanRepo } from "./check-no-config.mjs";
 import { migrate } from "./db-migrate.mjs";
@@ -11,17 +11,20 @@ import {
 } from "./deploy-config.mjs";
 import { PROJECT } from "./env.mjs";
 import { oauthClientUpsertSql } from "./oauth-client.mjs";
+import { releaseWorkers } from "./release.mjs";
 import { repairFilterFromDomain } from "./repair-filter-from-domain.mjs";
 import { grantRunner } from "./runner-grant.mjs";
-import { DEV, PROD } from "./stages.mjs";
+import { DEV, MAIL_SERVER_FAMILIES, PROD, STAGES } from "./stages.mjs";
 import { ensureStoreSecret } from "./store-secret.mjs";
 import { BUILDER_SECRETS_BUCKET, requireEnv, tofuEnv, tofuInit, tofuRunner } from "./tofu.mjs";
 import {
   LOGIN_WRANGLER_DEPLOY_CONFIG,
   loginAuthSecretName,
   mcpAuthSecretName,
+  SYNC_WRANGLER_DEPLOY_CONFIG,
   WRANGLER_DEPLOY_CONFIG,
   writeLoginWranglerDeploy,
+  writeSyncWranglerDeploy,
   writeWranglerDeploy,
 } from "./wrangler-config.mjs";
 
@@ -88,6 +91,11 @@ const exitOnFailure = (status) => {
   if (status !== 0) process.exit(status);
 };
 
+// releaseWorkers says what stands still before the build ends, so it needs a throw.
+const throwOnFailure = (what, status) => {
+  if (status !== 0) throw new Error(`${what} exited with ${status}`);
+};
+
 const upsertOAuthClient = (outputs) => {
   const sql = oauthClientUpsertSql({
     clientId: outputs.login_oidc_client_id,
@@ -139,6 +147,8 @@ const deployStage = async (stage) => {
 
   const rendered = writeWranglerDeploy(outputs, config, stage);
   console.log(`rendered ${WRANGLER_DEPLOY_CONFIG} for ${rendered.name} on ${outputs.app_hostname}`);
+  const sync = writeSyncWranglerDeploy(outputs, config, stage);
+  console.log(`rendered ${SYNC_WRANGLER_DEPLOY_CONFIG} for ${sync.name}`);
   const login = writeLoginWranglerDeploy(outputs, config, stage);
   console.log(
     `rendered ${LOGIN_WRANGLER_DEPLOY_CONFIG} for ${login.name} on ${outputs.login_hostname}`,
@@ -150,8 +160,21 @@ const deployStage = async (stage) => {
   exitOnFailure(upsertOAuthClient(outputs));
   exitOnFailure(wrangler(["deploy", "--config", LOGIN_WRANGLER_DEPLOY_CONFIG]));
   process.env.VITE_LOGIN_ORIGIN = `https://${outputs.login_hostname}`;
-  exitOnFailure(wrangler(["deploy", "--config", WRANGLER_DEPLOY_CONFIG, ...process.argv.slice(2)]));
-  return outputs;
+  const agent = {
+    APP_URL: `https://${outputs.app_hostname}`,
+    CF_ACCESS_CLIENT_ID: outputs.agent_client_id,
+    CF_ACCESS_CLIENT_SECRET: outputs.agent_client_secret,
+  };
+  releaseWorkers({
+    mailJobs: STAGES[stage].mailJobs,
+    queues: MAIL_SERVER_FAMILIES.map((family) => outputs.queues[family]),
+    app: { name: rendered.name, config: WRANGLER_DEPLOY_CONFIG },
+    sync: { name: sync.name, config: SYNC_WRANGLER_DEPLOY_CONFIG },
+    run: (args) => throwOnFailure(`wrangler ${args.join(" ")}`, wrangler(args)),
+    output: wranglerOutput,
+    awaitRelease: () => throwOnFailure("await:release", npmRun("await:release", agent)),
+  });
+  return { agent, loginUrl: `https://${outputs.login_hostname}` };
 };
 
 const npmRun = (script, env) => {
@@ -164,12 +187,7 @@ const npmRun = (script, env) => {
 };
 
 const dev = await deployStage(DEV);
-const devTarget = {
-  APP_URL: `https://${dev.app_hostname}`,
-  LOGIN_URL: `https://${dev.login_hostname}`,
-  CF_ACCESS_CLIENT_ID: dev.agent_client_id,
-  CF_ACCESS_CLIENT_SECRET: dev.agent_client_secret,
-};
+const devTarget = { ...dev.agent, LOGIN_URL: dev.loginUrl };
 exitOnFailure(npmRun("seed:dev", devTarget));
 exitOnFailure(npmRun("smoke:dev", devTarget));
 

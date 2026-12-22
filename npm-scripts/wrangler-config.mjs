@@ -12,6 +12,7 @@ export const SYNC_WRANGLER_E2E_CONFIG = join(root, "wrangler.sync.e2e.jsonc");
 export const DURABLE_QUEUES_CONFIG = join(root, "e2e", "durable-queues.jsonc");
 export const DURABLE_QUEUES_E2E_CONFIG = join(root, "e2e", "durable-queues.e2e.jsonc");
 export const WRANGLER_DEPLOY_CONFIG = join(root, "wrangler.deploy.jsonc");
+export const SYNC_WRANGLER_DEPLOY_CONFIG = join(root, "wrangler.sync.deploy.jsonc");
 
 const stripJsonc = (text) => {
   let out = "";
@@ -203,13 +204,7 @@ const renderShared = (base, outputs, config, consumers) => {
   };
 };
 
-export const renderWrangler = (
-  base,
-  outputs,
-  config,
-  stage,
-  { mailJobs, codeUpdate } = STAGES[stage],
-) => {
+export const renderWrangler = (base, outputs, config, stage, { mailJobs } = STAGES[stage]) => {
   const captureLoginMail = capturesLoginMail(stage);
   const { env: _environments, routes: _routes, ...portable } = base;
   const shared = renderShared(base, outputs, config, consumersOn(APP_WORKER, base, mailJobs));
@@ -218,7 +213,6 @@ export const renderWrangler = (
     ...shared,
     name: outputs.worker_name,
     triggers: mailJobs === "None" ? { crons: [] } : base.triggers,
-    durable_objects: { ...base.durable_objects, code_update_strategy: codeUpdate },
     routes: [{ pattern: outputs.app_hostname, zone_name: config.zone_name, custom_domain: true }],
     vars: {
       ...shared.vars,
@@ -275,6 +269,12 @@ export const renderSyncWrangler = (base, outputs, config, stage, { mailJobs } = 
 export const writeWranglerDeploy = (outputs, config, stage) => {
   const rendered = renderWrangler(readJsonc(WRANGLER_CONFIG), outputs, config, stage);
   writeConfig(WRANGLER_DEPLOY_CONFIG, rendered);
+  return rendered;
+};
+
+export const writeSyncWranglerDeploy = (outputs, config, stage) => {
+  const rendered = renderSyncWrangler(readJsonc(SYNC_WRANGLER_CONFIG), outputs, config, stage);
+  writeConfig(SYNC_WRANGLER_DEPLOY_CONFIG, rendered);
   return rendered;
 };
 

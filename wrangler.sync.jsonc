@@ -94,6 +94,9 @@
     ]
   },
   "durable_objects": {
+    // A running object restarts on the new code at once. The deploy pauses the queues
+    // first, so mail work in flight can finish.
+    "code_update_strategy": { "mode": "immediate" },
     "bindings": [
       {
         "name": "TENANT_SYNC",
