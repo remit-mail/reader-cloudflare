@@ -25,6 +25,8 @@ import m0023 from "./20261115150000_rebuild_cursor_of_underindexed_folders/migra
 import m0024 from "./20261115153343_organize_job_continuation/migration.sql";
 import m0025 from "./20261121021322_mailbox_status_refused/migration.sql";
 import m0026 from "./20261222091145_junk_rescue/migration.sql";
+import m0027 from "./20261222095259_message_by_pending_placement/migration.sql";
+import m0028 from "./20261222095309_reseed_applied_uid_cursor/migration.sql";
 
 export default {
   migrations: {
@@ -55,5 +57,7 @@ export default {
     "20261115153343_organize_job_continuation": m0024,
     "20261121021322_mailbox_status_refused": m0025,
     "20261222091145_junk_rescue": m0026,
+    "20261222095259_message_by_pending_placement": m0027,
+    "20261222095309_reseed_applied_uid_cursor": m0028,
   },
 };
