@@ -5,7 +5,7 @@ remit reader on Cloudflare Workers.
 
 ## Run it locally
 
-You need Node 26.13.1 (`.nvmrc`).
+You need Node 26.15.1 or later in the 26 line; older releases have CVE-2026-143945.
 
 ```sh
 npm ci
