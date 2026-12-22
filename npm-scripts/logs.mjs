@@ -1,4 +1,4 @@
-import { CF_ENV, PROJECT, readEnvFile } from "./env.mjs";
+import { CF_ENV, MAIL_WORKERS, PROJECT, readEnvFile } from "./env.mjs";
 
 const minutes = Number(process.argv[2] ?? "15");
 const needle = process.argv[3] ?? "";
@@ -11,7 +11,9 @@ if (!token || !account) {
 }
 
 const to = Date.now();
-const filters = [{ key: "$metadata.service", operation: "eq", type: "string", value: PROJECT }];
+const filters = [
+  { key: "$metadata.service", operation: "in", type: "string", value: MAIL_WORKERS.join(",") },
+];
 if (needle !== "") {
   filters.push({ key: "$metadata.message", operation: "includes", type: "string", value: needle });
 }
@@ -41,6 +43,7 @@ for (const event of events.sort((left, right) => left.timestamp - right.timestam
   const { $metadata: metadata = {}, $workers: workers = {}, ...source } = event;
   const line = {
     time: new Date(event.timestamp).toISOString(),
+    worker: metadata.service,
     outcome: workers.outcome,
     cpuMs: workers.cpuTimeMs,
     wallMs: workers.wallTimeMs,
