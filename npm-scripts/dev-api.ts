@@ -4,7 +4,9 @@ import { accessEnvOf, readEnvFile } from "./env.mjs";
 import { DEV } from "./stages.mjs";
 
 const READY_TIMEOUT_MS = 5 * 60_000;
-const READY_POLL_MS = 5_000;
+// A Durable Object goes idle after 10 s without a request and starts again on the
+// newest code. A shorter wait keeps an object that started on the old code alive.
+const READY_POLL_MS = 15_000;
 
 export interface Target {
   readonly appUrl: string;
@@ -96,5 +98,7 @@ export const connect = async (): Promise<Target> => {
     }
     await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS));
   }
+  const seconds = Math.round((Date.now() - started) / 1000);
+  console.log(`dev serves ${expectedCommit ?? "the API"} after ${seconds} s`);
   return target;
 };
