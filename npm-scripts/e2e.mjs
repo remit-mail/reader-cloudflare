@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
@@ -97,19 +98,19 @@ const fetchReader = () => {
   git("checkout", "--quiet", "FETCH_HEAD");
 };
 
+// Wrangler says it listens, then holds the first request until its Worker is up.
 const waitForReady = async (url, wrangler) => {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (wrangler.exitCode !== null)
-      throw new Error(`wrangler dev exited with ${wrangler.exitCode}`);
-    const ready = await fetch(url).then(
-      (response) => response.ok,
-      () => false,
-    );
-    if (ready) return;
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-  }
-  throw new Error(`wrangler dev was not ready at ${url} within ${READY_TIMEOUT_MS}ms`);
+  const signal = AbortSignal.timeout(READY_TIMEOUT_MS);
+  const exited = once(wrangler, "exit").then(([code]) => {
+    throw new Error(`wrangler dev exited with ${code}`);
+  });
+  const listening = once(wrangler, "message", { signal }).then(([message]) => {
+    const { event } = JSON.parse(message);
+    if (event !== "DEV_SERVER_READY") throw new Error(`wrangler dev sent ${event}`);
+  });
+  await Promise.race([listening, exited]);
+  const response = await Promise.race([fetch(url, { signal }), exited]);
+  if (!response.ok) throw new Error(`wrangler dev answered ${response.status} at ${url}`);
 };
 
 const matching = (marker) => output("pgrep", ["-f", "--", marker]).split(/\s+/).filter(Boolean);
@@ -194,7 +195,7 @@ const main = async () => {
     WRANGLER_SEND_METRICS: "false",
     // The app and login Workers bind to each other through this run's own registry.
     WRANGLER_REGISTRY_PATH: join(stateDir, "registry"),
-    VITE_LOGIN_ORIGIN: "http://127.0.0.1:8791",
+    VITE_LOGIN_ORIGIN: `http://127.0.0.1:${loginPort}`,
     E2E_COMMIT: commit,
     E2E_BASE_URL: `http://127.0.0.1:${workerPort}`,
     E2E_LOGIN_BASE_URL: `http://127.0.0.1:${loginPort}`,
@@ -365,6 +366,8 @@ const main = async () => {
       "--var",
       `PUBLIC_ORIGIN:${env.E2E_BASE_URL}`,
       "--var",
+      `LOGIN_ORIGIN:${env.E2E_LOGIN_BASE_URL}`,
+      "--var",
       `MSOAUTH_CLIENT_ID:${readerEnv.MSOAUTH_CLIENT_ID}`,
       "--var",
       `MSOAUTH_OVERRIDES:${JSON.stringify(msOAuthOverrides)}`,
@@ -372,7 +375,7 @@ const main = async () => {
       "--test-scheduled",
     ]);
     const spawnWrangler = (command, args) =>
-      spawn(command, args, { cwd: root, env, detached: true, stdio: ["ignore", log, log] });
+      spawn(command, args, { cwd: root, env, detached: true, stdio: ["ignore", log, log, "ipc"] });
     const startWrangler = async () => {
       wrangler = spawnWrangler(command, args);
       await waitForReady(`${env.E2E_BASE_URL}/`, wrangler);
@@ -395,6 +398,8 @@ const main = async () => {
         loginStateDir,
         "--var",
         `LOGIN_ORIGIN:${env.E2E_LOGIN_BASE_URL}`,
+        "--var",
+        `READER_ORIGIN:${env.E2E_BASE_URL}`,
         "--show-interactive-dev-session=false",
         "--test-scheduled",
       ]),

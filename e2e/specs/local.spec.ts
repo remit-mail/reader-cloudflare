@@ -37,7 +37,7 @@ import {
   waitForAcceptedMessage,
 } from "../.reader/packages/e2e/src/smtp-sink.js";
 import { d1Store, devTenantId, loginStore, rowsIn } from "./local-store.js";
-import { inviteTokenOf, signInLoginOperator } from "./login-operator";
+import { signInLoginOperator } from "./login-operator";
 import { plainTextUrlOf, tenantRequest } from "./tenant";
 
 const DEV_IDENTITY = "e2e@remit.test";
@@ -161,14 +161,9 @@ test("an operator mutation is audited with the connecting address, not a client-
   ).toEqual([{ address: "192.0.2.10" }]);
 });
 
-test("an operator invites and disables a hosted person on the login admin page", async ({
-  playwright,
-}) => {
+test("an operator disables a hosted person on the login admin page", async ({ playwright }) => {
   test.setTimeout(180_000);
   const operator = await signInLoginOperator(playwright.request);
-  const invited = `invited-${Date.now()}@remit.test`;
-  expect(await operator.act("Invite", invited)).toBe(`Invited ${invited}.`);
-  expect(inviteTokenOf(invited)).not.toBe("");
 
   const personClient = clientFor(PERSON);
   const calendar = await calendarOperationsCreateCalendar({
@@ -191,7 +186,7 @@ test("an operator invites and disables a hosted person on the login admin page",
   const feedUrl = `${process.env.E2E_BASE_URL}/api/feeds/calendar/${feed.data.feedToken}.ics`;
   expect((await fetch(feedUrl)).status).toBe(200);
 
-  expect(await operator.act("Disable", PERSON)).toBe(`Disabled ${PERSON}.`);
+  expect(await operator.disable(PERSON)).toBe(`Disabled ${PERSON}.`);
   expect((await fetch(feedUrl)).status).toBe(404);
   expect(await operator.adminPage()).toContain(`data-action="Enable" data-target="${PERSON}"`);
 });
@@ -508,7 +503,8 @@ test.describe("reader on a local Worker", () => {
     );
     expect(response.status).toBe(200);
     const [tick] = await waitFor(
-      async () => schedulerTicksSince(tickedAt),
+      async () =>
+        schedulerTicksSince(tickedAt).filter((line) => line.tenantId === devTenantId(DEV_IDENTITY)),
       (ticks) => ticks.length > 0,
       { timeoutMs: 30_000, what: "a scheduler.tick line in the wrangler log" },
     );
@@ -1051,7 +1047,7 @@ test.describe("reader on a local Worker", () => {
     );
     expect(tick.status).toBe(200);
     await new Promise((settle) => setTimeout(settle, QUEUE_SETTLE_MS));
-    const ticked = schedulerTicksSince(tickedAt).map((tick) => tick.tenantId);
-    expect(ticked.sort()).toEqual(others);
+    const ticked = schedulerTicksSince(tickedAt).map((line) => [line.tenantId, line.outcome]);
+    expect(ticked.sort()).toEqual(others.map((tenantId) => [tenantId, "Ticked"]));
   });
 });

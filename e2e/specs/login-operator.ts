@@ -11,11 +11,11 @@ const LOGIN_OPERATOR = "operator@remit.test";
 const LOGIN_CRON = "0 * * * *";
 
 export interface LoginOperator {
-  act(action: "Invite" | "Disable", targetEmail: string): Promise<string>;
+  disable(targetEmail: string): Promise<string>;
   adminPage(): Promise<string>;
 }
 
-export const inviteTokenOf = (email: string): string => {
+const inviteTokenOf = (email: string): string => {
   const [mail] = rowsIn(
     loginStore(),
     "select body from captured_mail where recipient = ? order by captured_at desc",
@@ -52,7 +52,8 @@ export const signInLoginOperator = async (request: APIRequest): Promise<LoginOpe
   const login = await request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL } });
   const authenticator = await enrol(login);
   return {
-    act: async (action, targetEmail) => {
+    disable: async (targetEmail) => {
+      const action = "Disable";
       const totpCode = await authenticator.currentStepCode();
       const { adminChallengeId } = await answered(
         await login.post("/app/admin/challenge", { data: { action, targetEmail } }),
