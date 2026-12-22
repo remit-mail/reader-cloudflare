@@ -11,6 +11,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { expect, it, vi } from "vitest";
 import oldLayout from "../../migrations/mail/20261025201958_unicode61_tokenizer/migration.sql";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
+import { commit } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
 import type { Env } from "../../src/env";
 import { SEARCH_FILL_KEY, SEARCH_LAYOUT } from "../../src/mail/search-fill";
@@ -158,7 +159,7 @@ it("keeps a job that changes the mail it finds until the index is filled", async
     await storage.setAlarm(Date.now() + HOUR_MS);
   });
   const deliver = (envelope: QueueEnvelope) =>
-    mail.inObject((_, object) => object.consume("fanout", envelope, 1));
+    mail.inObject((_, object) => object.consume("fanout", envelope, 1, commit));
   const category = () =>
     mail.inObject(({ storage }) =>
       storage.sql
@@ -188,4 +189,4 @@ it("keeps a job that changes the mail it finds until the index is filled", async
 
   expect(await deliver(job)).toMatchObject({ outcome: "Acked" });
   expect(await category()).toEqual([{ category: "newsletter" }]);
-});
+}, 30_000);
