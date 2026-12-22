@@ -827,6 +827,8 @@ test.describe("reader on a local Worker", () => {
     await api.triggerSync(shared.accountId);
     const originalId = await api.messageIdForSubject(shared.inboxId, COPIED.subject);
     await storedObjectsOf(originalId, `the body of "${COPIED.subject}" in R2`);
+    // The object lands in R2 before its key is on the row, and a copy made in between gets a body of its own.
+    expect(await api.getRawMessage(originalId)).toContain(COPIED.body);
     const archiveId = await mailboxIdByPath("Archive");
     const copied = await api.request("POST", "/messages/copy", {
       messageIds: [originalId],
