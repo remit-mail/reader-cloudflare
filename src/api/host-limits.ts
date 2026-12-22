@@ -1,8 +1,6 @@
 import type { SqliteLimits } from "@remit/drizzle-service";
 import type { QueueFamily } from "../queue/routing";
 
-// One write to the search index holds up every other request of its tenant, and
-// each of its messages brings up to 512 KB of text.
 export const CLOUDFLARE_SQLITE_LIMITS: SqliteLimits = {
   maxBoundParameters: 100,
   searchMatchesPerRead: 8000,

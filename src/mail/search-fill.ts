@@ -1,6 +1,5 @@
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import type { SearchIndex } from "@remit/drizzle-service";
-import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { errorKindOf, messageOf, refuseQuota } from "../error-kind";
 import { currentCorrelationId, log, withLogContext } from "../log";
 import { envelopeOf, type QueueEnvelope, type ReaderEvent } from "../queue/routing";
@@ -24,6 +23,10 @@ type SearchFill = { readonly layout: string } & (
 
 const readFill = (storage: DurableObjectStorage): Promise<SearchFill | undefined> =>
   storage.get<SearchFill>(SEARCH_FILL_KEY);
+
+// One page holds up every other request of the tenant, and each message in it
+// brings up to 512 KB of text.
+const MESSAGES_PER_PAGE = 50;
 
 const WAIT_SECONDS = 60;
 
@@ -93,7 +96,7 @@ const fillPage = async (
   }
 
   const { items, continuationToken } = await threadMessage.listByDate(accountConfigId, {
-    limit: CLOUDFLARE_SQLITE_LIMITS.searchDocumentsPerWrite,
+    limit: MESSAGES_PER_PAGE,
     ...(fill.continuationToken !== undefined && { continuationToken: fill.continuationToken }),
   });
   await index.sync(items.map((item) => item.threadMessageId));
