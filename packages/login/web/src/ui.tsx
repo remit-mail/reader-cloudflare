@@ -29,7 +29,7 @@ export const Page = ({
 }) => {
   const heading = (
     <h1
-      className="text-xl font-semibold text-fg focus:outline-none"
+      className="text-xl font-semibold text-foreground focus:outline-none"
       tabIndex={focusTitle ? -1 : undefined}
       ref={focusTitle ? focusOnMount : undefined}
     >
@@ -38,7 +38,7 @@ export const Page = ({
   );
   return (
     <AuthCard className={wide ? "justify-start" : undefined}>
-      <p className="pb-4 text-center text-lg font-semibold text-fg">remit</p>
+      <p className="pb-4 text-center text-lg font-semibold text-foreground">remit</p>
       {wide ? (
         <div className="flex flex-col gap-6">
           {heading}
@@ -55,15 +55,15 @@ export const Page = ({
 };
 
 export const Muted = ({ children }: { children: ReactNode }) => (
-  <p className="text-sm text-fg-muted">{children}</p>
+  <p className="text-dense text-muted-foreground">{children}</p>
 );
 
 export const Text = ({ children }: { children: ReactNode }) => (
-  <p className="text-sm text-fg">{children}</p>
+  <p className="text-dense text-foreground">{children}</p>
 );
 
 export const TextLink = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a className="text-sm text-accent underline-offset-2 hover:underline" href={href}>
+  <a className="text-dense text-primary underline-offset-2 hover:underline" href={href}>
     {children}
   </a>
 );
@@ -71,7 +71,7 @@ export const TextLink = ({ href, children }: { href: string; children: ReactNode
 export const LinkButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
   <button
     type="button"
-    className="self-start text-sm text-accent underline-offset-2 hover:underline"
+    className="self-start text-dense text-primary underline-offset-2 hover:underline"
     onClick={onClick}
   >
     {children}
@@ -118,7 +118,7 @@ type FieldProps = { id: string; label: string; error?: string | null };
 
 const fieldError = (id: string, error: string | null | undefined) =>
   error ? (
-    <p id={`${id}-error`} className="pt-1 text-xs text-danger">
+    <p id={`${id}-error`} className="pt-1 text-xs text-destructive">
       {error}
     </p>
   ) : null;
@@ -155,7 +155,7 @@ export const PasswordField = ({
     />
     {fieldError(id, error)}
     {hint && !error ? (
-      <p id={`${id}-hint`} className="pt-1 text-xs text-fg-subtle">
+      <p id={`${id}-hint`} className="pt-1 text-xs text-faint">
         {hint}
       </p>
     ) : null}
@@ -228,7 +228,7 @@ export const BackupCodeList = ({
 
   return (
     <div className="flex flex-col gap-4">
-      <ul className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md bg-surface-sunken p-3 font-mono text-sm text-fg">
+      <ul className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md bg-muted p-3 font-mono text-dense text-foreground">
         {codes.map((code) => (
           <li key={code}>{code}</li>
         ))}
@@ -240,7 +240,7 @@ export const BackupCodeList = ({
         <Button variant="secondary" onClick={save}>
           Download
         </Button>
-        <span role="status" className="text-xs text-fg-muted">
+        <span role="status" className="text-xs text-muted-foreground">
           {status}
         </span>
       </div>
