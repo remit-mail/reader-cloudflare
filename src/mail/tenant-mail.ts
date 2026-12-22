@@ -60,6 +60,7 @@ import {
   pooledConnectionScope,
   type WorkersTransport,
 } from "./imap-connect";
+import { type MailUnit, type MailUnitResult, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
 import { metered, meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
@@ -415,6 +416,10 @@ export class TenantMail extends DurableObject<Env> {
         ),
       ),
     );
+  }
+
+  mailSql(units: MailUnit[]): MailUnitResult[] {
+    return runMailUnits(this.ctx.storage, units);
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {

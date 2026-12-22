@@ -8,6 +8,8 @@ import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
 import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
 import { classificationDefaultStore } from "../../src/operator-settings";
 
+export { TenantMail } from "../../src/mail/tenant-mail";
+
 interface TestEnv {
   readonly DB: D1Database;
   readonly MASTER_KEY: string;
