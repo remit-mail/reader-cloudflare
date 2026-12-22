@@ -7,10 +7,7 @@ const root = join(import.meta.dirname, "..");
 
 export const WRANGLER_CONFIG = join(root, "wrangler.jsonc");
 export const SYNC_WRANGLER_CONFIG = join(root, "wrangler.sync.jsonc");
-export const WRANGLER_E2E_CONFIG = join(root, "wrangler.e2e.jsonc");
-export const SYNC_WRANGLER_E2E_CONFIG = join(root, "wrangler.sync.e2e.jsonc");
 export const DURABLE_QUEUES_CONFIG = join(root, "e2e", "durable-queues.jsonc");
-export const DURABLE_QUEUES_E2E_CONFIG = join(root, "e2e", "durable-queues.e2e.jsonc");
 export const WRANGLER_DEPLOY_CONFIG = join(root, "wrangler.deploy.jsonc");
 export const SYNC_WRANGLER_DEPLOY_CONFIG = join(root, "wrangler.sync.deploy.jsonc");
 
@@ -64,9 +61,16 @@ const consumersOn = (worker, { queues }, mailJobs) => {
 
 const writeConfig = (path, config) => writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
 
+// Each slot has its own copies, so two runs in one checkout do not share a setting.
+export const e2eConfigsOf = (slot) => ({
+  app: join(root, `wrangler.e2e.${slot}.jsonc`),
+  sync: join(root, `wrangler.sync.e2e.${slot}.jsonc`),
+  queues: join(root, "e2e", `durable-queues.e2e.${slot}.jsonc`),
+});
+
 // The rendered copies carry what a run decides: which Worker runs the mail jobs,
 // and the vars, because `wrangler dev` gives its --var flags to the first Worker only.
-export const writeWranglerE2e = (vars, mailJobs) => {
+export const writeWranglerE2e = (configs, vars, mailJobs) => {
   const render = (worker, base) => ({
     ...base,
     env: {
@@ -77,13 +81,13 @@ export const writeWranglerE2e = (vars, mailJobs) => {
       },
     },
   });
-  writeConfig(WRANGLER_E2E_CONFIG, render(APP_WORKER, readJsonc(WRANGLER_CONFIG)));
-  writeConfig(SYNC_WRANGLER_E2E_CONFIG, render(SYNC_WORKER, readJsonc(SYNC_WRANGLER_CONFIG)));
+  writeConfig(configs.app, render(APP_WORKER, readJsonc(WRANGLER_CONFIG)));
+  writeConfig(configs.sync, render(SYNC_WORKER, readJsonc(SYNC_WRANGLER_CONFIG)));
 };
 
 // Takes the four queues out of both rendered copies. e2e/durable-queues.ts stands in
 // for them, and `silentQueue` is one that takes a message and never answers.
-export const writeDurableQueuesE2e = (mailJobs, silentQueue) => {
+export const writeDurableQueuesE2e = (configs, mailJobs, silentQueue) => {
   const relay = readJsonc(DURABLE_QUEUES_CONFIG);
   const { consumers } = readJsonc(SYNC_WRANGLER_CONFIG).queues;
   relay.env.e2e.vars = {
@@ -93,8 +97,8 @@ export const writeDurableQueuesE2e = (mailJobs, silentQueue) => {
     ),
     ...(silentQueue && { SILENT_QUEUE: silentQueue }),
   };
-  writeConfig(DURABLE_QUEUES_E2E_CONFIG, relay);
-  for (const path of [WRANGLER_E2E_CONFIG, SYNC_WRANGLER_E2E_CONFIG]) {
+  writeConfig(configs.queues, relay);
+  for (const path of [configs.app, configs.sync]) {
     const config = readJsonc(path);
     const { e2e } = config.env;
     const { producers, consumers } = e2e.queues;
@@ -111,7 +115,7 @@ export const writeDurableQueuesE2e = (mailJobs, silentQueue) => {
       producers: producers.filter((producer) => !reachesMailServer(producer)),
       consumers: consumers.filter((consumer) => !reachesMailServer(consumer)),
     };
-    if (path === WRANGLER_E2E_CONFIG) config.main = "e2e/app-worker.ts";
+    if (path === configs.app) config.main = "e2e/app-worker.ts";
     writeConfig(path, config);
   }
 };

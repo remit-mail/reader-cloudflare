@@ -8,13 +8,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readEnvFile } from "./env.mjs";
 import { MAIL_JOBS, PROD, STAGES } from "./stages.mjs";
-import {
-  DURABLE_QUEUES_E2E_CONFIG,
-  SYNC_WRANGLER_E2E_CONFIG,
-  WRANGLER_E2E_CONFIG,
-  writeDurableQueuesE2e,
-  writeWranglerE2e,
-} from "./wrangler-config.mjs";
+import { e2eConfigsOf, writeDurableQueuesE2e, writeWranglerE2e } from "./wrangler-config.mjs";
 
 const READER_REPO = "https://github.com/remit-mail/reader.git";
 const READER_REF = "518d0c0cdcb322f615fdd419c490c71479d824f0";
@@ -40,6 +34,7 @@ const slot = (
   .slice(0, 40);
 const project = `rcf-e2e-${slot}`;
 const stateDir = join(root, ".tmp", "e2e", slot);
+const configs = e2eConfigsOf(slot);
 const wranglerLog = join(stateDir, "wrangler.log");
 const loginStateDir = join(stateDir, "login");
 
@@ -375,10 +370,10 @@ const main = async () => {
     const wranglerArgs = (durableQueues) => [
       "dev",
       "--config",
-      WRANGLER_E2E_CONFIG,
+      configs.app,
       "--config",
-      SYNC_WRANGLER_E2E_CONFIG,
-      ...(durableQueues ? ["--config", DURABLE_QUEUES_E2E_CONFIG] : []),
+      configs.sync,
+      ...(durableQueues ? ["--config", configs.queues] : []),
       "--env",
       "e2e",
       "--ip",
@@ -397,8 +392,8 @@ const main = async () => {
     const startWrangler = async (query = new URLSearchParams()) => {
       const switchedTo = query.get("mailJobs");
       const durableQueues = switchedTo !== null;
-      writeWranglerE2e(vars, switchedTo ?? runsJobs);
-      if (durableQueues) writeDurableQueuesE2e(switchedTo, query.get("silentQueue"));
+      writeWranglerE2e(configs, vars, switchedTo ?? runsJobs);
+      if (durableQueues) writeDurableQueuesE2e(configs, switchedTo, query.get("silentQueue"));
       wrangler = spawnWrangler(...withCap(bin("wrangler"), wranglerArgs(durableQueues)));
       await waitForReady(`${env.E2E_BASE_URL}/`, wrangler);
     };
