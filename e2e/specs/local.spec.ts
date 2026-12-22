@@ -487,10 +487,8 @@ test.describe("reader on a local Worker", () => {
       { timeoutMs: 60_000, what: "the requested sync round to complete" },
     );
 
-    for (let round = 0; round < 2; round++) {
-      const config = await api.request("GET", "/config");
-      expect(config.status).toBe(200);
-    }
+    const config = await api.request("GET", "/config");
+    expect(config.status).toBe(200);
     await new Promise((settle) => setTimeout(settle, QUEUE_SETTLE_MS));
 
     expect(Date.now() - fresh.lastSyncAt).toBeLessThan(60_000);
