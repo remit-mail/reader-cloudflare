@@ -39,10 +39,7 @@ const counted = (binding: D1Database): D1Database =>
 
 export const openAppDb = (binding: D1Database): AppDb => drizzle(counted(binding));
 
-export const openAppStore = (
-  binding: D1Database,
-  { maxBoundParameters }: SqliteLimits,
-): AppStore => {
+export const openAppStore = (binding: D1Database, limits: SqliteLimits): AppStore => {
   const db = openAppDb(binding);
-  return { db, batch: asyncBatch(db), maxBoundParameters };
+  return { ...limits, db, batch: asyncBatch(db) };
 };
