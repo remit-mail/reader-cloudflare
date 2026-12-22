@@ -12,6 +12,7 @@ interface QueuesEnv {
   readonly DEAD_LETTERS: Queue<unknown>;
   readonly MAIL_JOBS: "AppWorker" | "SyncWorker";
   readonly MAX_RETRIES: Readonly<Record<string, number>>;
+  readonly PAUSED_QUEUES_URL: string;
   readonly SILENT_QUEUE?: string;
 }
 
@@ -82,7 +83,9 @@ export class DurableQueues extends DurableObject<QueuesEnv> {
     for (const { queue } of queues) this.ctx.waitUntil(this.deliver(queue));
   }
 
-  private next(queue: string): Waiting | undefined {
+  private async next(queue: string): Promise<Waiting | undefined> {
+    const paused = await (await fetch(this.env.PAUSED_QUEUES_URL)).json<string[]>();
+    if (paused.includes(queue)) return undefined;
     return this.ctx.storage.sql
       .exec<Waiting>(
         "SELECT * FROM message WHERE queue = ? AND due_at <= ? ORDER BY due_at, id LIMIT 1",
@@ -95,7 +98,11 @@ export class DurableQueues extends DurableObject<QueuesEnv> {
   private async deliver(queue: string): Promise<void> {
     if (this.delivering.has(queue)) return;
     this.delivering.add(queue);
-    for (let message = this.next(queue); message !== undefined; message = this.next(queue)) {
+    for (
+      let message = await this.next(queue);
+      message !== undefined;
+      message = await this.next(queue)
+    ) {
       await this.deliverOne(message);
     }
     this.delivering.delete(queue);

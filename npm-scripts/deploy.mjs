@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { setTimeout as wait } from "node:timers/promises";
 import { inWorkersBuilds, wrangler, wranglerOutput } from "./cf.mjs";
-import { r2ObjectText, resolveAccountId } from "./cf-api.mjs";
+import { cfApi, r2ObjectText, resolveAccountId } from "./cf-api.mjs";
 import { failOnHits, scanRepo } from "./check-no-config.mjs";
 import { migrate } from "./db-migrate.mjs";
 import {
@@ -96,6 +97,15 @@ const throwOnFailure = (what, status) => {
   if (status !== 0) throw new Error(`${what} exited with ${status}`);
 };
 
+const queueState = async (name) => {
+  const get = (path) =>
+    cfApi(objects.CLOUDFLARE_TOFU_TOKEN, "GET", `/accounts/${accountId}/queues${path}`);
+  const queue = (await get(`?name=${name}`)).find(({ queue_name }) => queue_name === name);
+  if (queue === undefined) throw new Error(`the account has no queue ${name}`);
+  const { backlog_count } = await get(`/${queue.queue_id}/metrics`);
+  return { paused: queue.settings.delivery_paused === true, backlog: backlog_count };
+};
+
 const upsertOAuthClient = (outputs) => {
   const sql = oauthClientUpsertSql({
     clientId: outputs.login_oidc_client_id,
@@ -165,13 +175,16 @@ const deployStage = async (stage) => {
     CF_ACCESS_CLIENT_ID: outputs.agent_client_id,
     CF_ACCESS_CLIENT_SECRET: outputs.agent_client_secret,
   };
-  releaseWorkers({
+  await releaseWorkers({
     mailJobs: STAGES[stage].mailJobs,
     queues: MAIL_SERVER_FAMILIES.map((family) => outputs.queues[family]),
+    sendQueue: outputs.queues.smtp,
     app: { name: rendered.name, config: WRANGLER_DEPLOY_CONFIG },
     sync: { name: sync.name, config: SYNC_WRANGLER_DEPLOY_CONFIG },
     run: (args) => throwOnFailure(`wrangler ${args.join(" ")}`, wrangler(args)),
     output: wranglerOutput,
+    queueState,
+    wait,
     awaitRelease: () => throwOnFailure("await:release", npmRun("await:release", agent)),
   });
   return { agent, loginUrl: `https://${outputs.login_hostname}` };

@@ -69,6 +69,13 @@ export const mailStoreOf = (accountId: string): string => {
   return store;
 };
 
+// The messages a queue of e2e/durable-queues.ts holds, with the one a job works on.
+export const backlogOf = (queue: string): number => {
+  const [store] = storesUnder("do", (name) => name.includes("DurableQueues"));
+  if (store === undefined) throw new Error("this run has no durable queues");
+  return rowsIn(store, "select id from message where queue = ?", queue).length;
+};
+
 export const loginStore = (): string => {
   const [store] = storesUnder(
     "d1",

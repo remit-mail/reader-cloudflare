@@ -1,8 +1,26 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { expect, test } from "@playwright/test";
+import { releaseWorkers } from "../../npm-scripts/release.mjs";
 import { waitFor } from "../.reader/packages/e2e/src/api.js";
 import { appendMessages, listServerSubjects } from "../.reader/packages/e2e/src/imap.js";
-import { deadLettersOf, logged, mailStoreOf, queueConsumesOf, rowsIn } from "./local-store.js";
-import { connectImapAccount, eraseTenant, type Json, mintIdentity, tenantJson } from "./tenant.js";
+import { countAcceptedMessages } from "../.reader/packages/e2e/src/smtp-sink.js";
+import {
+  backlogOf,
+  deadLettersOf,
+  logged,
+  mailStoreOf,
+  queueConsumesOf,
+  rowsIn,
+} from "./local-store.js";
+import { IN_FLIGHT, outcomeOf, proxied, proxy } from "./smtp-proxy.js";
+import {
+  connectImapAccount,
+  connectSendingAccount,
+  eraseTenant,
+  type Json,
+  mintIdentity,
+  tenantJson,
+} from "./tenant.js";
 
 const PROGRESS = 100;
 const QUEUE_SETTLE_MS = 8_000;
@@ -28,10 +46,10 @@ const restart = async (query = ""): Promise<Restart> => {
   return { askedAt, doneAt: Date.now() };
 };
 
-const switchTo = (
-  mailJobs: "AppWorker" | "SyncWorker",
-  faults: Record<string, string> = {},
-): Promise<Restart> => restart(`?${new URLSearchParams({ mailJobs, ...faults })}`);
+type MailWorker = "AppWorker" | "SyncWorker";
+
+const switchTo = (mailJobs: MailWorker, faults: Record<string, string> = {}): Promise<Restart> =>
+  restart(`?${new URLSearchParams({ mailJobs, ...faults })}`);
 
 interface Stored {
   readonly mails: number;
@@ -200,3 +218,89 @@ test.describe
       await everyBody(imported, 45_000);
     });
   });
+
+const SEND_QUEUE = "reader-cloudflare-smtp";
+
+// The deploy itself, on the queues and the Workers of this run.
+const release = (from: MailWorker, to: MailWorker): Promise<void> => {
+  const queues = async (path: string): Promise<string[]> =>
+    (await fetch(`${harness}/queues/${path}`)).json();
+  return releaseWorkers({
+    mailJobs: to,
+    queues: ["reader-cloudflare-sync", SEND_QUEUE],
+    sendQueue: SEND_QUEUE,
+    app: { name: "AppWorker", config: "app" },
+    sync: { name: "SyncWorker", config: "sync" },
+    run: async ([command, action, queue]: string[]) => {
+      if (command === "deploy") await switchTo(to);
+      if (action === "pause-delivery") await queues(`pause?queue=${queue}`);
+      if (action === "resume-delivery") await queues(`resume?queue=${queue}`);
+    },
+    output: () => JSON.stringify([{ script: from }]),
+    queueState: async (queue: string) => ({
+      paused: (await queues("paused")).includes(queue),
+      backlog: backlogOf(queue),
+    }),
+    wait,
+    awaitRelease: () => undefined,
+  });
+};
+
+// The mail server has the mail, and the job that sent it has not heard so yet. A reset
+// at that moment sends the mail again.
+test.describe("the mail jobs change Workers while the mail server answers a send", () => {
+  const moves: [MailWorker, MailWorker][] = [
+    ["AppWorker", "SyncWorker"],
+    ["SyncWorker", "AppWorker"],
+  ];
+  test.afterAll(async () => {
+    await restart();
+  });
+
+  for (const [from, to] of moves) {
+    test(`from ${from} to ${to}, the mail goes out once`, async () => {
+      test.setTimeout(300_000);
+      await switchTo(from);
+      const identity = mintIdentity("switch-send");
+      const json = tenantJson(identity);
+      const { accountId } = await connectSendingAccount(json, proxied);
+      const subject = `Sent during a switch ${Date.now()}`;
+      await proxy("POST", `/hold?${new URLSearchParams({ on: subject })}`);
+      const { outboxMessageId } = await json<{ outboxMessageId: string }>("POST", "/outbox", {
+        accountId,
+        toAddresses: ["recipient@remit.test"],
+        subject,
+        textBody: "The server takes this message and its answer comes late.",
+        sendImmediately: true,
+      });
+      await waitFor(
+        () => countAcceptedMessages(subject),
+        (copies) => copies === 1,
+        { timeoutMs: 60_000, what: "the mail server to take the mail" },
+      );
+      expect((await proxy("GET", "/state")).held).toBe(true);
+
+      let released = false;
+      const deploy = release(from, to).then(() => {
+        released = true;
+      });
+      await wait(QUEUE_SETTLE_MS);
+      expect(released).toBe(false);
+      expect((await proxy("GET", "/state")).held).toBe(true);
+      expect((await outcomeOf(identity, outboxMessageId)).status).toBe("sending");
+
+      await proxy("POST", "/release");
+      await deploy;
+      await waitFor(
+        () => outcomeOf(identity, outboxMessageId),
+        ({ status }) => !IN_FLIGHT.has(status),
+        { timeoutMs: 120_000, what: "the outbox row to settle" },
+      );
+      await wait(QUEUE_SETTLE_MS);
+      expect(await countAcceptedMessages(subject)).toBe(1);
+      expect((await outcomeOf(identity, outboxMessageId)).status).toBe("filed");
+      expect(deadLettersOf(identity)).toEqual([]);
+      await eraseTenant(json, identity);
+    });
+  }
+});

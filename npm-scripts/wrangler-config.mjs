@@ -87,11 +87,12 @@ export const writeWranglerE2e = (configs, vars, mailJobs) => {
 
 // Takes the four queues out of both rendered copies. e2e/durable-queues.ts stands in
 // for them, and `silentQueue` is one that takes a message and never answers.
-export const writeDurableQueuesE2e = (configs, mailJobs, silentQueue) => {
+export const writeDurableQueuesE2e = (configs, mailJobs, silentQueue, controlPort) => {
   const relay = readJsonc(DURABLE_QUEUES_CONFIG);
   const { consumers } = readJsonc(SYNC_WRANGLER_CONFIG).queues;
   relay.env.e2e.vars = {
     MAIL_JOBS: mailJobs,
+    PAUSED_QUEUES_URL: `http://127.0.0.1:${controlPort}/queues/paused`,
     MAX_RETRIES: Object.fromEntries(
       consumers.map(({ queue, max_retries }) => [queue, max_retries]),
     ),

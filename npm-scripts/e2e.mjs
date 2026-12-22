@@ -151,15 +151,24 @@ const stop = async (child, marker) => {
 // ?mailJobs= that Worker runs the mail jobs from there on, and the queues keep
 // their messages from the first such restart to the one without it. ?silentQueue=
 // names a queue that takes a message and never answers, so its sender hangs.
+// POST /queues/pause?queue= and /queues/resume?queue= pause and resume a queue of
+// e2e/durable-queues.ts, which reads GET /queues/paused before each delivery.
 const serveControl = (port, restartWrangler) =>
   new Promise((resolve, reject) => {
     let restarting = Promise.resolve();
+    const paused = new Set();
     const server = createHttpServer((request, response) => {
       const reply = (status, body) => {
         response.writeHead(status, { "content-type": "application/json" });
         response.end(JSON.stringify(body));
       };
       const url = new URL(request.url, "http://127.0.0.1");
+      if (url.pathname.startsWith("/queues/")) {
+        const queue = url.searchParams.get("queue");
+        if (url.pathname === "/queues/pause") paused.add(queue);
+        if (url.pathname === "/queues/resume") paused.delete(queue);
+        return reply(200, [...paused]);
+      }
       if (request.method !== "POST" || url.pathname !== "/wrangler/restart") {
         return reply(404, { error: `no ${request.method} ${request.url}` });
       }
@@ -393,7 +402,9 @@ const main = async () => {
       const switchedTo = query.get("mailJobs");
       const durableQueues = switchedTo !== null;
       writeWranglerE2e(configs, vars, switchedTo ?? runsJobs);
-      if (durableQueues) writeDurableQueuesE2e(configs, switchedTo, query.get("silentQueue"));
+      if (durableQueues) {
+        writeDurableQueuesE2e(configs, switchedTo, query.get("silentQueue"), harnessControlPort);
+      }
       wrangler = spawnWrangler(...withCap(bin("wrangler"), wranglerArgs(durableQueues)));
       await waitForReady(`${env.E2E_BASE_URL}/`, wrangler);
     };
