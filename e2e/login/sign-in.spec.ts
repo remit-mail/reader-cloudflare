@@ -1,7 +1,7 @@
 import type { Server } from "node:http";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { Authenticator } from "../authenticator";
 import {
-  Authenticator,
   type Authorization,
   authorization,
   BASE_URL,

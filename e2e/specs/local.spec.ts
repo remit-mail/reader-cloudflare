@@ -5,9 +5,6 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   calendarDetailOperationsPutCalendarFeed,
   calendarOperationsCreateCalendar,
-  peopleOperationsInvitePerson,
-  peopleOperationsListPeople,
-  peopleOperationsUpdatePerson,
 } from "@remit/api-http-client";
 import { createClient } from "@remit/api-http-client/client/index.js";
 import { strFromU8, unzipSync } from "fflate";
@@ -39,10 +36,12 @@ import {
   readAcceptedEnvelope,
   waitForAcceptedMessage,
 } from "../.reader/packages/e2e/src/smtp-sink.js";
-import { loginStore, rowsIn } from "./local-store.js";
+import { d1Store, devTenantId, loginStore, rowsIn } from "./local-store.js";
+import { signInLoginOperator } from "./login-operator";
 import { plainTextUrlOf, tenantRequest } from "./tenant";
 
 const DEV_IDENTITY = "e2e@remit.test";
+const PERSON = "person@remit.test";
 const RECIPIENT = "sender@remit.test";
 const SEARCHED_WORD = "Harbourmaster";
 
@@ -131,8 +130,6 @@ const clientFor = (identity: string) =>
     },
   });
 
-const operatorClient = clientFor(DEV_IDENTITY);
-
 test("operator operations admit the operator and refuse the agent identity", async () => {
   const operator = await tenantRequest(DEV_IDENTITY)("GET", "/system/classification-default");
   expect(operator.status).toBe(200);
@@ -164,22 +161,18 @@ test("an operator mutation is audited with the connecting address, not a client-
   ).toEqual([{ address: "192.0.2.10" }]);
 });
 
-test("an operator invites and disables a hosted person through the API", async () => {
-  const email = `invited-${Date.now()}@remit.test`;
-  const invited = await peopleOperationsInvitePerson({
-    client: operatorClient,
-    body: { email },
-  });
-  expect(invited.data).toEqual({ email });
+test("an operator disables a hosted person on the login admin page", async ({ playwright }) => {
+  test.setTimeout(180_000);
+  const operator = await signInLoginOperator(playwright.request);
 
-  const personClient = clientFor("e2e-person");
+  const personClient = clientFor(PERSON);
   const calendar = await calendarOperationsCreateCalendar({
     client: personClient,
     body: {
       displayName: "Disabled person's calendar",
       urlSegment: "disabled-person",
       color: "Cal2",
-      timezone: "Etc/UTC",
+      timezone: "Europe/Amsterdam",
     },
   });
   expect(calendar.data).toBeDefined();
@@ -193,25 +186,9 @@ test("an operator invites and disables a hosted person through the API", async (
   const feedUrl = `${process.env.E2E_BASE_URL}/api/feeds/calendar/${feed.data.feedToken}.ics`;
   expect((await fetch(feedUrl)).status).toBe(200);
 
-  const disabled = await peopleOperationsUpdatePerson({
-    client: operatorClient,
-    path: { userId: "e2e-person" },
-    body: { status: "Disabled" },
-  });
-  expect(disabled.data).toMatchObject({
-    userId: "e2e-person",
-    email: "person@remit.test",
-    status: "Disabled",
-  });
+  expect(await operator.disable(PERSON)).toBe(`Disabled ${PERSON}.`);
   expect((await fetch(feedUrl)).status).toBe(404);
-
-  const listed = await peopleOperationsListPeople({ client: operatorClient });
-  expect(listed.data?.people).toContainEqual(
-    expect.objectContaining({
-      userId: "e2e-person",
-      status: "Disabled",
-    }),
-  );
+  expect(await operator.adminPage()).toContain(`data-action="Enable" data-target="${PERSON}"`);
 });
 
 interface Shared {
@@ -326,6 +303,11 @@ const d1RowsIn = (table: string): number =>
   countIn(
     localStoreOf("d1", "miniflare-D1DatabaseObject"),
     `select count(*) as rows from ${table}`,
+  );
+
+const tenantsIn = (table: "tenant_key" | "tenant_account_config"): unknown[] =>
+  rowsIn(d1Store(), `select tenant_id from ${table} order by tenant_id`).map(
+    (row) => row.tenant_id,
   );
 
 const r2ObjectsOf = (messageId: string): number =>
@@ -521,7 +503,8 @@ test.describe("reader on a local Worker", () => {
     );
     expect(response.status).toBe(200);
     const [tick] = await waitFor(
-      async () => schedulerTicksSince(tickedAt),
+      async () =>
+        schedulerTicksSince(tickedAt).filter((line) => line.tenantId === devTenantId(DEV_IDENTITY)),
       (ticks) => ticks.length > 0,
       { timeoutMs: 30_000, what: "a scheduler.tick line in the wrangler log" },
     );
@@ -1033,8 +1016,12 @@ test.describe("reader on a local Worker", () => {
   test("deleting me erases the tenant, its filters and its export archives", async () => {
     expect((await fetch(shared.exportUrl)).status).toBe(200);
     expect(d1RowsIn("filter")).toBeGreaterThan(0);
-    expect(d1RowsIn("tenant_key")).toBeGreaterThan(0);
-    expect(d1RowsIn("tenant_account_config")).toBeGreaterThan(0);
+    // The agent and the disabled person of the first tests keep their own tenants.
+    const erased = devTenantId(DEV_IDENTITY);
+    const tenants = tenantsIn("tenant_key");
+    expect(tenants).toContain(erased);
+    expect(tenantsIn("tenant_account_config")).toEqual(tenants);
+    const others = tenants.filter((tenantId) => tenantId !== erased);
     const deletedAt = Date.now();
     const deleted = await api.request("DELETE", "/me", { confirmEmail: DEV_IDENTITY });
     expect(deleted.status).toBe(202);
@@ -1051,8 +1038,8 @@ test.describe("reader on a local Worker", () => {
     expect((await fetch(shared.exportUrl)).status).toBe(404);
     expect(d1RowsIn("filter")).toBe(0);
     expect(d1RowsIn("account_config")).toBe(0);
-    expect(d1RowsIn("tenant_key")).toBe(0);
-    expect(d1RowsIn("tenant_account_config")).toBe(0);
+    expect(tenantsIn("tenant_key")).toEqual(others);
+    expect(tenantsIn("tenant_account_config")).toEqual(others);
 
     const tickedAt = Date.now();
     const tick = await fetch(
@@ -1060,6 +1047,7 @@ test.describe("reader on a local Worker", () => {
     );
     expect(tick.status).toBe(200);
     await new Promise((settle) => setTimeout(settle, QUEUE_SETTLE_MS));
-    expect(schedulerTicksSince(tickedAt)).toEqual([]);
+    const ticked = schedulerTicksSince(tickedAt).map((line) => [line.tenantId, line.outcome]);
+    expect(ticked.sort()).toEqual(others.map((tenantId) => [tenantId, "Ticked"]));
   });
 });
