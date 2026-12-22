@@ -87,13 +87,12 @@ it("sends ten reads started together in one call", async () => {
   expect(calls.made).toBe(1);
 });
 
-// Reader keeps up to 524,288 characters of a message for search, and a call carries
-// two bytes for each once one of them is outside Latin-1.
-it("indexes as many of the longest texts as reader writes at once", async () => {
+// Reader keeps up to 524,288 characters of a message for search, and a call carries two
+// bytes for each once one of them is outside Latin-1. Four writers that read and write ten
+// such texts at the same moment ask for more than one call may carry, both ways.
+it("splits the calls of writers whose texts together exceed one call", async () => {
   const { mail } = open("longest-texts");
-  const ids = Array.from({ length: CLOUDFLARE_SQLITE_LIMITS.searchDocumentsPerWrite }, (_, i) =>
-    String(i),
-  );
+  const ids = Array.from({ length: 40 }, (_, i) => String(i));
   for (const id of ids) {
     await mail.db.run(sql`
       insert into thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, uid, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, created_at, updated_at)
@@ -102,7 +101,8 @@ it("indexes as many of the longest texts as reader writes at once", async () => 
       insert into message_search_text (message_id, text, created_at, updated_at) values (${id}, replace(hex(zeroblob(131072)), '0', 'я '), 0, 0)`);
   }
 
-  await new SearchIndex(mail.db, mail).sync(ids);
+  const index = new SearchIndex(mail.db, mail);
+  await Promise.all([0, 10, 20, 30].map((from) => index.sync(ids.slice(from, from + 10))));
 
   expect(
     await mail.db.get(

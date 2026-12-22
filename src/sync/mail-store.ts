@@ -1,7 +1,13 @@
 import { asyncBatch, type SqliteLimits, type SqliteStore } from "@remit/drizzle-service";
 import { durableSQLiteCodecs } from "drizzle-orm/durable-sqlite";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
-import type { MailStatement, MailUnit, MailUnitResult, StatementResult } from "../mail/mail-sql";
+import {
+  type MailStatement,
+  type MailUnit,
+  type MailUnitResult,
+  type StatementResult,
+  unitsForOneCall,
+} from "../mail/mail-sql";
 import { callFor, currentMailJob, type MailCall, type MailJob } from "./mail-call";
 
 interface OpenCall {
@@ -10,18 +16,24 @@ interface OpenCall {
   readonly answers: Promise<MailUnitResult[]>;
 }
 
-// One call carries every unit asked for in one turn of the event loop. A
-// microtask would be too early: reads started together can reach the driver
-// after a different number of awaits. A broken call fails all its units.
+// One call carries every unit asked for in one turn of the event loop, or as many of
+// them as fit. A microtask would be too early: reads started together can reach the
+// driver after a different number of awaits. A broken call fails all its units.
 const unitRunner = (call: MailCall) => {
   let open: OpenCall | null = null;
 
   const openCall = (): OpenCall => {
     const units: MailUnit[] = [];
     const jobs = new Set<MailJob>();
-    const answers = scheduler.wait(0).then(() => {
+    const answers = scheduler.wait(0).then(async () => {
       open = null;
-      return callFor(jobs, call, units);
+      const answered: MailUnitResult[] = [];
+      while (answered.length < units.length) {
+        const answer = await callFor(jobs, call, unitsForOneCall(units.slice(answered.length)));
+        if (answer.length === 0) throw new Error("mailSql answered none of its units");
+        answered.push(...answer);
+      }
+      return answered;
     });
     return { units, jobs, answers };
   };
@@ -41,9 +53,8 @@ const unitRunner = (call: MailCall) => {
   };
 };
 
-// Cloudflare refuses a call over 32 MiB. A document takes up to 1 MiB, and three jobs
-// that index at the same moment share one call.
-const SEARCH_DOCUMENTS_PER_CALL = 10;
+// Reader writes these in one unit, which is never split, and each takes up to 1 MiB.
+const SEARCH_DOCUMENTS_PER_UNIT = 10;
 
 // Reader's repositories run on this store as they do on the tenant object's own.
 export const openMailStore = (
@@ -65,7 +76,7 @@ export const openMailStore = (
   );
   return {
     ...limits,
-    searchDocumentsPerWrite: SEARCH_DOCUMENTS_PER_CALL,
+    searchDocumentsPerWrite: SEARCH_DOCUMENTS_PER_UNIT,
     db,
     batch: asyncBatch(db),
   };

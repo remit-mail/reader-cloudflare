@@ -58,3 +58,23 @@ it("answers in order and rolls back only the unit that fails", async () => {
     },
   ]);
 });
+
+it("leaves no table locked after a get that matches several rows", async () => {
+  const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName("mail-sql-get"));
+  const run = (sql: string, method: "get" | "run" = "run") => ({
+    statements: [{ sql, params: [], method }],
+  });
+
+  const answers = await stub.mailSql(
+    [
+      run("CREATE TABLE kept (x)"),
+      run("CREATE TABLE dropped (x)"),
+      run("INSERT INTO kept VALUES (1), (2)"),
+      run("SELECT x FROM kept", "get"),
+      run("DROP TABLE dropped"),
+    ],
+    commit,
+  );
+
+  expect(answers).toMatchObject(Array(5).fill({ state: "Done" }));
+});
