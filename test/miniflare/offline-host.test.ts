@@ -5,11 +5,17 @@ import {
   buildExportArchiveKey,
   buildOutboxAttachmentKey,
 } from "@remit/storage-service";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { r2Storage } from "../../src/api/storage";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { emailOfTenant } from "../../src/tenant-email";
+
+declare module "vitest" {
+  interface ProvidedContext {
+    webBuild: string;
+  }
+}
 
 const SUBJECT = "offline-reader-subject";
 const PARTITION = deriveAccountConfigId(SUBJECT);
@@ -163,6 +169,17 @@ describe("offline host contract", () => {
         expect(response.headers.has("X-Remit-Partition")).toBe(false);
       }
     }
+  });
+
+  it("names the web bundle's build on accepted, refused and failed API answers", async () => {
+    const webBuild = inject("webBuild");
+    expect(webBuild).toMatch(/^[0-9a-f]{40}$/);
+    const accepted = await get("/api/session", workerEnv(), await token());
+    const refused = await get("/api/session", workerEnv());
+    const failed = await get("/api/config", workerEnv(), await token());
+    expect([accepted, refused, failed].map(({ status }) => status)).toEqual([200, 401, 500]);
+    for (const { headers } of [accepted, refused, failed])
+      expect(headers.get("X-Remit-Build")).toBe(webBuild);
   });
 
   it("rejects session mutations", async () => {
