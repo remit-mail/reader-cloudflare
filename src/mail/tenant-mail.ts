@@ -19,7 +19,12 @@ import {
 } from "@remit/backend/user-settings-operations";
 import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { composeSqliteRepositories, type SqliteStores, syncStore } from "@remit/drizzle-service";
+import {
+  composeSqliteRepositories,
+  SearchIndex,
+  type SqliteStores,
+  syncStore,
+} from "@remit/drizzle-service";
 import { type ConnectionPool, type ProcessContext, processEvent } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
@@ -64,6 +69,7 @@ import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-loc
 import { metered, meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
 import { schedulerTick } from "./scheduler-tick";
+import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
 import { workersSmtpSocket } from "./smtp-connect";
 
 class UnservedEventError extends Error {
@@ -202,6 +208,7 @@ const served = (serve: () => Promise<Response>): Promise<Response> =>
 export class TenantMail extends DurableObject<Env> {
   private readonly mail: TenantRepositories;
   private readonly stores: SqliteStores;
+  private readonly searchIndex: SearchIndex;
   private readonly storage: StorageService;
   private readonly db: DrizzleSqliteDODatabase;
   private readonly spamPipeline: SpamPipeline;
@@ -218,12 +225,22 @@ export class TenantMail extends DurableObject<Env> {
       ctx.storage.transactionSync(work),
     );
     this.stores = { app: openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS), mail, search: mail };
+    this.searchIndex = new SearchIndex(mail.db, mail);
     this.storage = r2Storage(env.MAIL, env.PUBLIC_ORIGIN);
     this.mail = {
       ...composeSqliteRepositories(this.stores, { storage: this.storage }),
       mailboxLock: new MemoryMailboxLock(),
     };
-    void ctx.blockConcurrencyWhile(() => migrateDurableObject(db, migrations));
+    void ctx.blockConcurrencyWhile(() => this.prepare());
+  }
+
+  private async prepare(): Promise<void> {
+    await migrateDurableObject(this.db, migrations);
+    await resumeSearchFill(this.ctx.storage);
+  }
+
+  override alarm(): Promise<void> {
+    return runSearchFill(this.ctx, this.searchIndex, this.mail.threadMessage);
   }
 
   async api(
@@ -427,6 +444,7 @@ export class TenantMail extends DurableObject<Env> {
     correlationId: string,
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
+      await resumeSearchFill(this.ctx.storage);
       const composed = await this.compose(tenantId);
       return schedulerTick(composed.client, composed.process, now);
     });
@@ -441,6 +459,8 @@ export class TenantMail extends DurableObject<Env> {
     const composed = await this.compose(tenantId);
     switch (family) {
       case "fanout":
+        if (await waitsForSearchFill(this.ctx.storage, this.env.FANOUT_QUEUE, event, tenantId))
+          return;
         return consumeFanout(event, composed);
       case "sync":
         return consumeSync(event, composed.process, attempts);
@@ -456,7 +476,7 @@ export class TenantMail extends DurableObject<Env> {
   private wipe(): Promise<void> {
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.ctx.storage.deleteAll();
-      await migrateDurableObject(this.db, migrations);
+      await this.prepare();
     });
   }
 
