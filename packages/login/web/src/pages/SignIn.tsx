@@ -117,7 +117,7 @@ export const SignInView = ({
       <TextLink href={keepQuery("/reset")}>Forgot your password?</TextLink>
       {passkeys ? (
         <>
-          <hr className="border-line" />
+          <hr className="border-border" />
           <Button variant="secondary" onClick={onPasskey} disabled={busy} className="w-full">
             Sign in with a passkey
           </Button>

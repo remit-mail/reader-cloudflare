@@ -77,16 +77,16 @@ export interface SecurityViewProps {
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="flex flex-col gap-2">
-    <h2 className="text-sm font-semibold text-fg">{title}</h2>
-    <Card className="divide-y divide-line">{children}</Card>
+    <h2 className="text-dense font-semibold text-foreground">{title}</h2>
+    <Card className="divide-y divide-border">{children}</Card>
   </section>
 );
 
 const Row = ({ title, sub, action }: { title: string; sub?: string; action: ReactNode }) => (
   <div className="flex items-center justify-between gap-3 px-4 py-3">
     <div className="flex min-w-0 flex-col">
-      <span className="truncate text-sm text-fg">{title}</span>
-      {sub ? <span className="text-xs text-fg-muted">{sub}</span> : null}
+      <span className="truncate text-dense text-foreground">{title}</span>
+      {sub ? <span className="text-xs text-muted-foreground">{sub}</span> : null}
     </div>
     {action}
   </div>
@@ -117,7 +117,7 @@ const SecurityDialogFrame = ({
 }) => (
   <Dialog open onClose={onClose} title={title}>
     <div className="flex flex-col gap-4 p-5">
-      <p aria-hidden="true" className="text-md font-semibold text-fg">
+      <p aria-hidden="true" className="text-body font-semibold text-foreground">
         {title}
       </p>
       {children}
