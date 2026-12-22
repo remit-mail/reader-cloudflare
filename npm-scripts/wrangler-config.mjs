@@ -9,6 +9,8 @@ export const WRANGLER_CONFIG = join(root, "wrangler.jsonc");
 export const SYNC_WRANGLER_CONFIG = join(root, "wrangler.sync.jsonc");
 export const WRANGLER_E2E_CONFIG = join(root, "wrangler.e2e.jsonc");
 export const SYNC_WRANGLER_E2E_CONFIG = join(root, "wrangler.sync.e2e.jsonc");
+export const DURABLE_QUEUES_CONFIG = join(root, "e2e", "durable-queues.jsonc");
+export const DURABLE_QUEUES_E2E_CONFIG = join(root, "e2e", "durable-queues.e2e.jsonc");
 export const WRANGLER_DEPLOY_CONFIG = join(root, "wrangler.deploy.jsonc");
 
 const stripJsonc = (text) => {
@@ -48,15 +50,15 @@ export const readJsonc = (path) => JSON.parse(stripJsonc(readFileSync(path, "utf
 const APP_WORKER = "AppWorker";
 const SYNC_WORKER = "SyncWorker";
 
+const reachesMailServer = ({ queue }) => MAIL_SERVER_FAMILIES.includes(queueFamilyOf(queue));
+
 // A queue takes one consumer, so the four that reach a mail server go to the
 // Worker that mailJobs names, and to no other.
 const consumersOn = (worker, { queues }, mailJobs) => {
   if (!MAIL_JOBS.includes(mailJobs)) {
     throw new Error(`unknown mailJobs ${mailJobs}; pick one of ${MAIL_JOBS.join(", ")}`);
   }
-  return queues.consumers.filter(
-    ({ queue }) => mailJobs === worker || !MAIL_SERVER_FAMILIES.includes(queueFamilyOf(queue)),
-  );
+  return queues.consumers.filter((consumer) => mailJobs === worker || !reachesMailServer(consumer));
 };
 
 const writeConfig = (path, config) => writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
@@ -76,6 +78,41 @@ export const writeWranglerE2e = (vars, mailJobs) => {
   });
   writeConfig(WRANGLER_E2E_CONFIG, render(APP_WORKER, readJsonc(WRANGLER_CONFIG)));
   writeConfig(SYNC_WRANGLER_E2E_CONFIG, render(SYNC_WORKER, readJsonc(SYNC_WRANGLER_CONFIG)));
+};
+
+// Takes the four queues out of both rendered copies. e2e/durable-queues.ts stands in
+// for them, and `silentQueue` is one that takes a message and never answers.
+export const writeDurableQueuesE2e = (mailJobs, silentQueue) => {
+  const relay = readJsonc(DURABLE_QUEUES_CONFIG);
+  const { consumers } = readJsonc(SYNC_WRANGLER_CONFIG).queues;
+  relay.env.e2e.vars = {
+    MAIL_JOBS: mailJobs,
+    MAX_RETRIES: Object.fromEntries(
+      consumers.map(({ queue, max_retries }) => [queue, max_retries]),
+    ),
+    ...(silentQueue && { SILENT_QUEUE: silentQueue }),
+  };
+  writeConfig(DURABLE_QUEUES_E2E_CONFIG, relay);
+  for (const path of [WRANGLER_E2E_CONFIG, SYNC_WRANGLER_E2E_CONFIG]) {
+    const config = readJsonc(path);
+    const { e2e } = config.env;
+    const { producers, consumers } = e2e.queues;
+    e2e.services = [
+      ...(e2e.services ?? []),
+      ...producers.filter(reachesMailServer).map(({ binding, queue }) => ({
+        binding,
+        service: `${relay.name}-e2e`,
+        entrypoint: "DurableQueue",
+        props: { queue },
+      })),
+    ];
+    e2e.queues = {
+      producers: producers.filter((producer) => !reachesMailServer(producer)),
+      consumers: consumers.filter((consumer) => !reachesMailServer(consumer)),
+    };
+    if (path === WRANGLER_E2E_CONFIG) config.main = "e2e/app-worker.ts";
+    writeConfig(path, config);
+  }
 };
 
 const only = (entries, binding, what) => {

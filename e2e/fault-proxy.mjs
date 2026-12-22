@@ -12,6 +12,9 @@
 //                         reach the server, then destroy every live connection
 //                         when the server answers it, so the server has taken
 //                         the message and the client never hears that it did
+//   POST /hold?on=TEXT    the next connection whose client sends TEXT hears
+//                         nothing more from the server; every other one works
+//   POST /release         let the held connection hear the server again
 import { createServer as createHttpServer } from "node:http";
 import { createConnection, createServer } from "node:net";
 
@@ -27,6 +30,14 @@ const state = {
   dataEnds: 0,
   armedAt: undefined,
   armedAfterData: false,
+  holdOn: undefined,
+  held: undefined,
+};
+
+const release = () => {
+  state.held?.upstream.resume();
+  state.held = undefined;
+  state.holdOn = undefined;
 };
 
 const cutAll = () => {
@@ -63,10 +74,16 @@ createServer((client) => {
       state.dataEnds += 1;
       if (state.armedAfterData) pair.swallowReply = true;
     }
+    if (state.holdOn !== undefined && chunk.includes(state.holdOn)) {
+      state.holdOn = undefined;
+      state.held = pair;
+      upstream.pause();
+    }
     upstream.write(chunk);
   });
   const close = () => {
     live.delete(pair);
+    if (state.held === pair) state.held = undefined;
     client.destroy();
     upstream.destroy();
   };
@@ -82,6 +99,7 @@ const report = () => ({
   cuts: state.cuts,
   lastCutAt: state.lastCutAt,
   dataEnds: state.dataEnds,
+  held: state.held !== undefined,
   armed: state.armedAt !== undefined || state.armedAfterData,
 });
 
@@ -103,6 +121,16 @@ createHttpServer((request, response) => {
     const bytes = Number(url.searchParams.get("bytes"));
     if (!Number.isInteger(bytes) || bytes <= 0) return reply(400, { error: "bytes must be > 0" });
     state.armedAt = state.bytesToClient + bytes;
+    return reply(200, report());
+  }
+  if (request.method === "POST" && url.pathname === "/hold") {
+    const text = url.searchParams.get("on");
+    if (!text) return reply(400, { error: "on must name what the client sends" });
+    state.holdOn = text;
+    return reply(200, report());
+  }
+  if (request.method === "POST" && url.pathname === "/release") {
+    release();
     return reply(200, report());
   }
   return reply(404, { error: `no ${request.method} ${url.pathname}` });

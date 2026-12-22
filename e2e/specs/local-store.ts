@@ -80,16 +80,21 @@ export const deadLettersOf = (identity: string): Record<string, unknown>[] =>
     devTenantId(identity),
   );
 
+export const logged = (text: string): boolean =>
+  readFileSync(wranglerLogPath(), "utf8").includes(text);
+
 export interface QueueConsume {
   readonly family: string;
   readonly type: string;
   readonly outcome: string;
   readonly startedAt: number;
   readonly endedAt: number;
+  // Only a job in the sync Worker calls the tenant object.
+  readonly mailCalls: number;
 }
 
 const toConsume = (record: Record<string, unknown>): QueueConsume | undefined => {
-  const { family, type, outcome, durationMs, time } = record;
+  const { family, type, outcome, durationMs, time, mailCalls } = record;
   if (
     typeof family !== "string" ||
     typeof type !== "string" ||
@@ -100,7 +105,14 @@ const toConsume = (record: Record<string, unknown>): QueueConsume | undefined =>
     return undefined;
   }
   const endedAt = Date.parse(time);
-  return { family, type, outcome, startedAt: endedAt - durationMs, endedAt };
+  return {
+    family,
+    type,
+    outcome,
+    startedAt: endedAt - durationMs,
+    endedAt,
+    mailCalls: Number(mailCalls ?? 0),
+  };
 };
 
 export const queueConsumesOf = (identity: string, since: number): QueueConsume[] => {

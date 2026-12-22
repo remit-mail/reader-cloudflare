@@ -6,9 +6,12 @@ import { createServer } from "node:net";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readEnvFile } from "./env.mjs";
+import { MAIL_JOBS, PROD, STAGES } from "./stages.mjs";
 import {
+  DURABLE_QUEUES_E2E_CONFIG,
   SYNC_WRANGLER_E2E_CONFIG,
   WRANGLER_E2E_CONFIG,
+  writeDurableQueuesE2e,
   writeWranglerE2e,
 } from "./wrangler-config.mjs";
 
@@ -147,7 +150,10 @@ const stop = async (child, marker) => {
 };
 
 // A spec restarts `wrangler dev` through this loopback server to evict every
-// Durable Object mid-run; the restart keeps the same --persist-to and ports.
+// Durable Object mid-run; the restart keeps the same --persist-to and ports. With
+// ?mailJobs= that Worker runs the mail jobs from there on, and the queues keep
+// their messages from the first such restart to the one without it. ?silentQueue=
+// names a queue that takes a message and never answers, so its sender hangs.
 const serveControl = (port, restartWrangler) =>
   new Promise((resolve, reject) => {
     let restarting = Promise.resolve();
@@ -156,20 +162,26 @@ const serveControl = (port, restartWrangler) =>
         response.writeHead(status, { "content-type": "application/json" });
         response.end(JSON.stringify(body));
       };
-      if (request.method !== "POST" || request.url !== "/wrangler/restart") {
+      const url = new URL(request.url, "http://127.0.0.1");
+      if (request.method !== "POST" || url.pathname !== "/wrangler/restart") {
         return reply(404, { error: `no ${request.method} ${request.url}` });
       }
       const started = Date.now();
-      restarting = restarting.then(restartWrangler).then(
-        () => reply(200, { restartedInMs: Date.now() - started }),
-        (error) => reply(500, { error: error instanceof Error ? error.message : String(error) }),
-      );
+      restarting = restarting
+        .then(() => restartWrangler(url.searchParams))
+        .then(
+          () => reply(200, { restartedInMs: Date.now() - started }),
+          (error) => reply(500, { error: error instanceof Error ? error.message : String(error) }),
+        );
     });
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => resolve(server));
   });
 
 const main = async () => {
+  // The old place stays the way back, so E2E_MAIL_JOBS=AppWorker runs every spec there.
+  const runsJobs = process.env.E2E_MAIL_JOBS ?? STAGES[PROD].mailJobs;
+  if (!MAIL_JOBS.includes(runsJobs)) throw new Error(`unknown E2E_MAIL_JOBS ${runsJobs}`);
   const started = Date.now();
   fetchReader();
   const readerEnv = readEnvFile(join(readerDir, "deploy/vps/e2e.env"));
@@ -351,7 +363,7 @@ const main = async () => {
       MSOAUTH_OVERRIDES: JSON.stringify(msOAuthOverrides),
     };
     log = openSync(wranglerLog, "w");
-    const [command, args] = withCap(bin("wrangler"), [
+    const wranglerArgs = (durableQueues) => [
       "dev",
       "--config",
       WRANGLER_E2E_CONFIG,
@@ -359,6 +371,7 @@ const main = async () => {
       "packages/login/wrangler.jsonc",
       "--config",
       SYNC_WRANGLER_E2E_CONFIG,
+      ...(durableQueues ? ["--config", DURABLE_QUEUES_E2E_CONFIG] : []),
       "--env",
       "e2e",
       "--ip",
@@ -371,8 +384,13 @@ const main = async () => {
       stateDir,
       "--show-interactive-dev-session=false",
       "--test-scheduled",
-    ]);
-    const startWrangler = async () => {
+    ];
+    const startWrangler = async (query = new URLSearchParams()) => {
+      const switchedTo = query.get("mailJobs");
+      const durableQueues = switchedTo !== null;
+      writeWranglerE2e(vars, switchedTo ?? runsJobs);
+      if (durableQueues) writeDurableQueuesE2e(switchedTo, query.get("silentQueue"));
+      const [command, args] = withCap(bin("wrangler"), wranglerArgs(durableQueues));
       wrangler = spawn(command, args, {
         cwd: root,
         env,
@@ -382,9 +400,9 @@ const main = async () => {
       await waitForReady(`${env.E2E_BASE_URL}/`, wrangler);
     };
     await startWrangler();
-    control = await serveControl(harnessControlPort, async () => {
+    control = await serveControl(harnessControlPort, async (query) => {
       await stop(wrangler, `--inspector-port ${inspectorPort}`);
-      await startWrangler();
+      await startWrangler(query);
     });
     await runAsync(
       ...withCap(bin("playwright"), [

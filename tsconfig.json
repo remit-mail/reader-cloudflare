@@ -16,6 +16,6 @@
     "noEmit": true,
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src", "packages/*/src"],
+  "include": ["src", "packages/*/src", "e2e/app-worker.ts", "e2e/durable-queues.ts"],
   "exclude": ["packages/web", "packages/login"]
 }
