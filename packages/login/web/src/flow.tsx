@@ -83,7 +83,7 @@ export const FreshLinkSentView = ({ kind }: { kind: LinkKind }) => (
       If this link can be renewed, we sent a new one to the address it was sent to. The old link no
       longer works. Look in spam too.
     </Notice>
-    <p className="text-sm text-fg-muted">
+    <p className="text-dense text-muted-foreground">
       Nothing after a few minutes? <ReportLink detail="The fresh link email did not arrive." />
     </p>
   </Page>
