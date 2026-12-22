@@ -92,16 +92,8 @@ const Row = ({ title, sub, action }: { title: string; sub?: string; action: Reac
   </div>
 );
 
-const Action = ({
-  onClick,
-  children,
-  danger,
-}: {
-  onClick: () => void;
-  children: ReactNode;
-  danger?: boolean;
-}) => (
-  <Button variant={danger ? "destructive" : "secondary"} size="sm" onClick={onClick}>
+const Action = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <Button variant="secondary" size="sm" onClick={onClick}>
     {children}
   </Button>
 );

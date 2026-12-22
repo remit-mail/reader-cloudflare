@@ -177,16 +177,8 @@ export const Form = ({
   </form>
 );
 
-export const Submit = ({
-  children,
-  disabled,
-  variant = "default",
-}: {
-  children: ReactNode;
-  disabled?: boolean;
-  variant?: "default" | "secondary" | "destructive";
-}) => (
-  <Button type="submit" variant={variant} disabled={disabled} className="w-full">
+export const Submit = ({ children, disabled }: { children: ReactNode; disabled?: boolean }) => (
+  <Button type="submit" disabled={disabled} className="w-full">
     {children}
   </Button>
 );
