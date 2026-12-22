@@ -3,7 +3,7 @@ import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { describe, expect, it } from "vitest";
-import { requireTenant } from "../../src/access";
+import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { mcpAuth } from "../../src/mcp/auth";
@@ -11,7 +11,7 @@ import { serveMcpMachine } from "../../src/mcp/route";
 import { verifyMcpBearer } from "../../src/mcp/verify";
 import { OperatorSettings } from "../../src/operator-settings";
 import { tenantOfFeedToken } from "../../src/tenant-directory";
-import { tenantOfEmail } from "../../src/tenant-email";
+import { enrolTenant, tenantOfEmail } from "../../src/tenant-email";
 
 const ORIGIN = "http://localhost";
 const OWNER = "owner@remit.test";
@@ -201,9 +201,12 @@ describe("MCP connector token", () => {
     expect((await verifyMcpBearer(bearer, auth, env)).ok).toBe(false);
     for (const count of await credentialCounts()) expect(count).toBeGreaterThan(0);
 
-    expect(
-      await requireTenant(new Request(ORIGIN, { headers: { "x-dev-identity": OWNER } }), env),
-    ).toMatchObject({ ok: true, tenant: { tenantId } });
+    const signedIn = await verifyAccessIdentity(
+      new Request(ORIGIN, { headers: { "x-dev-identity": OWNER } }),
+      env,
+    );
+    if (!signedIn.ok) throw new Error(signedIn.reason);
+    expect(await enrolTenant(db, signedIn.identity)).toMatchObject({ tenantId });
 
     expect(await tenantOfEmail(db, OWNER)).toBe(tenantId);
     expect((await verifyMcpBearer(bearer, auth, env)).ok).toBe(false);
