@@ -63,7 +63,7 @@ remit reader on Cloudflare Workers. A TypeScript Worker in `src/`, configured by
 | `npm run login:mail [dev]`                | Login mail the dev stage captured in the last hour: time, recipient, subject, links                |
 | `npm run smoke:sync`                      | Connect, sync and read the test account on the deployed API; prints counts and timings             |
 | `npm run seed:dev`                        | Fill dev with the fixtures in `npm-scripts/dev-fixtures.ts`; does nothing when present             |
-| `npm run smoke:dev`                       | Access refusal, web shell, mail list, calendar week, create and delete an event on dev             |
+| `npm run smoke:dev`                       | Access refusal, web shell, mail list, sidebar, calendar week, create and delete an event on dev    |
 | `npm run timing:thread -- [stage] [runs]` | Headless cold and warm thread open timings, offline Yes and No, JSON line per run then medians     |
 
 ## Infra
