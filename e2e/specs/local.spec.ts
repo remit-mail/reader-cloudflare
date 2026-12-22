@@ -530,7 +530,7 @@ test.describe("reader on a local Worker", () => {
     expect((await syncSnapshot(shared.accountId)).mailboxes).toEqual(before.mailboxes);
   });
 
-  test("a synced newsletter lands in the brief's Newsletter section", async ({ page }) => {
+  test("remit opens on the unified inbox, which lists a synced newsletter", async ({ page }) => {
     const threads = await waitFor(
       () => api.listThreads(shared.inboxId),
       (items) =>
@@ -545,13 +545,11 @@ test.describe("reader on a local Worker", () => {
     const newsletter = threads.find((thread) => thread.subject === NEWSLETTER.subject);
     expect(newsletter?.category).toBe(NEWSLETTER.expectedCategory);
 
-    await page.goto("/mail/brief");
-    const section = page
-      .locator("[data-section-header]", { hasText: "Newsletter" })
-      .locator("xpath=..");
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/mail\/inbox$/);
     await expect(
-      section.locator("[data-message-row]", { hasText: NEWSLETTER.subject }).first(),
-    ).toBeVisible({ timeout: 30_000 });
+      page.locator("[data-message-row]", { hasText: NEWSLETTER.subject }).first(),
+    ).toContainText("Newsletter", { timeout: 30_000 });
   });
 
   test("setting a sender's category relabels that sender's existing messages", async () => {
