@@ -78,7 +78,7 @@ export interface SecurityViewProps {
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="flex flex-col gap-2">
     <h2 className="text-dense font-semibold text-foreground">{title}</h2>
-    <Card className="divide-y divide-border">{children}</Card>
+    <Card className="gap-0 divide-y divide-border py-0">{children}</Card>
   </section>
 );
 
@@ -101,7 +101,7 @@ const Action = ({
   children: ReactNode;
   danger?: boolean;
 }) => (
-  <Button variant={danger ? "danger" : "secondary"} size="sm" onClick={onClick}>
+  <Button variant={danger ? "destructive" : "secondary"} size="sm" onClick={onClick}>
     {children}
   </Button>
 );
@@ -141,7 +141,7 @@ const DialogBody = ({ props }: { props: SecurityViewProps }) => {
           <Text>That device can no longer sign you in. Your other passkeys stay as they are.</Text>
           <div className="flex gap-2">
             <Button
-              variant="danger"
+              variant="destructive"
               onClick={() => props.onRemovePasskey(dialog.passkey)}
               disabled={busy}
             >
@@ -281,7 +281,7 @@ export const SecurityView = (props: SecurityViewProps) => {
           sub="Other devices sign out within 15 minutes"
           action={
             <Button
-              variant="danger"
+              variant="destructive"
               size="sm"
               disabled={props.busy}
               onClick={props.onSignOutEverywhere}
