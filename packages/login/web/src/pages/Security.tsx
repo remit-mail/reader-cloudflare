@@ -1,4 +1,5 @@
-import { Button, ButtonLink, Card, Dialog } from "@remit/ui/auth";
+import { SidePanel } from "@remit/ui";
+import { Button, ButtonLink, Card } from "@remit/ui/auth";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import { type Answer, FAILURE_EVENT, get, leave, post, readerOriginOf } from "../api";
 import { addPasskey, passkeysSupported } from "../passkeys";
@@ -98,20 +99,6 @@ const Action = ({ onClick, children }: { onClick: () => void; children: ReactNod
   </Button>
 );
 
-const SecurityDialogFrame = ({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) => (
-  <Dialog open onClose={onClose} title={title}>
-    {children}
-  </Dialog>
-);
-
 const Cancel = ({ onClose, focus }: { onClose: () => void; focus?: boolean }) => (
   <Button variant="ghost" onClick={onClose} ref={focus ? focusOnMount : undefined}>
     Cancel
@@ -124,7 +111,7 @@ const DialogBody = ({ props }: { props: SecurityViewProps }) => {
   switch (dialog.kind) {
     case "remove-passkey":
       return (
-        <SecurityDialogFrame title={`Remove the passkey ${dialog.passkey.name}?`} onClose={onClose}>
+        <SidePanel open title={`Remove the passkey ${dialog.passkey.name}?`} onClose={onClose}>
           <Text>That device can no longer sign you in. Your other passkeys stay as they are.</Text>
           <div className="flex gap-2">
             <Button
@@ -136,11 +123,11 @@ const DialogBody = ({ props }: { props: SecurityViewProps }) => {
             </Button>
             <Cancel onClose={onClose} focus />
           </div>
-        </SecurityDialogFrame>
+        </SidePanel>
       );
     case "change-password":
       return (
-        <SecurityDialogFrame title="Change your password" onClose={onClose}>
+        <SidePanel open title="Change your password" onClose={onClose}>
           <Form onSubmit={props.onChangePassword}>
             <PasswordField
               id="current"
@@ -162,20 +149,20 @@ const DialogBody = ({ props }: { props: SecurityViewProps }) => {
             <Submit disabled={busy}>Change password</Submit>
           </Form>
           <Cancel onClose={onClose} />
-        </SecurityDialogFrame>
+        </SidePanel>
       );
     case "codes":
       return (
-        <SecurityDialogFrame title="Your new backup codes" onClose={onClose}>
+        <SidePanel open title="Your new backup codes" onClose={onClose}>
           <Notice title="Your old codes no longer work">You see these codes only now.</Notice>
           <BackupCodeList codes={dialog.codes} doneLabel="Done" onDone={onClose} />
-        </SecurityDialogFrame>
+        </SidePanel>
       );
     case "add-app":
       return (
-        <SecurityDialogFrame title="Add an authenticator app" onClose={onClose}>
+        <SidePanel open title="Add an authenticator app" onClose={onClose}>
           {props.addApp}
-        </SecurityDialogFrame>
+        </SidePanel>
       );
   }
 };
