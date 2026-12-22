@@ -2,9 +2,9 @@ import { api } from "@remit/backend/api";
 import {
   identityOf,
   isOperator,
-  requireTenant,
   type Tenant,
   type VerifiedIdentity,
+  verifyAccessIdentity,
 } from "./access";
 import { RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
 import {
@@ -224,7 +224,7 @@ const admitted = async <Caller>(
     log.warn("cross-origin write refused", { path });
     return apiError(403, "CrossOriginRefused", "Writes must come from this origin");
   }
-  const result = await requireTenant(request, env);
+  const result = await verifyAccessIdentity(request, env);
   if (!result.ok) {
     log.warn("access denied", { path, reason: result.reason });
     return unauthorized(result.reason);

@@ -254,7 +254,10 @@ const verifiedClaims = async (request: Request, env: AccessEnv): Promise<ClaimsR
   return { ok: true, claims };
 };
 
-export const requireTenant = async (request: Request, env: AccessEnv): Promise<IdentityResult> => {
+export const verifyAccessIdentity = async (
+  request: Request,
+  env: AccessEnv,
+): Promise<IdentityResult> => {
   if (env.ACCESS_DEV_IDENTITY !== undefined) {
     return devIdentity(
       request,

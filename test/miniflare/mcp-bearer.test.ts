@@ -3,7 +3,7 @@ import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { describe, expect, it } from "vitest";
-import { requireTenant } from "../../src/access";
+import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { mcpAuth } from "../../src/mcp/auth";
@@ -201,7 +201,7 @@ describe("MCP connector token", () => {
     expect((await verifyMcpBearer(bearer, auth, env)).ok).toBe(false);
     for (const count of await credentialCounts()) expect(count).toBeGreaterThan(0);
 
-    const signedIn = await requireTenant(
+    const signedIn = await verifyAccessIdentity(
       new Request(ORIGIN, { headers: { "x-dev-identity": OWNER } }),
       env,
     );

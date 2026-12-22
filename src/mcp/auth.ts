@@ -5,7 +5,7 @@ import {
   type McpIdentity,
   mcpDatabase,
 } from "@remit/mcp-server/app";
-import { requireTenant } from "../access";
+import { verifyAccessIdentity } from "../access";
 import { openAppDb } from "../db/client";
 import { mcpAccount, mcpUser } from "../db/schema";
 import type { Env } from "../env";
@@ -28,7 +28,7 @@ const accessIdentity = (env: Env, origin: string): McpIdentity => ({
   audit: async (record) => log.info("mcp identity audit", { event: "mcp.audit", ...record }),
   browser: {
     subjectOf: async (headers) => {
-      const result = await requireTenant(new Request(origin, { headers }), env);
+      const result = await verifyAccessIdentity(new Request(origin, { headers }), env);
       if (!result.ok) return undefined;
       // The disabled check that follows refuses anyone the directory does not hold.
       const tenant = await enrolTenant(env.DB, result.identity);

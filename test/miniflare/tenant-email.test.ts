@@ -2,7 +2,7 @@ import { createExecutionContext } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { describe, expect, it } from "vitest";
-import { requireTenant } from "../../src/access";
+import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { OperatorSettings } from "../../src/operator-settings";
@@ -35,7 +35,10 @@ const addFeedToken = (accountConfigId: string): Promise<D1Result> =>
 describe("tenant email join", () => {
   it("finds the mail tenant of a person admitted by Access", async () => {
     const email = `Person-${crypto.randomUUID()}@remit.test`;
-    const verified = await requireTenant(new Request("http://localhost/api/me"), workerEnv(email));
+    const verified = await verifyAccessIdentity(
+      new Request("http://localhost/api/me"),
+      workerEnv(email),
+    );
     if (!verified.ok) throw new Error(verified.reason);
     const { tenantId } = await enrolTenant(db, verified.identity);
     await db
