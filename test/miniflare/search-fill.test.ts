@@ -172,7 +172,7 @@ it("keeps a job that changes the mail it finds until the index is filled", async
     mail.inObject(({ storage }) =>
       storage.sql
         .exec(
-          "SELECT category FROM message UNION SELECT category FROM thread_message WHERE uid = 1",
+          "SELECT category FROM message WHERE uid = 1 UNION SELECT category FROM thread_message WHERE uid = 1",
         )
         .toArray(),
     );
