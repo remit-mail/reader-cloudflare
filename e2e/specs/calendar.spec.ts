@@ -65,8 +65,16 @@ const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\
 const chip = (scope: Page | Locator, title: string): Locator =>
   scope.getByRole("button", { name: new RegExp(`^${escaped(title)}, `) });
 
+const timeGrid = (page: Page): Locator => page.locator('[data-slot="event-calendar-slot-grid"]');
+
+const dayName = (date: string): string => {
+  const part = (options: Intl.DateTimeFormatOptions): string =>
+    new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(new Date(date));
+  return `${part({ weekday: "long" })} ${part({ day: "numeric", month: "long", year: "numeric" })}`;
+};
+
 const dayColumn = (page: Page, date: string): Locator =>
-  page.locator(`[data-time-columns] [data-date="${date}"]`);
+  timeGrid(page).getByRole("group", { name: dayName(date), exact: true });
 
 const boxOf = async (locator: Locator) => {
   const box = await locator.boundingBox();
@@ -126,7 +134,7 @@ test.describe("the calendar on a local Worker", () => {
     await apps.getByRole("link", { name: "Calendar" }).click();
 
     await expect(page).toHaveURL(new RegExp(`/calendar/week/${todayIn(ZONE)}$`));
-    await expect(page.getByRole("grid", { name: "Time grid" })).toBeVisible();
+    await expect(page.getByRole("application", { name: "Time grid" })).toBeVisible();
   });
 
   test("a range dragged across the grid saves as an event that survives a reload", async ({
@@ -250,7 +258,7 @@ test.describe("the calendar on a local Worker", () => {
     expect(stored.icalData).toContain("RRULE:FREQ=DAILY;COUNT=5");
     await page.reload();
     await expect(chip(dayColumn(page, "2027-02-17"), REPEATING)).toBeVisible();
-    await expect(chip(page.locator("[data-time-columns]"), REPEATING)).toHaveCount(5);
+    await expect(chip(timeGrid(page), REPEATING)).toHaveCount(5);
   });
 
   test("a daily series draws every instance in month and year view with no server error", async ({
@@ -267,7 +275,7 @@ test.describe("the calendar on a local Worker", () => {
     const failed = failedApiCalls(page);
 
     await page.goto(`/calendar/month/${SERIES_MONTH}`);
-    const grid = page.getByTestId("calendar-grid");
+    const grid = page.locator('[data-slot="event-calendar-month-view"]');
     await expect(async () => {
       const ids = await grid
         .locator("[data-event-id]")
@@ -281,11 +289,11 @@ test.describe("the calendar on a local Worker", () => {
     await page.goto(`/calendar/year/${SERIES_MONTH}`);
     await expect(async () => {
       const busy = await page
-        .locator("[data-calendar-year] button[data-date]")
+        .locator('[data-slot="event-calendar-year-view"] button[data-day]')
         .evaluateAll((buttons) =>
           buttons
             .filter((button) => button.getAttribute("aria-label")?.endsWith(", 1 event"))
-            .map((button) => button.getAttribute("data-date") ?? ""),
+            .map((button) => button.getAttribute("data-day") ?? ""),
         );
       const days = new Set(busy.filter((date) => date >= SERIES_FIRST && date <= "2027-09-29"));
       expect(days.size).toBe(SERIES_DAYS);
@@ -298,7 +306,7 @@ test.describe("the calendar on a local Worker", () => {
     await chip(dayColumn(page, "2027-02-11"), MOVED).click();
     await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
 
-    await expect(chip(page.locator("[data-time-columns]"), MOVED)).toHaveCount(0);
+    await expect(chip(timeGrid(page), MOVED)).toHaveCount(0);
     await waitFor(
       async () => instancesOf(await eventsIn(WEEK, "2027-02-15"), MOVED),
       (found) => found.length === 0,
