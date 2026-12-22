@@ -26,6 +26,11 @@ export type MailUnitResult =
   | { readonly state: "Done"; readonly results: StatementResult[] }
   | { readonly state: "Failed"; readonly name: string; readonly message: string };
 
+// The caller runs another release than this object. Nothing was done.
+export interface OtherRelease {
+  readonly state: "OtherRelease";
+}
+
 const runStatement = (
   sql: SqlStorage,
   { sql: query, params, method, rowMode }: MailStatement,

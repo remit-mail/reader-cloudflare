@@ -6,6 +6,8 @@ import { MAIL_SERVER_FAMILIES, PROD, STAGES } from "./stages.mjs";
 const root = join(import.meta.dirname, "..");
 
 export const WRANGLER_CONFIG = join(root, "wrangler.jsonc");
+export const SYNC_WRANGLER_CONFIG = join(root, "wrangler.sync.jsonc");
+export const SYNC_WRANGLER_E2E_CONFIG = join(root, "wrangler.sync.e2e.jsonc");
 export const WRANGLER_DEPLOY_CONFIG = join(root, "wrangler.deploy.jsonc");
 
 const stripJsonc = (text) => {
@@ -41,6 +43,14 @@ const stripJsonc = (text) => {
 };
 
 export const readJsonc = (path) => JSON.parse(stripJsonc(readFileSync(path, "utf8")));
+
+// `wrangler dev` gives its --var flags to the first Worker only.
+export const writeSyncWranglerE2e = (vars) => {
+  const config = readJsonc(SYNC_WRANGLER_CONFIG);
+  const { e2e } = config.env;
+  const rendered = { ...config, env: { e2e: { ...e2e, vars: { ...e2e.vars, ...vars } } } };
+  writeFileSync(SYNC_WRANGLER_E2E_CONFIG, `${JSON.stringify(rendered, null, 2)}\n`);
+};
 
 const only = (entries, binding, what) => {
   if (entries?.length !== 1 || entries[0].binding !== binding) {

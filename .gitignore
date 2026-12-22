@@ -7,5 +7,6 @@ src/commit.ts
 .types/
 e2e/.reader/
 wrangler.deploy.jsonc
+wrangler.sync.e2e.jsonc
 deploy.config.json
 storybook-static/

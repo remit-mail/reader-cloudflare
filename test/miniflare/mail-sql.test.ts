@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
+import { commit } from "../../src/commit";
 import type { MailStatement } from "../../src/mail/mail-sql";
 
 const insertLock = (mailboxId: string, ttl: number): MailStatement => ({
@@ -17,18 +18,21 @@ const locks = (rest: Pick<MailStatement, "method" | "rowMode">): MailStatement =
 it("answers in order and rolls back only the unit that fails", async () => {
   const mail = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName("mail-sql"));
 
-  const answers = await mail.mailSql([
-    { statements: [locks({ method: "get" }), insertLock("a", 1), locks({ method: "all" })] },
-    { statements: [insertLock("b", 2), insertLock("a", 3)] },
-    { statements: [insertLock("c", 4)] },
-    {
-      statements: [
-        locks({ method: "all", rowMode: "array" }),
-        locks({ method: "all", rowMode: "object" }),
-        locks({ method: "get", rowMode: "object" }),
-      ],
-    },
-  ]);
+  const answers = await mail.mailSql(
+    [
+      { statements: [locks({ method: "get" }), insertLock("a", 1), locks({ method: "all" })] },
+      { statements: [insertLock("b", 2), insertLock("a", 3)] },
+      { statements: [insertLock("c", 4)] },
+      {
+        statements: [
+          locks({ method: "all", rowMode: "array" }),
+          locks({ method: "all", rowMode: "object" }),
+          locks({ method: "get", rowMode: "object" }),
+        ],
+      },
+    ],
+    commit,
+  );
 
   expect(answers).toEqual([
     { state: "Done", results: [undefined, null, [["a", 1]]] },

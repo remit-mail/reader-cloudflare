@@ -2,15 +2,22 @@ import { env } from "cloudflare:workers";
 import { composeSqliteRepositories, messageObjectsInMemory } from "@remit/drizzle-service";
 import { expect, it } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
+import { commit } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
+import { mailCaller } from "../../src/sync/mail-call";
 import { openMailStore } from "../../src/sync/mail-store";
 
 const open = (tenant: string) => {
   const calls = { made: 0 };
-  const mail = openMailStore(() => {
-    calls.made += 1;
-    return env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenant));
-  }, CLOUDFLARE_SQLITE_LIMITS);
+  const call = mailCaller(
+    { get: async () => undefined },
+    () => {
+      calls.made += 1;
+      return env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenant));
+    },
+    commit,
+  );
+  const mail = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);
   const app = openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS);
   const repositories = composeSqliteRepositories(
     { app, mail, search: mail },

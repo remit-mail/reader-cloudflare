@@ -2,34 +2,35 @@ import { asyncBatch, type SqliteLimits, type SqliteStore } from "@remit/drizzle-
 import { durableSQLiteCodecs } from "drizzle-orm/durable-sqlite";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 import type { MailStatement, MailUnit, MailUnitResult, StatementResult } from "../mail/mail-sql";
-import type { TenantMail } from "../mail/tenant-mail";
+import { callFor, currentMailJob, type MailCall, type MailJob } from "./mail-call";
 
-export type MailSqlStub = Pick<DurableObjectStub<TenantMail>, "mailSql">;
-
-interface Call {
+interface OpenCall {
   readonly units: MailUnit[];
+  readonly jobs: Set<MailJob>;
   readonly answers: Promise<MailUnitResult[]>;
 }
 
 // One call carries every unit asked for in one turn of the event loop. A
 // microtask would be too early: reads started together can reach the driver
-// after a different number of awaits. A broken call fails all its units, and the
-// next one takes a new stub, because a stub that failed once keeps failing.
-const unitRunner = (stub: () => MailSqlStub) => {
-  let open: Call | null = null;
+// after a different number of awaits. A broken call fails all its units.
+const unitRunner = (call: MailCall) => {
+  let open: OpenCall | null = null;
 
-  const openCall = (): Call => {
+  const openCall = (): OpenCall => {
     const units: MailUnit[] = [];
+    const jobs = new Set<MailJob>();
     const answers = scheduler.wait(0).then(() => {
       open = null;
-      return stub().mailSql(units);
+      return callFor(jobs, call, units);
     });
-    return { units, answers };
+    return { units, jobs, answers };
   };
 
   return async (statements: readonly MailStatement[]): Promise<StatementResult[]> => {
     open ??= openCall();
-    const { units, answers } = open;
+    const { units, jobs, answers } = open;
+    const job = currentMailJob();
+    if (job !== undefined) jobs.add(job);
     const index = units.push({ statements }) - 1;
     const answer = (await answers)[index];
     if (answer === undefined) throw new Error("mailSql answered fewer units than it was sent");
@@ -42,10 +43,10 @@ const unitRunner = (stub: () => MailSqlStub) => {
 
 // Reader's repositories run on this store as they do on the tenant object's own.
 export const openMailStore = (
-  stub: () => MailSqlStub,
+  call: MailCall,
   { maxBoundParameters }: SqliteLimits,
 ): SqliteStore<Record<string, unknown>> => {
-  const runUnit = unitRunner(stub);
+  const runUnit = unitRunner(call);
   // `never` fits every row shape drizzle overloads its executors with.
   const runOne = async (statement: MailStatement): Promise<never> =>
     (await runUnit([statement]))[0] as never;

@@ -21,7 +21,7 @@ import {
 import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { classificationDefaults } from "./db/schema";
-import type { Env } from "./env";
+import type { Env, MailEnv } from "./env";
 import type {
   ClassificationInput,
   ClassificationPresetOption,
@@ -38,13 +38,13 @@ const DEPLOYMENT = "Deployment";
 type ClassificationRow = typeof classificationDefaults.$inferSelect;
 type ClassificationSetting = Awaited<ReturnType<ClassificationDefaultStore["get"]>>;
 
-const defaultSnapshots = new WeakMap<Env, LastKnownSnapshot<ClassificationSetting>>();
+const defaultSnapshots = new WeakMap<MailEnv, LastKnownSnapshot<ClassificationSetting>>();
 
 const PRESETS: readonly ClassificationPresetOption[] = Object.values(CLASSIFICATION_PRESETS).map(
   ({ presetId, label }) => ({ presetId, label }),
 );
 
-const rowOf = async (env: Env): Promise<ClassificationRow | undefined> => {
+const rowOf = async (env: MailEnv): Promise<ClassificationRow | undefined> => {
   const [row] = await openAppDb(env.DB)
     .select()
     .from(classificationDefaults)
@@ -59,7 +59,7 @@ const secretOf = (row: ClassificationRow): SealedSecret => ({
 });
 
 export const classificationDefaultOf = async (
-  env: Env,
+  env: MailEnv,
 ): Promise<ClassificationDeploymentDefault | undefined> => {
   const row = await rowOf(env);
   if (row === undefined) return undefined;
@@ -106,7 +106,7 @@ const readTenantClassification = async (env: Env, email: string): Promise<Tenant
 };
 
 export const writeClassification = async (
-  env: Env,
+  env: MailEnv,
   input: ClassificationInput,
   operatorEmail: string,
 ): Promise<ClassificationWrite> => {
@@ -142,14 +142,14 @@ export const writeClassification = async (
   return { ok: true };
 };
 
-export const clearClassification = async (env: Env): Promise<void> => {
+export const clearClassification = async (env: MailEnv): Promise<void> => {
   await openAppDb(env.DB)
     .delete(classificationDefaults)
     .where(eq(classificationDefaults.classificationDefaultId, DEPLOYMENT));
 };
 
 export const classificationDefaultStore = (
-  env: Env,
+  env: MailEnv,
   operatorEmail: string,
 ): ClassificationDefaultStore => {
   let snapshot = defaultSnapshots.get(env);

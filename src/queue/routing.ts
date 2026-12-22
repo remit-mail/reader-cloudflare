@@ -15,6 +15,9 @@ export type ReaderEventType = ReaderEvent["type"];
 
 export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout";
 
+// Every family but fanout works on the mail server.
+export type JobFamily = Exclude<QueueFamily, "fanout">;
+
 export const FAMILY_OF = {
   SYNC_MAILBOXES: "sync",
   SYNC_MESSAGES: "sync",
@@ -53,11 +56,20 @@ export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] +
 
 // Reader finishes a half-done folder delete on redelivery, so a storage failure
 // needs time to clear before the tries run out: 10 s, then 100 s.
+const mutationDelaySeconds = (attempt: number): number => 10 ** attempt;
+
+// The kind with the fewest tries has two left after a refusal, so a job outwaits
+// the 300 s a running object may keep its old code.
+const OTHER_RELEASE_DELAY_SECONDS = 200;
+
 export const retryOptionsOf = (
   family: QueueFamily,
   attempt: number,
-): { delaySeconds: number } | undefined =>
-  family === "mutation" ? { delaySeconds: 10 ** attempt } : undefined;
+  errorKind: string,
+): { delaySeconds: number } | undefined => {
+  if (errorKind === "otherRelease") return { delaySeconds: OTHER_RELEASE_DELAY_SECONDS };
+  return family === "mutation" ? { delaySeconds: mutationDelaySeconds(attempt) } : undefined;
+};
 
 export const DEAD_LETTER_SUFFIX = "dlq";
 

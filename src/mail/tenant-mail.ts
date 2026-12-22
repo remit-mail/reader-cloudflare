@@ -8,7 +8,6 @@ import {
 import { createClient } from "@remit/api-http-client/client/index.js";
 import type { UpdateUserSettingsInput, UserSettingsResponse } from "@remit/api-openapi-types";
 import type { RemitClient } from "@remit/backend/client";
-import { createRemitClient } from "@remit/backend/create-remit-client";
 import type { UserIdentity } from "@remit/backend/serve";
 import {
   clearClassificationProviderFor,
@@ -20,7 +19,6 @@ import {
 import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { composeSqliteRepositories, type SqliteStores, syncStore } from "@remit/drizzle-service";
-import { type ConnectionPool, type ProcessContext, processEvent } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
@@ -36,7 +34,6 @@ import {
   type McpPrincipal,
   mcpDepsOf,
 } from "@remit/mcp-server/app";
-import { handleSendMessage, type SendMessageContext } from "@remit/smtp-worker/process";
 import type { StorageService } from "@remit/storage-service";
 import { type DrizzleSqliteDODatabase, drizzle } from "drizzle-orm/durable-sqlite";
 import migrations from "../../migrations/mail/migrations";
@@ -44,51 +41,30 @@ import { apiConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
-import { bootstrapTenant, tenantSecrets } from "../crypto/envelope";
+import { commit } from "../commit";
+import { bootstrapTenant } from "../crypto/envelope";
 import { d1Queries, openAppStore, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
-import { errorKindOf, messageOf } from "../error-kind";
-import { type ConsumeReport, log, withLogContext } from "../log";
+import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
 import { classificationDefaultStore } from "../operator-settings";
-import { queueProducer } from "../queue/producer";
-import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
+import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { purgeContext } from "./account-purge";
-import {
-  connectImap,
-  loadWorkersTransport,
-  pooledConnectionScope,
-  type WorkersTransport,
-} from "./imap-connect";
-import { type MailUnit, type MailUnitResult, runMailUnits } from "./mail-sql";
+import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
+import { type MailJobContexts, reportedJob, runMailJob, UnservedEventError } from "./mail-jobs";
+import { type MailUnit, type MailUnitResult, type OtherRelease, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
-import { metered, meteredPool } from "./pool";
+import { meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
+import { tenantClient } from "./remit-client";
 import { schedulerTick } from "./scheduler-tick";
-import { workersSmtpSocket } from "./smtp-connect";
-
-class UnservedEventError extends Error {
-  readonly family: QueueFamily;
-  readonly type: ReaderEvent["type"];
-
-  constructor(family: QueueFamily, type: ReaderEvent["type"]) {
-    super(`the ${family} queue has no consumer for ${type} in this Worker yet`);
-    this.name = "UnservedEventError";
-    this.family = family;
-    this.type = type;
-  }
-}
 
 interface Composed {
   readonly tenantId: string;
   readonly client: RemitClient;
-  readonly process: ProcessContext;
-  readonly send: SendMessageContext;
+  readonly jobs: MailJobContexts;
   readonly purge: AccountPurgeContext;
 }
-
-const accountOf = (event: ReaderEvent): Record<string, string> =>
-  "accountId" in event && typeof event.accountId === "string" ? { accountId: event.accountId } : {};
 
 const consumeFanout = (event: ReaderEvent, composed: Composed): Promise<void> => {
   switch (event.type) {
@@ -105,69 +81,6 @@ const consumeFanout = (event: ReaderEvent, composed: Composed): Promise<void> =>
       return processAccountPurgeEvent(event, composed.purge);
     default:
       throw new UnservedEventError("fanout", event.type);
-  }
-};
-
-const consumeSync = (
-  event: ReaderEvent,
-  context: ProcessContext,
-  attempts: number,
-): Promise<void> => {
-  switch (event.type) {
-    case "SYNC_MAILBOXES":
-    case "SYNC_MESSAGES":
-      return processEvent(event, context, attempts);
-    default:
-      throw new UnservedEventError("sync", event.type);
-  }
-};
-
-const consumeBody = (
-  event: ReaderEvent,
-  context: ProcessContext,
-  attempts: number,
-): Promise<void> => {
-  switch (event.type) {
-    case "SYNC_MESSAGE_BODY":
-      return processEvent(event, context, attempts);
-    default:
-      throw new UnservedEventError("body", event.type);
-  }
-};
-
-const consumeMutation = (
-  event: ReaderEvent,
-  context: ProcessContext,
-  attempts: number,
-): Promise<void> => {
-  switch (event.type) {
-    case "FLAG_PUSH":
-    case "PLACEMENT_MOVE_PUSH":
-    case "MAILBOX_CREATE":
-    case "MAILBOX_RENAME":
-    case "MAILBOX_DELETE":
-    case "MESSAGE_MOVE":
-    case "MESSAGE_DELETE":
-    case "MESSAGE_COPY":
-    case "EMPTY_TRASH":
-    case "APPEND_SENT_MESSAGE":
-    case "DELETE_ACCOUNT_OBJECTS":
-      return processEvent(event, context, attempts);
-    default:
-      throw new UnservedEventError("mutation", event.type);
-  }
-};
-
-const consumeSmtp = (
-  event: ReaderEvent,
-  context: SendMessageContext,
-  attempts: number,
-): Promise<void> => {
-  switch (event.type) {
-    case "SEND_MESSAGE":
-      return handleSendMessage(event, context, attempts);
-    default:
-      throw new UnservedEventError("smtp", event.type);
   }
 };
 
@@ -395,30 +308,13 @@ export class TenantMail extends DurableObject<Env> {
     envelope: QueueEnvelope,
     attempts: number,
   ): Promise<ConsumeReport> {
-    const { tenantId, correlationId, event } = envelope;
-    const meter = { waitedMs: 0 };
-    const fields = { correlationId, tenantId, family, attempt: attempts, ...accountOf(event) };
-    return withLogContext(fields, () =>
-      withD1Meter(() =>
-        metered(meter, () => this.dispatch(family, event, tenantId, attempts)).then(
-          (): ConsumeReport => ({
-            outcome: "Acked",
-            poolWaitMs: meter.waitedMs,
-            d1Queries: d1Queries(),
-          }),
-          (error: unknown): ConsumeReport => ({
-            outcome: "Retried",
-            poolWaitMs: meter.waitedMs,
-            d1Queries: d1Queries(),
-            errorKind: errorKindOf(error),
-            error: messageOf(error),
-          }),
-        ),
-      ),
+    return reportedJob(family, envelope, attempts, noMailCalls(), () =>
+      this.dispatch(family, envelope, attempts),
     );
   }
 
-  mailSql(units: MailUnit[]): MailUnitResult[] {
+  mailSql(units: MailUnit[], release: string): MailUnitResult[] | OtherRelease {
+    if (release !== commit) return { state: "OtherRelease" };
     return runMailUnits(this.ctx.storage, units);
   }
 
@@ -433,29 +329,19 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const composed = await this.compose(tenantId);
-      return schedulerTick(composed.client, composed.process, now);
+      return schedulerTick(composed.client, composed.jobs.process, now);
     });
   }
 
   private async dispatch(
     family: QueueFamily,
-    event: ReaderEvent,
-    tenantId: string,
+    { tenantId, event }: QueueEnvelope,
     attempts: number,
   ): Promise<void> {
     const composed = await this.compose(tenantId);
-    switch (family) {
-      case "fanout":
-        return consumeFanout(event, composed);
-      case "sync":
-        return consumeSync(event, composed.process, attempts);
-      case "body":
-        return consumeBody(event, composed.process, attempts);
-      case "mutation":
-        return consumeMutation(event, composed.process, attempts);
-      case "smtp":
-        return consumeSmtp(event, composed.send, attempts);
-    }
+    return family === "fanout"
+      ? consumeFanout(event, composed)
+      : runMailJob(family, event, composed.jobs, attempts);
   }
 
   private wipe(): Promise<void> {
@@ -484,46 +370,25 @@ export class TenantMail extends DurableObject<Env> {
       return this.composed;
     }
     const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
-    const client = this.clientOf(tenantId, transport, pool);
+    const client = tenantClient(
+      this.env,
+      tenantId,
+      this.mail,
+      this.storage,
+      transport,
+      pool,
+      this.spamPipeline,
+    );
     this.composed = {
       tenantId,
       client,
-      process: processContext(this.env, tenantId, client, pool),
-      send: sendContext(this.env, tenantId, this.mail, client),
+      jobs: {
+        process: processContext(this.env, tenantId, client, pool),
+        send: sendContext(this.env, tenantId, this.mail, client),
+      },
       purge: purgeContext(this.env, tenantId, client, this.stores, () => this.wipe()),
     };
     return this.composed;
-  }
-
-  private clientOf(
-    tenantId: string,
-    transport: WorkersTransport,
-    pool: ConnectionPool,
-  ): RemitClient {
-    return createRemitClient({
-      repositories: this.mail,
-      storage: this.storage,
-      secrets: tenantSecrets(this.env, tenantId),
-      connectionScope: pooledConnectionScope(pool),
-      mailTransports: { imap: transport, smtp: workersSmtpSocket },
-      classificationDefault: classificationDefaultStore(this.env, tenantId),
-      spamPipeline: this.spamPipeline,
-      queues: {
-        sync: queueProducer<"Fifo", EventOn<"sync">>("Fifo", this.env, tenantId),
-        accountFanout: queueProducer<"Standard", EventOn<"accountFanout">>(
-          "Standard",
-          this.env,
-          tenantId,
-        ),
-        messageManagement: queueProducer<"Standard", EventOn<"messageManagement">>(
-          "Standard",
-          this.env,
-          tenantId,
-        ),
-        smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", this.env, tenantId),
-        body: queueProducer<"Standard", EventOn<"body">>("Standard", this.env, tenantId),
-      },
-    });
   }
 
   private clientFor(client: RemitClient, operatorEmail: string): RemitClient {

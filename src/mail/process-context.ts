@@ -24,7 +24,7 @@ import {
   BODY_PROCESS_CONCURRENCY,
 } from "../api/host-limits";
 import { commit } from "../commit";
-import type { Env } from "../env";
+import type { MailEnv } from "../env";
 import { log } from "../log";
 import { queueProducer } from "../queue/producer";
 import { attemptsOn } from "../queue/routing";
@@ -68,7 +68,7 @@ const r2AccountObjects = (bucket: R2Bucket): AccountObjectStore => ({
   delete: (keys) => bucket.delete(keys),
 });
 
-const workerQueues = (env: Env, tenantId: string): WorkerQueues => ({
+const workerQueues = (env: MailEnv, tenantId: string): WorkerQueues => ({
   mailboxes: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
   messages: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
   flags: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
@@ -78,7 +78,7 @@ const workerQueues = (env: Env, tenantId: string): WorkerQueues => ({
 });
 
 export const processContext = (
-  env: Env,
+  env: MailEnv,
   tenantId: string,
   client: RemitClient<"sync">,
   pool: ConnectionPool,
@@ -107,7 +107,7 @@ const recordSmtpFailure: SendMessageContext["recordSmtpFailure"] = (kind) =>
   log.warn("smtp failure", { event: "smtp.failure", failureKind: kind });
 
 export const sendContext = (
-  env: Env,
+  env: MailEnv,
   tenantId: string,
   mail: TenantRepositories,
   client: Pick<RemitClientCore, "secrets" | "storage">,

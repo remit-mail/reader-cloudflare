@@ -15,6 +15,7 @@ export type ErrorKind =
   | "credential"
   | "interrupted"
   | "client"
+  | "otherRelease"
   | "unknown";
 
 export type HostPort = "oauth";
@@ -26,6 +27,13 @@ export class NotComposedError extends Error {
     super(`the ${port} port is not composed on this host: ${reason}`);
     this.name = "NotComposedError";
     this.port = port;
+  }
+}
+
+export class OtherReleaseError extends Error {
+  constructor() {
+    super("the tenant object runs another release than this job");
+    this.name = "OtherReleaseError";
   }
 }
 
@@ -64,6 +72,7 @@ export const errorKindOf = (thrown: unknown): ErrorKind => {
   const error = driverErrorOf(thrown);
   if (error instanceof ZodError) return "validation";
   if (error instanceof HostRefusedError) return "quota";
+  if (error instanceof OtherReleaseError) return "otherRelease";
   if (error instanceof NotComposedError) return "notImplemented";
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   return MESSAGE_KINDS.find(([pattern]) => pattern.test(text))?.[1] ?? "unknown";
