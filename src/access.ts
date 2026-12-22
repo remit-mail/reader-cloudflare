@@ -1,7 +1,18 @@
 import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import type { Env } from "./env";
-import { recordTenantEmail } from "./tenant-email";
+
+/**
+ * Who a verified request comes from. It has no `email`, so it is not a `Tenant`:
+ * a person becomes one through `enrolTenant`, which records them first.
+ */
+export interface VerifiedIdentity {
+  readonly tenantId: string;
+  readonly accountConfigId: string;
+  readonly claimedEmail: string | undefined;
+  readonly service: boolean;
+  readonly expiresAt: number;
+}
 
 export interface Tenant {
   readonly tenantId: string;
@@ -11,9 +22,14 @@ export interface Tenant {
   readonly expiresAt: number;
 }
 
-export type TenantResult =
-  | { readonly ok: true; readonly tenant: Tenant }
-  | { readonly ok: false; readonly reason: string };
+type Denied = { readonly ok: false; readonly reason: string };
+
+export type IdentityResult = { readonly ok: true; readonly identity: VerifiedIdentity } | Denied;
+
+export type ServiceTenantResult = { readonly ok: true; readonly tenant: Tenant } | Denied;
+
+// Verification reads only these, so it cannot reach a store.
+type AccessEnv = Pick<Env, "ACCESS_AUD" | "ACCESS_DEV_IDENTITY" | "ACCESS_TEAM_DOMAIN">;
 
 interface RsaJwk {
   readonly kid: string;
@@ -147,16 +163,16 @@ const findKey = async (teamDomain: string, kid: string): Promise<CryptoKey | und
   return fresh.keys.get(kid);
 };
 
-const denied = (reason: string): { readonly ok: false; readonly reason: string } => ({
+const denied = (reason: string): Denied => ({
   ok: false,
   reason,
 });
 
 const subjectOf = (claims: AccessClaims): string => claims.sub || (claims.common_name ?? "");
 
-const admitted = (tenant: Omit<Tenant, "accountConfigId">): TenantResult => ({
+const verified = (identity: Omit<VerifiedIdentity, "accountConfigId">): IdentityResult => ({
   ok: true,
-  tenant: { ...tenant, accountConfigId: deriveAccountConfigId(tenant.tenantId) },
+  identity: { ...identity, accountConfigId: deriveAccountConfigId(identity.tenantId) },
 });
 
 export const isOperator = (tenant: Tenant, env: Pick<Env, "OPERATOR_EMAILS">): boolean =>
@@ -183,42 +199,23 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const toHex = (bytes: ArrayBuffer): string =>
   Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
-const admittedPerson = async (
-  env: Env,
-  person: Omit<Tenant, "accountConfigId" | "service">,
-  recordEmail: boolean,
-): Promise<TenantResult> => {
-  if (recordEmail) await recordTenantEmail(env.DB, person.tenantId, person.email);
-  return admitted({ ...person, service: false });
-};
-
-const devTenant = async (
-  request: Request,
-  env: Env,
-  email: string,
-  recordEmail: boolean,
-): Promise<TenantResult> => {
+const devIdentity = async (request: Request, email: string): Promise<IdentityResult> => {
   if (!LOOPBACK_HOSTS.has(new URL(request.url).hostname)) {
     return denied("dev identity is only accepted on loopback");
   }
   if (!email.includes("@")) return denied("malformed dev identity");
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(email.toLowerCase()));
-  return admittedPerson(
-    env,
-    {
-      tenantId: `dev-${toHex(digest).slice(0, 32)}`,
-      email,
-      expiresAt: Date.now() + DEV_SESSION_TTL_MS,
-    },
-    recordEmail,
-  );
+  return verified({
+    tenantId: `dev-${toHex(digest).slice(0, 32)}`,
+    claimedEmail: email,
+    service: false,
+    expiresAt: Date.now() + DEV_SESSION_TTL_MS,
+  });
 };
 
-type ClaimsResult =
-  | { readonly ok: true; readonly claims: AccessClaims }
-  | { readonly ok: false; readonly reason: string };
+type ClaimsResult = { readonly ok: true; readonly claims: AccessClaims } | Denied;
 
-const verifiedClaims = async (request: Request, env: Env): Promise<ClaimsResult> => {
+const verifiedClaims = async (request: Request, env: AccessEnv): Promise<ClaimsResult> => {
   const token = readToken(request);
   if (token === undefined) return denied("missing Access token");
   const parts = token.split(".");
@@ -257,42 +254,44 @@ const verifiedClaims = async (request: Request, env: Env): Promise<ClaimsResult>
   return { ok: true, claims };
 };
 
-export const requireTenant = async (
-  request: Request,
-  env: Env,
-  { recordEmail = true } = {},
-): Promise<TenantResult> => {
+export const requireTenant = async (request: Request, env: AccessEnv): Promise<IdentityResult> => {
   if (env.ACCESS_DEV_IDENTITY !== undefined) {
-    return devTenant(
+    return devIdentity(
       request,
-      env,
       request.headers.get(DEV_IDENTITY_HEADER) ?? env.ACCESS_DEV_IDENTITY,
-      recordEmail,
     );
   }
-  const verified = await verifiedClaims(request, env);
-  if (!verified.ok) return verified;
-  const tenantId = subjectOf(verified.claims);
+  const result = await verifiedClaims(request, env);
+  if (!result.ok) return result;
+  const tenantId = subjectOf(result.claims);
   if (tenantId === "") return denied("Access token names no subject");
-  const { email, exp, sub } = verified.claims;
-  const expiresAt = exp * 1000;
-  if (sub === "" || email === undefined || email === "") {
-    return admitted({ tenantId, email: email || tenantId, service: sub === "", expiresAt });
-  }
-  return admittedPerson(env, { tenantId, email, expiresAt }, recordEmail);
+  const { email, exp, sub } = result.claims;
+  return verified({
+    tenantId,
+    claimedEmail: email || undefined,
+    service: sub === "",
+    expiresAt: exp * 1000,
+  });
 };
 
-export const requireServiceTenant = async (request: Request, env: Env): Promise<TenantResult> => {
-  const verified = await verifiedClaims(request, env);
-  if (!verified.ok) return verified;
-  const { sub, common_name: commonName, exp } = verified.claims;
+export const requireServiceTenant = async (
+  request: Request,
+  env: AccessEnv,
+): Promise<ServiceTenantResult> => {
+  const result = await verifiedClaims(request, env);
+  if (!result.ok) return result;
+  const { sub, common_name: commonName, exp } = result.claims;
   if (sub !== "" || commonName === undefined || commonName === "") {
     return denied("Access token is not a service token");
   }
-  return admitted({
-    tenantId: commonName,
-    email: commonName,
-    service: true,
-    expiresAt: exp * 1000,
-  });
+  return {
+    ok: true,
+    tenant: {
+      tenantId: commonName,
+      accountConfigId: deriveAccountConfigId(commonName),
+      email: commonName,
+      service: true,
+      expiresAt: exp * 1000,
+    },
+  };
 };

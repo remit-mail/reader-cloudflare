@@ -10,7 +10,7 @@ import { openAppDb } from "../db/client";
 import { mcpAccount, mcpUser } from "../db/schema";
 import type { Env } from "../env";
 import { log } from "../log";
-import { isTenantDisabled, isTenantOperator } from "../tenant-email";
+import { enrolTenant, isTenantDisabled, isTenantOperator } from "../tenant-email";
 
 const CONNECTING_IP_HEADER = "cf-connecting-ip";
 
@@ -29,7 +29,10 @@ const accessIdentity = (env: Env, origin: string): McpIdentity => ({
   browser: {
     subjectOf: async (headers) => {
       const result = await requireTenant(new Request(origin, { headers }), env);
-      return result.ok ? { id: result.tenant.tenantId } : undefined;
+      if (!result.ok) return undefined;
+      // The disabled check that follows refuses anyone the directory does not hold.
+      const tenant = await enrolTenant(env.DB, result.identity);
+      return { id: tenant.tenantId };
     },
   },
 });
