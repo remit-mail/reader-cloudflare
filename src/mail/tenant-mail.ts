@@ -19,6 +19,7 @@ import {
 import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { composeSqliteRepositories, type SqliteStores, syncStore } from "@remit/drizzle-service";
+import { createConnectionPool } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
@@ -46,6 +47,7 @@ import { bootstrapTenant } from "../crypto/envelope";
 import { d1Queries, openAppStore, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
+import { OtherReleaseError } from "../error-kind";
 import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
 import { classificationDefaultStore } from "../operator-settings";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
@@ -307,9 +309,10 @@ export class TenantMail extends DurableObject<Env> {
     family: QueueFamily,
     envelope: QueueEnvelope,
     attempts: number,
+    release: string,
   ): Promise<ConsumeReport> {
     return reportedJob(family, envelope, attempts, noMailCalls(), () =>
-      this.dispatch(family, envelope, attempts),
+      this.dispatch(family, envelope, attempts, release),
     );
   }
 
@@ -337,11 +340,11 @@ export class TenantMail extends DurableObject<Env> {
     family: QueueFamily,
     { tenantId, event }: QueueEnvelope,
     attempts: number,
+    release: string,
   ): Promise<void> {
-    const composed = await this.compose(tenantId);
-    return family === "fanout"
-      ? consumeFanout(event, composed)
-      : runMailJob(family, event, composed.jobs, attempts);
+    if (family === "fanout") return consumeFanout(event, await this.compose(tenantId));
+    if (release !== commit) throw new OtherReleaseError();
+    return runMailJob(family, event, (await this.compose(tenantId)).jobs, attempts);
   }
 
   private wipe(): Promise<void> {
@@ -369,21 +372,24 @@ export class TenantMail extends DurableObject<Env> {
       }
       return this.composed;
     }
-    const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
+    const connect = connectImap(transport);
+    const jobPool = meteredPool({ size: 1, overflow: "Wait" }, connect);
+    // Opening an email whose body is missing reads it here, so it waits for no job.
+    const readPool = createConnectionPool({ size: 1, overflow: "Wait" }, connect);
     const client = tenantClient(
       this.env,
       tenantId,
       this.mail,
       this.storage,
       transport,
-      pool,
+      readPool,
       this.spamPipeline,
     );
     this.composed = {
       tenantId,
       client,
       jobs: {
-        process: processContext(this.env, tenantId, client, pool),
+        process: processContext(this.env, tenantId, client, jobPool),
         send: sendContext(this.env, tenantId, this.mail, client),
       },
       purge: purgeContext(this.env, tenantId, client, this.stores, () => this.wipe()),

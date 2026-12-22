@@ -1,12 +1,16 @@
 export const PROD = "prod";
 export const DEV = "dev";
 
+// mailJobs names the Worker that consumes the four queues that reach a mail server.
+// Dev holds test data only, so None: nothing consumes them and nothing ticks.
 // codeUpdate is when a running Durable Object takes new code. Dev resets at once,
 // so the smoke test meets the new code; prod lets mail work in flight finish first.
 export const STAGES = {
-  [DEV]: { mailSync: false, captureLoginMail: true, codeUpdate: { mode: "immediate" } },
-  [PROD]: { mailSync: true, captureLoginMail: false, codeUpdate: { mode: "deferred" } },
+  [DEV]: { mailJobs: "None", captureLoginMail: true, codeUpdate: { mode: "immediate" } },
+  [PROD]: { mailJobs: "SyncWorker", captureLoginMail: false, codeUpdate: { mode: "deferred" } },
 };
+
+export const MAIL_JOBS = ["None", "AppWorker", "SyncWorker"];
 
 export const MAIL_SERVER_FAMILIES = ["sync", "body", "mutation", "smtp"];
 

@@ -9,6 +9,7 @@ import {
   MICROSOFT_OAUTH_CALLBACK,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
+import { commit } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
@@ -327,7 +328,7 @@ export default {
     if (role.kind === "consumed") {
       const { family } = role;
       await consumeBatch(batch, family, (envelope, attempt) =>
-        tenantMail(env, envelope.tenantId).consume(family, envelope, attempt),
+        tenantMail(env, envelope.tenantId).consume(family, envelope, attempt, commit),
       );
       return;
     }

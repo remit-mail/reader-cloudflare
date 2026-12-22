@@ -6,7 +6,11 @@ import { createServer } from "node:net";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readEnvFile } from "./env.mjs";
-import { SYNC_WRANGLER_E2E_CONFIG, writeSyncWranglerE2e } from "./wrangler-config.mjs";
+import {
+  SYNC_WRANGLER_E2E_CONFIG,
+  WRANGLER_E2E_CONFIG,
+  writeWranglerE2e,
+} from "./wrangler-config.mjs";
 
 const READER_REPO = "https://github.com/remit-mail/reader.git";
 const READER_REF = "518d0c0cdcb322f615fdd419c490c71479d824f0";
@@ -346,12 +350,11 @@ const main = async () => {
       MSOAUTH_CLIENT_ID: readerEnv.MSOAUTH_CLIENT_ID,
       MSOAUTH_OVERRIDES: JSON.stringify(msOAuthOverrides),
     };
-    writeSyncWranglerE2e(vars);
     log = openSync(wranglerLog, "w");
     const [command, args] = withCap(bin("wrangler"), [
       "dev",
       "--config",
-      "wrangler.jsonc",
+      WRANGLER_E2E_CONFIG,
       "--config",
       "packages/login/wrangler.jsonc",
       "--config",
@@ -366,7 +369,6 @@ const main = async () => {
       String(inspectorPort),
       "--persist-to",
       stateDir,
-      ...Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`]),
       "--show-interactive-dev-session=false",
       "--test-scheduled",
     ]);
