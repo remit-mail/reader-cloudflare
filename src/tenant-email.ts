@@ -12,6 +12,7 @@ export const recordTenantEmail = async (
   email: string,
 ): Promise<void> => {
   const normalized = normalizedEmail(email);
+  if ((await emailOfTenant(binding, tenantId)) === normalized) return;
   const db = openAppDb(binding);
   const unenrolled = notExists(
     db.select({ one: sql`1` }).from(tenantEmails).where(eq(tenantEmails.tenantId, tenantId)),
