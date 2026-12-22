@@ -4,8 +4,8 @@
 -- lookup, and the indexed ids keep a search inside its folders. It is the same
 -- table as in reader's search migration set.
 --
--- The old index is renamed, because dropping a full one takes seconds and an
--- object may not stay in its migrations for long. The alarm in
+-- The old index is renamed, because dropping a full one reads all of it from
+-- disk, and Cloudflare resets an object that migrates for 30 seconds. The alarm in
 -- src/mail/search-fill.ts drops it and fills the new one from the stored mail.
 ALTER TABLE thread_message_fts RENAME TO replaced_thread_message_fts;
 --> statement-breakpoint

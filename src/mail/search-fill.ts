@@ -84,7 +84,7 @@ const fillPage = async (
   if (fill?.state !== "Filling") return;
   const { startedAt } = fill;
 
-  // Dropping a full index takes seconds, too long for a migration.
+  // Reads the whole old index from disk, too long for a migration.
   const replaced = storage.sql.exec(
     "SELECT 1 FROM sqlite_master WHERE name = 'replaced_thread_message_fts'",
   );
