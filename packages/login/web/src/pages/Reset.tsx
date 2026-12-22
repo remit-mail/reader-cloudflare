@@ -53,7 +53,7 @@ export const ResetRequestView = ({ state, busy, onRequest, onResend }: ResetRequ
           Sent to {state.email}. Look in spam too. The link works once, for 1 hour.
         </Notice>
         <LinkButton onClick={onResend}>Didn't get it? Send a new link</LinkButton>
-        <p className="text-sm text-fg-muted">
+        <p className="text-dense text-muted-foreground">
           Still nothing? <ReportLink detail="The reset link email did not arrive." />
         </p>
         <TextLink href={keepQuery("/sign-in")}>Back to sign-in</TextLink>
@@ -184,9 +184,9 @@ export const ResetPasswordView = ({
               {problem.message} Try again in a minute. The link still works.
             </Notice>
           ) : null}
-          <dl className="flex gap-2 text-sm">
-            <dt className="text-fg-muted">Email</dt>
-            <dd className="text-fg">{state.email}</dd>
+          <dl className="flex gap-2 text-dense">
+            <dt className="text-muted-foreground">Email</dt>
+            <dd className="text-foreground">{state.email}</dd>
           </dl>
           <Form onSubmit={onSubmit}>
             <PasswordField

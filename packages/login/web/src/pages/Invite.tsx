@@ -233,9 +233,9 @@ export const WelcomePasswordView = ({
       </>
     ) : null}
     {email === null ? null : (
-      <dl className="flex gap-2 text-sm">
-        <dt className="text-fg-muted">Email</dt>
-        <dd className="text-fg">{email}</dd>
+      <dl className="flex gap-2 text-dense">
+        <dt className="text-muted-foreground">Email</dt>
+        <dd className="text-foreground">{email}</dd>
       </dl>
     )}
     <Form onSubmit={onSubmit}>
@@ -329,7 +329,7 @@ const CopySecret = ({ secret }: { secret: string }) => {
   const [status, setStatus] = useState<string | null>(null);
   return (
     <div className="flex items-center gap-2">
-      <code className="rounded-md bg-surface-sunken px-2 py-1 font-mono text-sm text-fg">
+      <code className="rounded-md bg-muted px-2 py-1 font-mono text-dense text-foreground">
         {secret}
       </code>
       <Button
@@ -344,7 +344,7 @@ const CopySecret = ({ secret }: { secret: string }) => {
       >
         Copy
       </Button>
-      <span role="status" className="text-xs text-fg-muted">
+      <span role="status" className="text-xs text-muted-foreground">
         {status}
       </span>
     </div>
@@ -378,7 +378,7 @@ export const AppSetupView = ({ state, busy, onVerify, onRetry, onBack }: AppSetu
 
   return (
     <>
-      <ol className="list-inside list-decimal text-sm text-fg-muted">
+      <ol className="list-inside list-decimal text-dense text-muted-foreground">
         <li>Open your authenticator app and add an account.</li>
         <li>Scan this code with your phone, or type the key below.</li>
       </ol>
@@ -479,10 +479,10 @@ const Option = ({
     type="button"
     ref={focus ? focusOnMount : undefined}
     onClick={onClick}
-    className="flex w-full flex-col gap-0.5 rounded-md border border-line bg-surface p-3 text-left hover:border-line-strong hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    className="flex w-full flex-col gap-0.5 rounded-md border border-border bg-card p-3 text-left hover:border-input hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
   >
-    <span className="text-sm font-medium text-fg">{title}</span>
-    <span className="text-xs text-fg-muted">{text}</span>
+    <span className="text-dense font-medium text-foreground">{title}</span>
+    <span className="text-xs text-muted-foreground">{text}</span>
   </button>
 );
 
