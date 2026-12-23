@@ -11,6 +11,13 @@ import { baseUrl, connectImapAccount, eraseTenant, type Json, tenantJson } from 
 const PERSON = "person@remit.test";
 const QUIET_WINDOW_MS = 5_000;
 
+const proxied = { host: "127.0.0.1", port: Number(process.env.E2E_FAULT_IMAP_PORT) };
+
+const proxy = async (method: string, path: string): Promise<{ cuts: number }> =>
+  answered(
+    await fetch(`http://127.0.0.1:${process.env.E2E_FAULT_CONTROL_PORT}${path}`, { method }),
+  );
+
 const quiet = () => new Promise((resolve) => setTimeout(resolve, QUIET_WINDOW_MS));
 
 const attributeOf = (tag: string, name: string): string =>
@@ -70,24 +77,32 @@ const assistantToken = async (): Promise<string> => {
   return token.access_token;
 };
 
-const syncTrash = async (json: Json, accountId: string, count: number): Promise<void> => {
+const syncFolder = async (
+  json: Json,
+  accountId: string,
+  path: string,
+  count: number,
+): Promise<string[]> => {
   const { items } = await json<{ items: { mailboxId: string; fullPath: string }[] }>(
     "GET",
     `/accounts/${accountId}/mailboxes`,
   );
-  const trash = items.find(({ fullPath }) => fullPath === "Trash");
-  if (trash === undefined) throw new Error("the account has no Trash");
+  const folder = items.find(({ fullPath }) => fullPath === path);
+  if (folder === undefined) throw new Error(`the account has no ${path}`);
   await json("POST", `/accounts/${accountId}/sync`);
-  await waitFor(
-    () => json<{ items?: unknown[] }>("GET", `/mailboxes/${trash.mailboxId}/threads`),
+  const { items: synced = [] } = await waitFor(
+    () =>
+      json<{ items?: { messageId: string }[] }>("GET", `/mailboxes/${folder.mailboxId}/threads`),
     ({ items: listed = [] }) => listed.length === count,
-    { timeoutMs: 60_000, what: `${count} mails in the synced Trash` },
+    { timeoutMs: 60_000, what: `${count} mails in the synced ${path}` },
   );
+  return synced.map(({ messageId }) => messageId);
 };
 
 interface Erase {
   readonly erased: number;
   readonly confirmation?: string;
+  readonly stillArriving?: number;
 }
 
 test.describe("An assistant empties Trash", () => {
@@ -98,7 +113,7 @@ test.describe("An assistant empties Trash", () => {
   test("it erases nothing before a confirmation, and then only the mails that were named", async () => {
     test.setTimeout(180_000);
     const token = await assistantToken();
-    const { accountId, imapUser } = await connectImapAccount(json);
+    const { accountId, imapUser } = await connectImapAccount(json, proxied);
     const emptyTrash = async (confirmation?: string): Promise<Erase> => {
       const response = await fetch(new URL("/mcp", baseUrl()), {
         method: "POST",
@@ -129,7 +144,9 @@ test.describe("An assistant empties Trash", () => {
       named.map((subject) => ({ subject })),
       "Trash",
     );
-    await syncTrash(json, accountId, named.length);
+    await appendMessages(imapUser, [{ subject: "Thrown away" }]);
+    await syncFolder(json, accountId, "Trash", named.length);
+    const thrownAway = await syncFolder(json, accountId, "INBOX", 1);
 
     const asked = await emptyTrash();
     expect(asked).toMatchObject({ erased: 0, confirmation: expect.any(String) });
@@ -138,15 +155,29 @@ test.describe("An assistant empties Trash", () => {
 
     // It is on the server before the erase, and the question did not count it.
     await appendMessages(imapUser, [{ subject: "Later" }], "Trash");
-    expect(await emptyTrash(asked.confirmation)).toMatchObject({ erased: named.length });
-    await waitForServerMailbox(imapUser, "Trash", (subjects) => subjects.length === 1, {
-      what: "only the mail that came later",
+    // This one is on its way at the confirmation and in Trash when the erase runs: its move has to
+    // connect, is cut off, and keeps the account's one connection until it tries again.
+    await proxy("POST", "/cut");
+    await quiet();
+    const { cuts } = await proxy("POST", "/arm?bytes=1");
+    await json("POST", "/messages/delete", { messageIds: thrownAway });
+    await waitFor(
+      () => proxy("GET", "/state"),
+      (state) => state.cuts > cuts,
+      { timeoutMs: 20_000, what: "the move to be cut off" },
+    );
+    expect(await emptyTrash(asked.confirmation)).toMatchObject({
+      erased: named.length,
+      stillArriving: 1,
     });
-    expect(await inTrash()).toEqual(["Later"]);
+    await waitForServerMailbox(imapUser, "Trash", (subjects) => !subjects.includes("Named 1"), {
+      what: "the named mails to be erased",
+    });
+    expect(await inTrash()).toEqual(["Later", "Thrown away"]);
 
-    await syncTrash(json, accountId, 1);
+    await syncFolder(json, accountId, "Trash", 2);
     expect(await emptyTrash(asked.confirmation)).toMatchObject({ erased: 0 });
     await quiet();
-    expect(await inTrash()).toEqual(["Later"]);
+    expect(await inTrash()).toEqual(["Later", "Thrown away"]);
   });
 });
