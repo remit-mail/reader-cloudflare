@@ -53,7 +53,7 @@ import {
 import type { StorageService } from "@remit/storage-service";
 import { type DrizzleSqliteDODatabase, drizzle } from "drizzle-orm/durable-sqlite";
 import migrations from "../../migrations/mail/migrations";
-import { apiConfig } from "../api/config";
+import { apiConfig, COMMAND_LINE_ORIGIN, commandLineConfig } from "../api/config";
 import {
   CALENDAR_FEED_MAX_BYTES,
   CALENDAR_READS_AT_ONCE,
@@ -232,6 +232,7 @@ export class TenantMail extends DurableObject<Env> {
   private readonly db: DrizzleSqliteDODatabase;
   private readonly spamPipeline: SpamPipeline;
   private readonly linkedAttachments: OutboxAttachmentService;
+  private readonly commandLineStorage: StorageService;
   private composed: Composed | null = null;
   private calendarRefresh: Promise<void> = Promise.resolve();
   private bootstrapped: Promise<void> | null = null;
@@ -253,6 +254,7 @@ export class TenantMail extends DurableObject<Env> {
       mailboxLock: new MemoryMailboxLock(),
     };
     this.linkedAttachments = linkedAttachments(env, this.mail, this.storage);
+    this.commandLineStorage = r2Storage(env.MAIL, COMMAND_LINE_ORIGIN);
     void ctx.blockConcurrencyWhile(() => this.prepare());
   }
 
@@ -427,6 +429,34 @@ export class TenantMail extends DurableObject<Env> {
           ),
           operator,
         )(request);
+      }),
+    );
+  }
+
+  /** Serves the command line, never as an operator. Every link in an answer opens without Access. */
+  async commandLineApi(
+    request: Request,
+    identity: UserIdentity,
+    correlationId: string,
+  ): Promise<Response> {
+    const tenantId = identity.sub;
+    return withLogContext({ correlationId, tenantId }, () =>
+      served(async () => {
+        await this.bootstrap(tenantId);
+        const { client } = await this.compose(tenantId);
+        return serveRequest(
+          request,
+          identity,
+          false,
+          {
+            ...client,
+            storage: this.commandLineStorage,
+            outboxAttachment: this.linkedAttachments,
+          },
+          correlationId,
+          "Host",
+          commandLineConfig,
+        );
       }),
     );
   }

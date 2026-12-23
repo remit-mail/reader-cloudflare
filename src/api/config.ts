@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { type MsOAuthOverrides, microsoftTokenService } from "@remit/backend/msoauth";
 import type { ApiConfig } from "@remit/backend/serve";
+import { API_PATH } from "@remit/mcp-server/app";
 import { z } from "zod";
 import { commit } from "../commit";
 import { CALENDAR_FEED_MAX_BYTES, TEXT_MEMORY_BYTES } from "./host-limits";
@@ -57,6 +58,13 @@ export const apiConfig: ApiConfig = {
   responseValidation: "Skip",
   textMemoryBytes: TEXT_MEMORY_BYTES,
   calendarFeedMaxBytes: CALENDAR_FEED_MAX_BYTES,
+};
+
+/** The command line has no Access session, so the links it gets lead through its own door. */
+export const COMMAND_LINE_ORIGIN = `${env.PUBLIC_ORIGIN}${API_PATH}`;
+export const commandLineConfig: ApiConfig = {
+  ...apiConfig,
+  contentDeliveryDomain: COMMAND_LINE_ORIGIN,
 };
 
 export const microsoftTokens = microsoftTokenService(apiConfig.msOAuth);

@@ -1,30 +1,40 @@
 import {
+  API_PATH,
   AUTH_BASE_PATH,
   CONNECTED_APPS_PATH,
   CONSENT_PATH,
   challenge,
   createMcpPages,
   DEVICE_PATH,
+  isApiDoorPath,
   MCP_PATH,
   MCP_SCOPES,
   type McpPrincipal,
   type McpResourceConfig,
 } from "@remit/mcp-server/app";
 import { requireServiceTenant, type Tenant } from "../access";
-import { RATE_LIMIT_PERIOD_SECONDS } from "../api/host-limits";
+import { MCP_BODY_MAX_BYTES, RATE_LIMIT_PERIOD_SECONDS } from "../api/host-limits";
 import { API_ROOT } from "../api/paths";
 import type { Env } from "../env";
-import { rateLimited, unauthorized, withPartition } from "../http";
+import {
+  payloadTooLarge,
+  rateLimited,
+  unauthorized,
+  withinBodyLimit,
+  withPartition,
+} from "../http";
 import { annotateLog, currentCorrelationId, log } from "../log";
 import { tenantMail } from "../stubs";
+import { serveApiDoor } from "./api-door";
 import { mcpAuth, withConnectingIp } from "./auth";
-import { verifyMcpBearer } from "./verify";
+import { bearerOf, verifyMcpBearer } from "./verify";
 
 export const MCP_API_PATH = `${API_ROOT}/mcp`;
 
 const AUTHORIZATION_SERVER_METADATA_PATH = "/.well-known/oauth-authorization-server";
 const PROTECTED_RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
 const RESOURCE_METADATA_PATH = `${PROTECTED_RESOURCE_METADATA_PATH}${MCP_PATH}`;
+const API_METADATA_PATH = `${PROTECTED_RESOURCE_METADATA_PATH}${API_PATH}`;
 
 const PAGE_PATHS: ReadonlySet<string> = new Set([CONSENT_PATH, DEVICE_PATH, CONNECTED_APPS_PATH]);
 
@@ -32,13 +42,12 @@ export const isMcpPagePath = (path: string): boolean => PAGE_PATHS.has(path);
 
 export const isMcpMachinePath = (path: string): boolean =>
   path === MCP_PATH ||
+  isApiDoorPath(path) ||
   path === AUTHORIZATION_SERVER_METADATA_PATH ||
   path === PROTECTED_RESOURCE_METADATA_PATH ||
   path === RESOURCE_METADATA_PATH ||
+  path === API_METADATA_PATH ||
   path.startsWith(`${AUTH_BASE_PATH}/`);
-
-const bearerOf = (request: Request): string | undefined =>
-  /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
 
 const resourceConfig = (env: Env): McpResourceConfig => ({ origin: env.PUBLIC_ORIGIN });
 
@@ -106,7 +115,12 @@ const pages = async (request: Request, env: Env): Promise<Response> =>
     withConnectingIp(request),
   );
 
-export const serveMcpMachine = (request: Request, env: Env): Promise<Response> =>
-  new URL(request.url).pathname === MCP_PATH ? serveBearer(request, env) : pages(request, env);
+export const serveMcpMachine = async (request: Request, env: Env): Promise<Response> => {
+  const { pathname } = new URL(request.url);
+  if (isApiDoorPath(pathname)) return serveApiDoor(request, env);
+  const limited = await withinBodyLimit(request, MCP_BODY_MAX_BYTES);
+  if (limited === undefined) return payloadTooLarge("The request", MCP_BODY_MAX_BYTES);
+  return pathname === MCP_PATH ? serveBearer(limited, env) : pages(limited, env);
+};
 
 export const serveMcpPage = pages;

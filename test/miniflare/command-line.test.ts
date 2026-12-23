@@ -1,0 +1,291 @@
+import { Buffer } from "node:buffer";
+import { Readable } from "node:stream";
+import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
+import { MCP_SCOPES } from "@remit/mcp-server/app";
+import { describe, expect, it } from "vitest";
+import { API_BODY_MAX_BYTES, MCP_BODY_MAX_BYTES } from "../../src/api/host-limits";
+import { toolCall } from "../fixtures/mcp-tool-call";
+import { ORIGIN, personAt, type SignIn, signIn, workerWith } from "../fixtures/sign-in";
+import { accountIn, folderIn, syncFolder } from "../fixtures/tenant-mail";
+
+const FILE = "%PDF a file in a draft.";
+const COPY = "PK a copy of all mail.";
+
+const send = workerWith();
+
+const commandLineOf = (email: string, scopes: readonly string[] = MCP_SCOPES) =>
+  signIn(email, "/mcp/api", scopes);
+
+const bearer = ({ token }: SignIn) => ({ authorization: `Bearer ${token}` });
+
+const json = async (response: Response) => ({
+  status: response.status,
+  body: (await response.json()) as Record<string, unknown>,
+});
+
+/** What the command line sends: the path of the contract, and its token. */
+const callWith =
+  (app: SignIn, through = send) =>
+  (method: string, path: string, body?: unknown) => {
+    const text = JSON.stringify(body);
+    return through(
+      new Request(`${ORIGIN}/mcp/api${path}`, {
+        method,
+        headers: {
+          ...bearer(app),
+          ...(text && { "content-type": "application/json", "content-length": `${text.length}` }),
+        },
+        ...(text && { body: text }),
+      }),
+    );
+  };
+
+const open = (link: string, app: SignIn) => send(new Request(link, { headers: bearer(app) }));
+
+const ask = (app: SignIn, tool: string, args: Record<string, unknown> = {}, through = send) =>
+  through(toolCall(tool, args, bearer(app)));
+
+const resultOf = async (response: Response): Promise<Record<string, unknown>> => {
+  const { result } = (await response.json()) as { result: { content: { text: string }[] } };
+  return JSON.parse(result.content[0]?.text ?? "");
+};
+
+/** A person with a draft that holds a file and with a copy of all their mail, and the links to both. */
+const withFiles = async (email: string) => {
+  const person = await personAt(email);
+  const app = await commandLineOf(email);
+  const call = callWith(app);
+  const answered = async (method: string, path: string, body?: unknown) => {
+    const response = await call(method, path, body);
+    expect(response.status, await response.clone().text()).toBeLessThan(300);
+    return response.json<Record<string, string>>();
+  };
+  const accountId = await person.inObject(({ mail }) => accountIn(mail, person.accountConfigId));
+  const { outboxMessageId = "" } = await answered("POST", "/outbox", {
+    accountId,
+    toAddresses: ["you@example.test"],
+    subject: `The draft of ${email}`,
+    textBody: "See the file.",
+  });
+  const { uploadUrl = "", outboxAttachmentId } = await answered(
+    "POST",
+    `/outbox/${outboxMessageId}/attachments`,
+    { filename: "file.pdf", contentType: "application/pdf", sizeBytes: FILE.length },
+  );
+  const uploaded = await send(
+    new Request(uploadUrl, {
+      method: "PUT",
+      body: FILE,
+      headers: { "content-type": "application/pdf", "content-length": `${FILE.length}` },
+    }),
+  );
+  expect(uploaded.status, await uploaded.text()).toBe(204);
+  const { contentUrl = "" } = await answered(
+    "POST",
+    `/outbox/${outboxMessageId}/attachments/${outboxAttachmentId}/complete`,
+  );
+
+  const { exportId = "" } = await answered("POST", "/me/export");
+  // The archiver doesn't load in the test runner, so the finished copy is stored here.
+  await person.inObject(async ({ mail, storage }) => {
+    const objectKey = await storage.storeExportArchiveStream(
+      person.accountConfigId,
+      exportId,
+      Readable.from([Buffer.from(COPY)]),
+    );
+    await mail.accountExportRequest.update(exportId, { state: "Ready", objectKey });
+  });
+  const { downloadUrl = "" } = await answered("GET", `/me/export/${exportId}`);
+  return {
+    app,
+    call,
+    outboxMessageId,
+    exportId,
+    fileLink: contentUrl,
+    copyLink: downloadUrl,
+  };
+};
+
+describe("the two doors", () => {
+  it("keep each other's tokens out, and a disconnected one", async () => {
+    await personAt("doors@remit.test");
+    const commandLine = await commandLineOf("doors@remit.test");
+    const assistant = await signIn("doors@remit.test", "/mcp", MCP_SCOPES);
+    const listCalendars = (app: SignIn) => callWith(app)("GET", "/calendars");
+
+    expect((await listCalendars(commandLine)).status).toBe(200);
+    expect((await ask(assistant, "list_calendars")).status).toBe(200);
+
+    expect(await json(await listCalendars(assistant))).toEqual({
+      status: 401,
+      body: { code: "unauthorized", message: "The access token is for a different resource" },
+    });
+    expect(await json(await ask(commandLine, "list_calendars"))).toMatchObject({
+      status: 401,
+      body: { error_description: "The access token is for a different resource" },
+    });
+
+    await commandLine.disconnect();
+    expect(await json(await listCalendars(commandLine))).toMatchObject({
+      status: 401,
+      body: { code: "unauthorized" },
+    });
+    expect((await ask(assistant, "list_calendars")).status).toBe(200);
+  });
+
+  it("tell a command line without a token where to sign in", async () => {
+    const refused = await send(new Request(`${ORIGIN}/mcp/api/calendars`));
+    expect(refused.status).toBe(401);
+    const metadata = /resource_metadata="([^"]*)"/.exec(
+      refused.headers.get("www-authenticate") ?? "",
+    )?.[1];
+    expect(await json(await send(new Request(metadata ?? "")))).toMatchObject({
+      status: 200,
+      body: { resource: `${ORIGIN}/mcp/api`, authorization_servers: [ORIGIN] },
+    });
+  });
+});
+
+describe("the links in an answer", () => {
+  it("open with the token of the command line that got them, and with nothing else", async () => {
+    const { app, fileLink, copyLink } = await withFiles("links@remit.test");
+    const assistant = await signIn("links@remit.test", "/mcp", MCP_SCOPES);
+    const sender = await commandLineOf("links@remit.test", ["mail:send"]);
+
+    for (const link of [fileLink, copyLink]) {
+      expect(link).toMatch(`${ORIGIN}/mcp/api/`);
+      expect((await send(new Request(link))).status).toBe(401);
+      expect((await open(link, assistant)).status).toBe(401);
+      expect(await json(await open(link, sender))).toMatchObject({
+        status: 403,
+        body: { code: "forbidden", details: { scope: "mail:read" } },
+      });
+    }
+    expect(await (await open(fileLink, app)).text()).toBe(FILE);
+    const copy = await open(copyLink, app);
+    expect(copy.headers.get("content-type")).toBe("application/zip");
+    expect(await copy.text()).toBe(COPY);
+
+    await app.disconnect();
+    expect((await open(fileLink, app)).status).toBe(401);
+  });
+});
+
+describe("one person's token", () => {
+  it("never reaches the mail or the files of somebody else", async () => {
+    const theirs = await withFiles("one@remit.test");
+    const mine = await withFiles("other@remit.test");
+
+    for (const path of [`/outbox/${theirs.outboxMessageId}`, `/me/export/${theirs.exportId}`]) {
+      expect((await theirs.call("GET", path)).status).toBe(200);
+      expect((await mine.call("GET", path)).status, path).toBe(404);
+    }
+    const { body } = await json(await mine.call("GET", "/outbox"));
+    expect(body.items).toEqual([
+      expect.objectContaining({ subject: "The draft of other@remit.test" }),
+    ]);
+    for (const link of [theirs.fileLink, theirs.copyLink]) {
+      expect((await open(link, theirs.app)).status).toBe(200);
+      expect((await open(link, mine.app)).status, link).toBe(404);
+    }
+  });
+});
+
+describe("the limits", () => {
+  it("count each person's requests at both doors together, and stop nobody else", async () => {
+    await personAt("busy@remit.test");
+    await personAt("calm@remit.test");
+    const busy = await commandLineOf("busy@remit.test");
+    const assistant = await signIn("busy@remit.test", "/mcp", MCP_SCOPES);
+    const calm = await commandLineOf("calm@remit.test");
+    const left = new Map<string, number>();
+    const through = workerWith(async ({ key }) => {
+      left.set(key, (left.get(key) ?? 3) - 1);
+      return { success: (left.get(key) ?? 0) >= 0 };
+    });
+    const calendars = (app: SignIn) => callWith(app, through)("GET", "/calendars");
+    const linkOf = (app: SignIn) => callWith(app, through)("GET", "/content/accounts/x");
+
+    expect((await calendars(busy)).status).toBe(200);
+    expect((await linkOf(busy)).status).toBe(404);
+    expect((await ask(assistant, "list_calendars", {}, through)).status).toBe(200);
+
+    const refused = await calendars(busy);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(await json(refused)).toMatchObject({ status: 429, body: { code: "RateLimited" } });
+    expect((await linkOf(busy)).status).toBe(429);
+    expect((await ask(assistant, "list_calendars", {}, through)).status).toBe(429);
+
+    expect((await calendars(calm)).status).toBe(200);
+  });
+
+  it("refuse a request that is too large at either door and at the sign-in, before a token is read", async () => {
+    const streamed = (bytes: number) =>
+      new Blob([new Uint8Array(bytes)]).stream() as ReadableStream<Uint8Array>;
+    const post = (path: string, bytes: number, declared: boolean) =>
+      send(
+        new Request(`${ORIGIN}${path}`, {
+          method: "POST",
+          body: streamed(bytes),
+          headers: declared ? { "content-length": `${bytes}` } : {},
+        }),
+      );
+
+    for (const [path, limit] of [
+      ["/mcp/api/outbox", API_BODY_MAX_BYTES],
+      ["/mcp", MCP_BODY_MAX_BYTES],
+      ["/auth/oauth2/token", MCP_BODY_MAX_BYTES],
+    ] as const) {
+      expect(await json(await post(path, limit + 1, true)), path).toMatchObject({
+        status: 413,
+        body: { code: "PayloadTooLarge" },
+      });
+      expect((await post(path, limit, true)).status, path).not.toBe(413);
+    }
+    // The API here takes no body without its size, and the assistant's door counts it.
+    expect((await post("/mcp/api/outbox", 1, false)).status).toBe(411);
+    expect((await post("/mcp", MCP_BODY_MAX_BYTES + 1, false)).status).toBe(413);
+    expect((await post("/mcp", MCP_BODY_MAX_BYTES, false)).status).toBe(401);
+  });
+});
+
+describe("erasing", () => {
+  it("waits for a confirmation, for an assistant and for a command line", async () => {
+    const { accountConfigId, inObject, jobs } = await personAt("eraser@remit.test");
+    const call = callWith(await commandLineOf("eraser@remit.test"));
+    const assistant = await signIn("eraser@remit.test", "/mcp", MCP_SCOPES);
+    const server = new FakeImapServer();
+    server.addFolder("Trash");
+    const accountId = await inObject(async (stores) => {
+      const { mail } = stores;
+      const accountId = await accountIn(mail, accountConfigId);
+      const trashId = await folderIn(mail, accountId, "Trash");
+      await mail.mailboxSpecialUse.create(trashId, "Trash");
+      for (const subject of ["first", "second"]) {
+        server.deliver("Trash", eml({ Subject: subject, "Message-ID": `<${subject}@remit.test>` }));
+      }
+      await syncFolder(stores, server, trashId, accountId, accountConfigId);
+      return accountId;
+    });
+    const erases = () => jobs.filter(({ event }) => event.type === "EMPTY_TRASH");
+
+    expect(await resultOf(await ask(assistant, "empty_trash", { accountId }))).toMatchObject({
+      erased: 0,
+      confirmation: expect.any(String),
+    });
+    expect(await json(await call("POST", `/accounts/${accountId}/trash/empty`))).toEqual({
+      status: 400,
+      body: { code: "invalid_request", message: "Invalid request: confirmation is required." },
+    });
+    expect(erases()).toEqual([]);
+
+    const { body } = await json(await call("GET", `/accounts/${accountId}/trash`));
+    expect(body).toMatchObject({ messageCount: 2 });
+    const query = new URLSearchParams({ confirmation: String(body.confirmation) });
+    expect(await json(await call("POST", `/accounts/${accountId}/trash/empty?${query}`))).toEqual({
+      status: 200,
+      body: { deletedCount: 2 },
+    });
+    expect(erases()).toHaveLength(1);
+  });
+});
