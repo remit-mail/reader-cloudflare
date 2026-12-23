@@ -72,6 +72,7 @@ import type {
 } from "../queue/routing";
 import { attemptsOn } from "../queue/routing";
 import { purgeContext } from "./account-purge";
+import { CalendarFeedTurns } from "./calendar-feed-limit";
 import {
   connectImap,
   loadWorkersTransport,
@@ -205,6 +206,19 @@ const mcpDeps = (
     },
   });
 
+const logCalendarFault = (error: unknown): void => {
+  const faults: unknown[] = error instanceof AggregateError ? error.errors : [error];
+  for (const fault of faults) {
+    // The kind of the cause and not its text: a parser quotes the feed, and a feed can hold its own address.
+    const cause = fault instanceof Error ? (fault.cause ?? fault) : fault;
+    log.error("calendar refresh failed", {
+      event: "calendar.refresh",
+      errorKind: errorKindOf(cause),
+      error: messageOf(fault),
+    });
+  }
+};
+
 const served = (serve: () => Promise<Response>): Promise<Response> =>
   withD1Meter(async () => {
     const started = Date.now();
@@ -225,6 +239,7 @@ export class TenantMail extends DurableObject<Env> {
   private readonly linkedAttachments: OutboxAttachmentService;
   private composed: Composed | null = null;
   private calendarRefresh: Promise<void> = Promise.resolve();
+  private readonly calendarFeeds = new CalendarFeedTurns();
   private bootstrapped: Promise<void> | null = null;
   private workersTransport: Promise<WorkersTransport> | null = null;
 
@@ -353,15 +368,18 @@ export class TenantMail extends DurableObject<Env> {
     accessLine: AccessLine,
   ): Promise<Response> {
     await this.bootstrap(mailTenantId);
-    return serveUserRequest(
-      request,
-      identity,
-      operator,
-      this.clientFor((await this.compose(mailTenantId)).client, identity.email),
-      correlationId,
-      { login: this.env.LOGIN_OPERATOR, targetEmail },
-      deriveAccountConfigId(mailTenantId),
-      accessLine,
+    const client = this.clientFor((await this.compose(mailTenantId)).client, identity.email);
+    return this.calendarFeeds.run(() =>
+      serveUserRequest(
+        request,
+        identity,
+        operator,
+        client,
+        correlationId,
+        { login: this.env.LOGIN_OPERATOR, targetEmail },
+        deriveAccountConfigId(mailTenantId),
+        accessLine,
+      ),
     );
   }
 
@@ -617,23 +635,29 @@ export class TenantMail extends DurableObject<Env> {
   // that was read since the person looked, so of looks that pile up only the first reads again.
   private refreshCalendars(tenantId: string, event: CalendarRefresh): void {
     this.calendarRefresh = this.calendarRefresh
-      .then(async () => {
-        const { client } = await this.compose(tenantId);
-        await processAccountFanoutEvent(event, { client });
-      })
-      .catch((error: unknown) => {
-        const faults: unknown[] = error instanceof AggregateError ? error.errors : [error];
-        for (const fault of faults) {
-          // The kind of the cause and not its text: a parser quotes the feed, and a feed can hold its own address.
-          const cause = fault instanceof Error ? (fault.cause ?? fault) : fault;
-          log.error("calendar refresh failed", {
-            event: "calendar.refresh",
-            errorKind: errorKindOf(cause),
-            error: messageOf(fault),
-          });
-        }
-      });
+      .then(() => this.readCalendars(tenantId, event))
+      .catch(logCalendarFault);
     this.ctx.waitUntil(this.calendarRefresh);
+  }
+
+  // Reader stores every feed of one event side by side, so each calendar gets an event of its own.
+  private async readCalendars(tenantId: string, event: CalendarRefresh): Promise<void> {
+    const { client } = await this.compose(tenantId);
+    const { calendarCollection } = client;
+    const calendars = (
+      await calendarCollection.listByAccountConfig(event.accountConfigId)
+    ).values();
+    const readNext = async (): Promise<void> => {
+      for (const calendar of calendars) {
+        const own = { ...calendarCollection, listByAccountConfig: async () => [calendar] };
+        await this.calendarFeeds
+          .run(() =>
+            processAccountFanoutEvent(event, { client: { ...client, calendarCollection: own } }),
+          )
+          .catch(logCalendarFault);
+      }
+    };
+    await Promise.all([readNext(), readNext(), readNext(), readNext()]);
   }
 
   private clientFor(client: RemitClient, operatorEmail: string): RemitClient {
