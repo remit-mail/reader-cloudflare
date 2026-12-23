@@ -35,7 +35,7 @@ export const CONSUMER_SETTINGS = {
 
 // One request for the text of a mail, or for a draft that quotes it, shares the isolate's 128 MB with
 // the sync and send jobs of its tenant.
-export const TEXT_MEMORY_BYTES = 16 * 1024 * 1024;
+export const TEXT_MEMORY_BYTES = 12 * 1024 * 1024;
 
 export const API_BODY_MAX_BYTES = 1024 * 1024;
 
