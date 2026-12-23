@@ -1,6 +1,5 @@
 import { listDurableObjectIds, runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
-import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { afterAll, expect, it, vi } from "vitest";
 import { verifyAccessIdentity } from "../../src/access";
@@ -126,39 +125,15 @@ it("keeps the reason a request is refused", async () => {
 });
 
 it("keeps reader's lines of a request made inside an MCP call", async () => {
-  const { response, lines } = await callTool("get_calendar", { calendarId: "0".repeat(25) });
-  expect(response.status).toBe(200);
-  expect(lines.map(({ message }) => message)).toEqual(
-    expect.arrayContaining(["Request received", "Request completed"]),
-  );
-});
-
-it("keeps reader's lines of a request that goes well on the way in from MCP", async () => {
-  const tenantId = await tenantIdOf();
-  const { response, lines } = await linesOf(() =>
-    TENANT_MAIL.get(TENANT_MAIL.idFromName(tenantId)).personApi(
-      new Request(`${ORIGIN}/api/config`),
-      {
-        kind: "user",
-        accountConfigId: deriveAccountConfigId(tenantId),
-        sub: tenantId,
-        email: "reader@remit.test",
-      },
-      false,
-      tenantId,
-      CALL_ID,
-      "reader@remit.test",
-      "Mcp",
-    ),
-  );
+  const { response, lines } = await callTool("list_calendars", {});
   expect(response.status).toBe(200);
   expect(lines).toEqual([
-    expect.objectContaining({ level: "debug", message: "Request received", path: "/config" }),
+    expect.objectContaining({ level: "debug", message: "Request received", path: "/calendars" }),
     expect.objectContaining({ level: "debug", message: "response", statusCode: 200 }),
     expect.objectContaining({
       level: "info",
       message: "Request completed",
-      path: "/config",
+      path: "/calendars",
       statusCode: 200,
     }),
   ]);
