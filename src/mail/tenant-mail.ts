@@ -90,6 +90,16 @@ import {
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
 import { metered, meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
+import {
+  armRestore,
+  canUndoRestore,
+  checkRestore,
+  lastRestoreOf,
+  type PreparedRestore,
+  type RestoreCheck,
+  type RestorePoint,
+  stopWaitingMails,
+} from "./restore";
 import { schedulerTick } from "./scheduler-tick";
 import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
 import { workersSmtpSocket } from "./smtp-connect";
@@ -235,6 +245,7 @@ export class TenantMail extends DurableObject<Env> {
   private composed: Composed | null = null;
   private calendarRefresh: Promise<void> = Promise.resolve();
   private bootstrapped: Promise<void> | null = null;
+  private restoreSettled: Promise<void> | null = null;
   private workersTransport: Promise<WorkersTransport> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -501,10 +512,14 @@ export class TenantMail extends DurableObject<Env> {
     tenantId: string,
     event: SendMessageEvent,
     correlationId: string,
+    // Last, because an object that still runs the release before this one ignores it.
+    restore?: string,
   ): Promise<void> {
-    return withLogContext({ correlationId, tenantId }, async () =>
-      handleDeadSendMessage(event, (await this.compose(tenantId)).send),
-    );
+    return withLogContext({ correlationId, tenantId }, async () => {
+      const { send } = await this.compose(tenantId);
+      if (this.isFromBeforeRestore(restore)) return;
+      return handleDeadSendMessage(event, send);
+    });
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
@@ -523,8 +538,69 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const composed = await this.compose(tenantId);
-      return schedulerTick(composed.client, composed.process, deriveAccountConfigId(tenantId), now);
+      return schedulerTick(
+        composed.client,
+        composed.process,
+        deriveAccountConfigId(tenantId),
+        now,
+        canUndoRestore(this.ctx.storage),
+      );
     });
+  }
+
+  /** Arms a restore. It happens when this object next starts, also if nobody restarts it. */
+  async armRestore(tenantId: string, point: RestorePoint): Promise<PreparedRestore> {
+    // Arming replaces what tells that an earlier restore happened, so that one is settled first.
+    await this.settleRestore(tenantId);
+    return armRestore(this.ctx.storage, this.env.MAIL, tenantId, point);
+  }
+
+  /** Breaks this very call and every other one that runs. */
+  restart(): void {
+    this.ctx.abort("restarted to put the mail database back");
+  }
+
+  async checkRestore(tenantId: string, attempt: string, startedAt: number): Promise<RestoreCheck> {
+    await this.settleRestore(tenantId);
+    return checkRestore(this.ctx.storage, attempt, startedAt);
+  }
+
+  /** Runs one SELECT for the operator's count. A statement that writes is rolled back. */
+  readRows(query: string, params: readonly string[]): Record<string, SqlStorageValue>[] {
+    const { storage } = this.ctx;
+    return storage.transactionSync(() => {
+      const cursor = storage.sql.exec(query, ...params);
+      const rows = cursor.toArray();
+      if (cursor.rowsWritten > 0) throw new Error("a count may not write");
+      return rows;
+    });
+  }
+
+  // The database only goes back when this object starts, so one answer holds for
+  // its whole life. Every request and every queue job waits for it in compose: a mail
+  // recorded earlier would pass for one that waited, and would stop unsent.
+  private settleRestore(tenantId: string): Promise<void> {
+    if (this.restoreSettled === null) {
+      this.restoreSettled = stopWaitingMails(
+        this.ctx.storage,
+        this.db,
+        this.env.MAIL,
+        tenantId,
+      ).catch((error: unknown) => {
+        this.restoreSettled = null;
+        throw error;
+      });
+    }
+    return this.restoreSettled;
+  }
+
+  // Everything that acts on a send job composes first and then asks this. The mail
+  // of a job from before a restore may have gone out already, and the database forgot it.
+  // Its last try or its dead letter would also fail a mail that the person sent again since.
+  private isFromBeforeRestore(restore: string | undefined): boolean {
+    if (restore === lastRestoreOf(this.ctx.storage)) return false;
+    log.info("send from before a restore dropped", { event: "mail.restore" });
+    return true;
   }
 
   private async dispatch(
@@ -545,6 +621,7 @@ export class TenantMail extends DurableObject<Env> {
       case "mutation":
         return consumeMutation(event, composed.process, attempts);
       case "smtp":
+        if (this.isFromBeforeRestore(envelope.restore)) return;
         return consumeSmtp(event, composed.send, attempts);
     }
   }
@@ -567,6 +644,7 @@ export class TenantMail extends DurableObject<Env> {
   }
 
   private async compose(tenantId: string): Promise<Composed> {
+    await this.settleRestore(tenantId);
     const transport = await this.imapTransport();
     if (this.composed !== null) {
       if (this.composed.tenantId !== tenantId) {
@@ -607,7 +685,9 @@ export class TenantMail extends DurableObject<Env> {
           this.env,
           tenantId,
         ),
-        smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", this.env, tenantId),
+        smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", this.env, tenantId, () =>
+          lastRestoreOf(this.ctx.storage),
+        ),
         body: queueProducer<"Standard", EventOn<"body">>("Standard", this.env, tenantId),
       },
     });

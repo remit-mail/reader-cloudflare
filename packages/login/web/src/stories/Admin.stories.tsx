@@ -137,6 +137,7 @@ export const People: Story = {
         USERS,
         { ok: true, view: CLASSIFIER },
         [{ userId: "person-1", email: "person1@example.com" }],
+        [OPERATOR, "person1@example.com"],
         (email) => email === OPERATOR,
       ),
     ),

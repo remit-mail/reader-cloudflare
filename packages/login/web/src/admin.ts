@@ -31,6 +31,7 @@ const showFlash = (flash: Flash): void => {
     link.textContent = "Report an issue";
     element.append(link);
   }
+  element.scrollIntoView({ block: "center" });
 };
 
 const remember = (flash: Flash): void => {
@@ -85,6 +86,7 @@ const proofFor = async (
 };
 
 const settingsOf = (form: HTMLFormElement): Record<string, unknown> => {
+  if (form.dataset.action === "RestoreMail") return { moment: new FormData(form).get("moment") };
   if (
     form.dataset.action !== "SetClassification" &&
     form.dataset.action !== "SetTenantClassification"
@@ -106,7 +108,7 @@ const settingsOf = (form: HTMLFormElement): Record<string, unknown> => {
 
 const runAction = async (form: HTMLFormElement): Promise<void> => {
   const action = form.dataset.action ?? "";
-  const input = form.querySelector<HTMLInputElement>("input[name=targetEmail]");
+  const input = form.querySelector<HTMLInputElement | HTMLSelectElement>("[name=targetEmail]");
   const targetEmail = input ? input.value : (form.dataset.target ?? "");
   const opened = await postJson("/app/admin/challenge", { action, targetEmail });
   if (opened.status !== 200) {
@@ -132,6 +134,8 @@ const runAction = async (form: HTMLFormElement): Promise<void> => {
     tone: done.status === 200 ? "ok" : "danger",
     message: messageOf(done.body, done.status),
   });
+  // The browser would scroll back down to the form, past the answer, which shows once.
+  history.scrollRestoration = "manual";
   window.location.reload();
 };
 
