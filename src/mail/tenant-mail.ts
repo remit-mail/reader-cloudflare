@@ -19,6 +19,7 @@ import {
 } from "@remit/backend/user-settings-operations";
 import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
+import { MailboxSyncStatus } from "@remit/domain-enums";
 import {
   composeSqliteRepositories,
   SearchIndex,
@@ -437,6 +438,18 @@ export class TenantMail extends DurableObject<Env> {
         ),
       ),
     );
+  }
+
+  // A create in flight is `pending` without a rename target, on an id no other
+  // create gets. False means that this create no longer owns the folder.
+  async failFolderCreate(accountId: string, mailboxId: string): Promise<boolean> {
+    const failed = await this.mail.mailbox.transition(accountId, mailboxId, {
+      from: [MailboxSyncStatus.pending],
+      wherePendingPath: null,
+      to: MailboxSyncStatus.failed,
+      set: { syncFailureReason: "the create was cut off before its result was saved" },
+    });
+    return failed !== null;
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
