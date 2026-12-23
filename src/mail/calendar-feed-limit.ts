@@ -1,11 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { ICalendarStore } from "@remit/data-ports";
 
-// This file and its callers go when reader stores a feed in parts.
-const MAX_BYTES = 1_000_000;
-const MAX_EVENTS = 2000;
-const MAX_REPEATS = 200;
+// Temporary: this file and its callers go when reader stores a feed in parts (remit-mail/reader#1851).
+const MAX_BYTES = 500_000;
+const MAX_EVENTS = 1000;
+// The dates of 200 weekly series, for the two years of each that reader stores.
+const MAX_DATES = 21_000;
 
 const TOO_LARGE = "this calendar is too large for now";
+// What reader makes of a read that fails with TOO_LARGE as its code.
+const READER_REASON = `the feed could not be reached (${TOO_LARGE})`;
 
 type Turn = () => Promise<void>;
 
@@ -30,20 +34,64 @@ export class CalendarFeedTurns {
   }
 }
 
-// Reader puts the code of a failed read in the reason it shows on the calendar.
 const tooLarge = (): Error =>
   new Error(TOO_LARGE, { cause: Object.assign(new Error(TOO_LARGE), { code: TOO_LARGE }) });
 
-// Reader stores a row for each date of a series, so a rule counts for about as many weekly ones.
-const repeatsOf = (rule: string): number =>
-  /FREQ=(?:DAILY|HOURLY|MINUTELY|SECONDLY)/i.test(rule) ? 10 : Math.min(10, rule.split(",").length);
+/** The answer to a request, without the claim that a feed that is too large was not reached. */
+export const withPlainRefusal = async (response: Response): Promise<Response> =>
+  response.status === 400
+    ? new Response((await response.text()).replace(READER_REASON, TOO_LARGE), response)
+    : response;
+
+/** The store a refresh writes to, with the same correction for the reason on a calendar. */
+export const withPlainReason = (store: ICalendarStore): ICalendarStore => ({
+  repos: store.repos,
+  commit: (writes) =>
+    store.commit(
+      writes.map((write) =>
+        write.kind === "UpdateCollection" && write.patch.subscriptionError === READER_REASON
+          ? { ...write, patch: { ...write.patch, subscriptionError: TOO_LARGE } }
+          : write,
+      ),
+    ),
+});
+
+const MAX_DATES_OF_ONE_SERIES = 1000;
+const WEEKLY_DATES = 105;
+const DATES = new Map([
+  ["YEARLY", 2],
+  ["MONTHLY", 24],
+  ["WEEKLY", WEEKLY_DATES],
+  ["DAILY", 730],
+]);
+
+// About how many dates reader stores for a rule, rounded up where the rule is not a common one.
+const datesOf = (line: string): number => {
+  const parts = new Map(
+    line
+      .trim()
+      .toUpperCase()
+      .replace(/^RRULE[^:]*:/, "")
+      .split(";")
+      .map((part) => part.split("=") as [string, string | undefined]),
+  );
+  const lists = [...parts.values()].reduce((all, list = "") => all * list.split(",").length, 1);
+  const everyWeek = /(?:^|,)[A-Z]/.test(parts.get("BYDAY") ?? "") && !parts.has("BYSETPOS");
+  const everyMonth = parts.has("BYMONTHDAY") && !parts.has("BYMONTH");
+  const dates = Math.max(
+    DATES.get(parts.get("FREQ") ?? "") ?? MAX_DATES_OF_ONE_SERIES,
+    everyWeek ? WEEKLY_DATES : 0,
+    everyMonth ? 24 : 0,
+  );
+  return Math.min(MAX_DATES_OF_ONE_SERIES, dates * lists);
+};
 
 /** Passes a feed on and fails as soon as it is over a limit. */
 export const calendarFeedLimit = (turn?: Turn): TransformStream<Uint8Array, Uint8Array> => {
   const decoder = new TextDecoder("latin1");
   let bytes = 0;
   let events = 0;
-  let repeats = 0;
+  let dates = 0;
   let inEvent = false;
   let rest = "\n";
   const count = (chunk: Uint8Array): void => {
@@ -59,7 +107,7 @@ export const calendarFeedLimit = (turn?: Turn): TransformStream<Uint8Array, Uint
         events += 1;
         inEvent = true;
       } else if (/^\nEND/i.test(line)) inEvent = false;
-      else if (inEvent) repeats += repeatsOf(line);
+      else if (inEvent) dates += /^\nRDATE/i.test(line) ? line.split(",").length : datesOf(line);
     }
   };
   return new TransformStream({
@@ -67,7 +115,7 @@ export const calendarFeedLimit = (turn?: Turn): TransformStream<Uint8Array, Uint
       bytes += chunk.byteLength;
       if (bytes > MAX_BYTES) throw tooLarge();
       count(chunk);
-      if (events > MAX_EVENTS || repeats > MAX_REPEATS) throw tooLarge();
+      if (events > MAX_EVENTS || dates > MAX_DATES) throw tooLarge();
       controller.enqueue(chunk);
     },
     flush: () => turn?.(),

@@ -7,6 +7,7 @@ import {
 } from "@remit/account-worker/process";
 import { createClient } from "@remit/api-http-client/client/index.js";
 import type { UpdateUserSettingsInput, UserSettingsResponse } from "@remit/api-openapi-types";
+import { readSubscribedCalendars } from "@remit/backend/calendar-refresh";
 import type { RemitClient } from "@remit/backend/client";
 import { createRemitClient, type RemitClientDeps } from "@remit/backend/create-remit-client";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
@@ -19,7 +20,7 @@ import {
 } from "@remit/backend/user-settings-operations";
 import { type QueueMessage, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MailboxSyncStatus } from "@remit/domain-enums";
+import { CalendarSource, MailboxSyncStatus } from "@remit/domain-enums";
 import {
   composeSqliteRepositories,
   SearchIndex,
@@ -72,7 +73,7 @@ import type {
 } from "../queue/routing";
 import { attemptsOn } from "../queue/routing";
 import { purgeContext } from "./account-purge";
-import { CalendarFeedTurns } from "./calendar-feed-limit";
+import { CalendarFeedTurns, withPlainReason, withPlainRefusal } from "./calendar-feed-limit";
 import {
   connectImap,
   loadWorkersTransport,
@@ -369,7 +370,7 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<Response> {
     await this.bootstrap(mailTenantId);
     const client = this.clientFor((await this.compose(mailTenantId)).client, identity.email);
-    return this.calendarFeeds.run(() =>
+    const response = await this.calendarFeeds.run(() =>
       serveUserRequest(
         request,
         identity,
@@ -381,6 +382,7 @@ export class TenantMail extends DurableObject<Env> {
         accessLine,
       ),
     );
+    return withPlainRefusal(response);
   }
 
   async readUserSettings(tenantId: string): Promise<UserSettingsResponse> {
@@ -640,20 +642,27 @@ export class TenantMail extends DurableObject<Env> {
     this.ctx.waitUntil(this.calendarRefresh);
   }
 
-  // Reader stores every feed of one event side by side, so each calendar gets an event of its own.
-  private async readCalendars(tenantId: string, event: CalendarRefresh): Promise<void> {
+  // Reader stores all the feeds it is given side by side, so it is given one calendar at a time.
+  private async readCalendars(
+    tenantId: string,
+    { accountConfigId, requestedAt }: CalendarRefresh,
+  ): Promise<void> {
     const { client } = await this.compose(tenantId);
-    const { calendarCollection } = client;
-    const calendars = (
-      await calendarCollection.listByAccountConfig(event.accountConfigId)
-    ).values();
+    const store = withPlainReason(client.calendarStore);
+    const collections = await client.calendarCollection.listByAccountConfig(accountConfigId);
+    const waiting = collections
+      .filter(
+        ({ source, subscriptionEnabled, subscriptionCheckedAt }) =>
+          source === CalendarSource.Subscribed &&
+          subscriptionEnabled &&
+          subscriptionCheckedAt < requestedAt,
+      )
+      .values();
+    const now = Math.max(Date.now(), requestedAt);
     const readNext = async (): Promise<void> => {
-      for (const calendar of calendars) {
-        const own = { ...calendarCollection, listByAccountConfig: async () => [calendar] };
+      for (const calendar of waiting) {
         await this.calendarFeeds
-          .run(() =>
-            processAccountFanoutEvent(event, { client: { ...client, calendarCollection: own } }),
-          )
+          .run(() => readSubscribedCalendars(store, [calendar], now, logger))
           .catch(logCalendarFault);
       }
     };

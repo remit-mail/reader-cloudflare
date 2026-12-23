@@ -32,15 +32,20 @@ const zone = (index: number): string =>
     "",
   ].join("\r\n");
 
+const text = `DESCRIPTION:${"text ".repeat(1100)}`;
+
 const FEEDS = {
   small: () => calendar(events(1)),
   zones: () =>
-    calendar(Array.from({ length: 201 }, (_, index) => zone(index)).join("") + events(1)),
-  bytes: () => calendar(events(100, `DESCRIPTION:${"text ".repeat(2100)}`)),
-  events: () => calendar(events(2001)),
+    calendar(Array.from({ length: 501 }, (_, index) => zone(index)).join("") + events(1)),
+  birthdays: () => calendar(events(400, "RRULE:FREQ=YEARLY")),
+  monthly: () => calendar(events(200, "RRULE:FREQ=MONTHLY;COUNT=2;BYDAY=2TU")),
+  bytes: () => calendar(events(100, text)),
+  events: () => calendar(events(1001)),
   weekly: () => calendar(events(201, "RRULE:FREQ=WEEKLY;COUNT=2")),
   weekdays: () => calendar(events(41, "RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO,TU,W\r\n E,TH,FR")),
-  daily: () => calendar(events(21, "RRULE:FREQ=DAILY;COUNT=2")),
+  mondays: () => calendar(events(201, "RRULE:FREQ=MONTHLY;COUNT=2;BYDAY=MO")),
+  daily: () => calendar(events(29, "RRULE:FREQ=DAILY;COUNT=2")),
 };
 
 const read = new Set<string>();

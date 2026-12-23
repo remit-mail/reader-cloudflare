@@ -7,7 +7,7 @@ import { CalendarFeedTurns, calendarFeedLimit } from "../../src/mail/calendar-fe
 
 const SECRET = "private-stand-in";
 const TOO_LARGE = "this calendar is too large for now";
-const LARGE = ["bytes", "events", "weekly", "weekdays", "daily"];
+const LARGE = ["bytes", "events", "weekly", "weekdays", "mondays", "daily"];
 const bindings = testEnv as unknown as Env;
 
 const addressOf = (feed: string) => `https://calendar.example/${feed}/${SECRET}/basic.ics`;
@@ -68,11 +68,15 @@ it("refuses to add a calendar over a limit", async () => {
   for (const feed of LARGE) {
     const refused = await subscribe(feed);
     expect(refused.status, feed).toBe(400);
-    expect((await refused.json<{ message: string }>()).message, feed).toContain(TOO_LARGE);
+    expect((await refused.json<{ message: string }>()).message, feed).toBe(
+      `the calendar was not created: ${TOO_LARGE}`,
+    );
   }
 
   expect(await subscribed()).toEqual([]);
-  expect((await subscribe("zones")).status).toBe(200);
+  for (const feed of ["zones", "birthdays", "monthly"]) {
+    expect((await subscribe(feed)).status, feed).toBe(200);
+  }
   expect(logged().filter((line) => line.includes(SECRET))).toEqual([]);
 }, 30_000);
 
@@ -90,9 +94,7 @@ it("keeps the events of a calendar that grew over a limit, and says why it was n
     expect(read.every((one) => (one.subscriptionCheckedAt ?? 0) >= requestedAt)).toBe(true);
   }, 20_000);
   for (const { displayName, subscriptionError } of await subscribed()) {
-    expect(subscriptionError, displayName).toEqual(
-      displayName === "small" ? "" : expect.stringContaining(TOO_LARGE),
-    );
+    expect(subscriptionError, displayName).toBe(displayName === "small" ? "" : TOO_LARGE);
   }
   expect(await events()).toHaveLength(added.length);
   expect(logged().filter((line) => line.includes(SECRET))).toEqual([]);
@@ -116,7 +118,7 @@ it("stops reading once a feed is over a limit", async () => {
   );
 
   expect(stopped).toBe(true);
-  expect(sent).toBeLessThan(1_500_000);
+  expect(sent).toBeLessThan(1_000_000);
 });
 
 it("hands a feed over once the one before it is stored", async () => {
