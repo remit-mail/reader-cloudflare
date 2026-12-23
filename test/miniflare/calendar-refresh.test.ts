@@ -15,14 +15,14 @@ const bindings = testEnv as unknown as Env;
 
 const addressOf = (feed: string) => `https://calendar.example/${feed}/${SECRET}/basic.ics`;
 
-const calendar = (summary: string) =>
+const calendar = (summary: string, stamp = "20261201T000000Z") =>
   [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//Example//Published Calendar//EN",
     "BEGIN:VEVENT",
     "UID:ferry@calendar.example",
-    "DTSTAMP:20261201T000000Z",
+    `DTSTAMP:${stamp}`,
     "DTSTART:20261208T070000Z",
     "DTEND:20261208T080000Z",
     `SUMMARY:${summary}`,
@@ -161,3 +161,33 @@ it("reads a feed once more for all looks that come in while it is read", async (
   }, 10_000);
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it("reads a subscribed calendar again only when it changed", async () => {
+  const { subscribe, refresh, calendars, summaries } = await person("once-read@remit.test");
+  let feed = calendar("Ferry crossing");
+  vi.stubGlobal("fetch", async () => new Response(feed));
+  const { calendarId } = await subscribe("unchanged");
+  const refreshed = async () => {
+    const requestedAt = await refresh();
+    await vi.waitFor(async () => {
+      const read = (await calendars()).find((one) => one.calendarId === calendarId);
+      expect(read?.subscriptionCheckedAt).toBeGreaterThanOrEqual(requestedAt);
+    }, 10_000);
+  };
+  await refreshed();
+  expect(await summaries()).toEqual(["Ferry crossing"]);
+  // Reading the feed in full would put the event back.
+  await bindings.DB.batch(
+    ["calendar_event_index", "calendar_object"].map((table) =>
+      bindings.DB.prepare(`DELETE FROM ${table} WHERE calendar_id = ?`).bind(calendarId),
+    ),
+  );
+
+  feed = calendar("Ferry crossing", "20261202T000000Z");
+  await refreshed();
+  expect(await summaries()).toEqual([]);
+
+  feed = calendar("Ferry crossing, one hour later");
+  await refreshed();
+  expect(await summaries()).toEqual(["Ferry crossing, one hour later"]);
+}, 30_000);
