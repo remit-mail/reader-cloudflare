@@ -1,5 +1,6 @@
 import { webClientPreset } from "@remit/web-client/vite-preset";
 import { defineConfig } from "vite";
+import { addCalendarSizeHint } from "../../npm-scripts/calendar-size-hint.ts";
 import { copyMcpPageAssets } from "../../npm-scripts/mcp-pages.ts";
 import { QUOTE_MAX_BYTES } from "../../src/api/host-limits.ts";
 import { commit } from "../../src/commit.ts";
@@ -12,7 +13,10 @@ export default defineConfig(
     pwa: {
       enabled: true,
       navigationDenylist,
-      beforePrecache: copyMcpPageAssets,
+      beforePrecache: async (outDir) => {
+        await copyMcpPageAssets(outDir);
+        addCalendarSizeHint(outDir);
+      },
     },
     runtimeConfig: {
       apiUrl: "/api",
