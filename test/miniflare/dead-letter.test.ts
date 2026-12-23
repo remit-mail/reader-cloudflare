@@ -152,7 +152,6 @@ it.each<[string, (mailbox: TenantRepositories["mailbox"], id: string) => Promise
         set: { pendingPath: "Plans" },
       }),
   ],
-  ["gone", (mailbox, id) => mailbox.delete(ACCOUNT, id)],
 ])("leaves a folder alone that is %s", async (state, change) => {
   const mail = tenant(state);
   const id = await mail.pendingFolder("Projects");

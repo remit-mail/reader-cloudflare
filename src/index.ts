@@ -59,7 +59,7 @@ import {
   oauthRefused,
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
-import { parkDeadLetter, settleDeadLetter } from "./queue/dead-letter";
+import { parkDeadLetter } from "./queue/dead-letter";
 import {
   FAMILY_OF,
   parseEnvelope,
@@ -168,9 +168,13 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
   );
   if (parsed.ok) {
     const { envelope } = parsed;
-    // One store being down must not keep the other from its write.
+    const { tenantId, event } = envelope;
+    // The last delivery of a folder create can die before it writes its outcome,
+    // and nothing after the dead letter would settle the folder. One store being
+    // down must not keep the other from its write.
     const results = await Promise.allSettled([
-      settleDeadLetter(env, envelope),
+      event.type === "MAILBOX_CREATE" &&
+        tenantMail(env, tenantId).failFolderCreate(event.accountId, event.mailboxId),
       parkDeadLetter(env.DB, message.id, message.attempts, envelope),
     ]);
     const failure = results.find((result) => result.status === "rejected");
@@ -178,8 +182,8 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
       log.error("dead letter failed", {
         ...seen,
         event: "queue.dlq.failed",
-        type: envelope.event.type,
-        tenantId: envelope.tenantId,
+        type: event.type,
+        tenantId,
         correlationId: envelope.correlationId,
         errorKind: errorKindOf(failure.reason),
         error: messageOf(failure.reason),

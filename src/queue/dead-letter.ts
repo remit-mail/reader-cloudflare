@@ -1,7 +1,5 @@
 import { openAppDb } from "../db/client";
 import { deadLetters } from "../db/schema";
-import type { Env } from "../env";
-import { tenantMail } from "../stubs";
 import type { QueueEnvelope } from "./routing";
 
 const ID_FIELD = /Ids?$/;
@@ -27,14 +25,4 @@ export const parkDeadLetter = async (
       body: JSON.stringify(idsOf(envelope)),
     })
     .onConflictDoNothing();
-};
-
-// The last delivery of a folder create can die before it writes its outcome, and
-// nothing after the dead letter would settle the folder.
-export const settleDeadLetter = async (
-  env: Env,
-  { tenantId, event }: QueueEnvelope,
-): Promise<void> => {
-  if (event.type !== "MAILBOX_CREATE") return;
-  await tenantMail(env, tenantId).failFolderCreate(event.accountId, event.mailboxId);
 };
