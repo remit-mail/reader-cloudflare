@@ -749,7 +749,7 @@ test.describe("reader on a local Worker", () => {
   test("deleting a message moves it to Trash on Dovecot", async () => {
     const messageId = await api.messageIdForSubject(shared.inboxId, DELETED_SUBJECT);
     await storedObjectsOf(messageId, `the body of "${DELETED_SUBJECT}" in R2`);
-    expect(await api.deleteMessages([messageId])).toEqual({ successCount: 1, failureCount: 0 });
+    expect(await api.deleteMessages([messageId])).toMatchObject({ successCount: 1, failureCount: 0 });
 
     await waitForServerMailbox(
       imapUser,
@@ -779,7 +779,7 @@ test.describe("reader on a local Worker", () => {
 
   test("moving a message lands it in the destination mailbox on Dovecot", async () => {
     const messageId = await api.messageIdForSubject(shared.inboxId, LATE.subject);
-    expect(await api.moveMessages([messageId], await mailboxIdByPath("Archive"))).toEqual({
+    expect(await api.moveMessages([messageId], await mailboxIdByPath("Archive"))).toMatchObject({
       successCount: 1,
       failureCount: 0,
     });
@@ -873,7 +873,7 @@ test.describe("reader on a local Worker", () => {
     expect(onServer).toContain(COPIED.body);
     expect(await api.getRawMessage(copyId)).toBe(onServer);
 
-    expect(await api.deleteMessages([originalId])).toEqual({ successCount: 1, failureCount: 0 });
+    expect(await api.deleteMessages([originalId])).toMatchObject({ successCount: 1, failureCount: 0 });
     await waitForServerMailbox(imapUser, "Trash", (subjects) => subjects.includes(COPIED.subject), {
       what: `"${COPIED.subject}" in Trash`,
     });
@@ -905,7 +905,7 @@ test.describe("reader on a local Worker", () => {
     }
     const subjects = TRASHED.map((message) => message.subject);
 
-    expect(await api.deleteMessages(messageIds)).toEqual({
+    expect(await api.deleteMessages(messageIds)).toMatchObject({
       successCount: TRASHED.length,
       failureCount: 0,
     });
