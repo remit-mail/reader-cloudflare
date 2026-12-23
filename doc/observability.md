@@ -59,7 +59,7 @@ Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dash
 | `indexed`                     | number         | `search index filled`, `search.wait`                       | Messages in the new search index so far; the fill of a tenant is done at `search index filled`                                                       |
 | `reason`                      | string         | `image.refused`                                            | Why the image proxy refused an image; the values are in `docs/external-image-proxy.md`                                                               |
 
-`tenantMs` and `tenantD1Queries` come with TenantMail's answer, so a request on which TenantMail threw has neither. A content read has neither as well, also when it asked TenantMail for a missing part.
+`tenantMs` and `tenantD1Queries` come with TenantMail's answer to an API, calendar feed or MCP request. A request that the Worker refused or on which TenantMail threw has neither. Nor has a content read, even one that asked TenantMail for a missing part.
 
 The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` on the invocation.
 
