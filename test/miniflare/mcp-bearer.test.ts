@@ -14,6 +14,7 @@ import { verifyMcpBearer } from "../../src/mcp/verify";
 import { OperatorSettings } from "../../src/operator-settings";
 import { tenantOfFeedToken } from "../../src/tenant-directory";
 import { enrolTenant, tenantOfEmail } from "../../src/tenant-email";
+import { toolCall } from "../fixtures/mcp-tool-call";
 import { login } from "../fixtures/operator-worker";
 
 const ORIGIN = "http://localhost";
@@ -217,26 +218,6 @@ describe("MCP connector token", () => {
     expect(await tenantOfFeedToken(db, "agent-feed", env.AGENT_TENANT)).toBe(AGENT);
   });
 });
-
-const toolCall = (
-  name: string,
-  args: Record<string, unknown>,
-  headers: Record<string, string>,
-): Request =>
-  new Request(`${ORIGIN}/mcp`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      ...headers,
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
 
 describe("MCP tools that call the API", () => {
   it("reach it from the calendar tools and the operator tools", async () => {
