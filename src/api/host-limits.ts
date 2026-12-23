@@ -33,6 +33,10 @@ export const CONSUMER_SETTINGS = {
   fanout: { maxBatchSize: 10, maxBatchTimeoutSeconds: 0, maxConcurrency: "Auto" },
 } as const satisfies Record<QueueFamily, ConsumerSettings>;
 
+// One request for the text of a mail, or for a draft that quotes it, shares the isolate's 128 MB with
+// the sync and send jobs of its tenant.
+export const TEXT_MEMORY_BYTES = 16 * 1024 * 1024;
+
 export const API_BODY_MAX_BYTES = 1024 * 1024;
 
 // Workers rate limits count per period; wrangler.jsonc sets every ratelimits binding to this period.
