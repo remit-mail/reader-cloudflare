@@ -4,7 +4,7 @@ import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { personSettingsRoute, serveUserRequest } from "../../src/api/serve";
 import type { Env } from "../../src/env";
-import { TenantMail as DeployedTenantMail } from "../../src/mail/tenant-mail";
+import { TenantMail as ProductionTenantMail } from "../../src/mail/tenant-mail";
 import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
 import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
 import { classificationDefaultStore } from "../../src/operator-settings";
@@ -59,14 +59,15 @@ const login = {
   },
 };
 
-/** The deployed class, with the bindings the test config cannot declare. */
-export class TenantMail extends DeployedTenantMail {
-  constructor(ctx: DurableObjectState, env: Env & TestEnv) {
+/** The production object, on the bindings a local Worker cannot declare. */
+export class TenantMail extends ProductionTenantMail {
+  constructor(ctx: DurableObjectState, env: TestEnv) {
     super(ctx, {
       ...env,
-      MASTER_KEY: workerEnv(env).MASTER_KEY,
-      LOGIN_OPERATOR: login as unknown as Env["LOGIN_OPERATOR"],
-    });
+      ...workerEnv(env),
+      PUBLIC_ORIGIN: "http://localhost",
+      LOGIN_OPERATOR: login,
+    } as unknown as Env);
   }
 }
 

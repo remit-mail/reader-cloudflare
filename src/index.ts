@@ -71,7 +71,7 @@ import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
 import { tenantOfFeedToken } from "./tenant-directory";
-import { enrolTenant } from "./tenant-email";
+import { enrolTenant, recordIdentity, tenantOf } from "./tenant-email";
 
 export { TenantMail as TenantMailV3 } from "./mail/tenant-mail";
 export { OperatorSettings } from "./operator-settings";
@@ -218,12 +218,11 @@ const serveApi: Serve<Tenant> = async (request, env, tenant) => {
   );
 };
 
-const admitted = async <Caller>(
+const admitted = async (
   request: Request,
   env: Env,
   path: string,
-  callerOf: (identity: VerifiedIdentity) => Promise<Caller>,
-  serve: Serve<Caller>,
+  answer: (identity: VerifiedIdentity) => Promise<Response>,
 ): Promise<Response> => {
   if (crossOriginWrite(request)) {
     log.warn("cross-origin write refused", { path });
@@ -234,8 +233,17 @@ const admitted = async <Caller>(
     log.warn("access denied", { path, reason: result.reason });
     return unauthorized(result.reason);
   }
-  const { tenantId } = result.identity;
-  const caller = await callerOf(result.identity);
+  return answer(result.identity);
+};
+
+const limited = async <Caller extends VerifiedIdentity | Tenant>(
+  request: Request,
+  env: Env,
+  path: string,
+  caller: Caller,
+  serve: Serve<Caller>,
+): Promise<Response> => {
+  const { tenantId } = caller;
   // A client error beacon logs no identity, so its lines carry no tenant.
   if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId });
   const { success } = await env.TENANT_RATE_LIMIT.limit({ key: tenantId });
@@ -249,7 +257,25 @@ const authenticated = (
   path: string,
   serve: Serve<Tenant>,
 ): Promise<Response> =>
-  admitted(request, env, path, (identity) => enrolTenant(env.DB, identity), serve);
+  admitted(request, env, path, async (identity) =>
+    limited(request, env, path, await enrolTenant(env.DB, identity), serve),
+  );
+
+// Records who asks beside the read and answers when both are done. A write would
+// stay done when the record fails, so the work awaits `recorded` before it makes one.
+const authenticatedRead = (
+  request: Request,
+  env: Env,
+  path: string,
+  serveBeside: (recorded: Promise<void>) => Serve<Tenant>,
+): Promise<Response> =>
+  admitted(request, env, path, async (identity) => {
+    const recorded = recordIdentity(env.DB, identity);
+    const answered = limited(request, env, path, tenantOf(identity), serveBeside(recorded));
+    await Promise.allSettled([recorded, answered]);
+    await recorded;
+    return answered;
+  });
 
 // For a route that touches no storage: it does not record who asks, and its
 // handler gets no Tenant to open a mail object with.
@@ -258,7 +284,13 @@ const verifiedOnly = (
   env: Env,
   path: string,
   serve: Serve<VerifiedIdentity>,
-): Promise<Response> => admitted(request, env, path, async (identity) => identity, serve);
+): Promise<Response> =>
+  admitted(request, env, path, (identity) => limited(request, env, path, identity, serve));
+
+const contentBeside =
+  (recorded?: Promise<void>): Serve<Tenant> =>
+  async (request, env, tenant) =>
+    withPartition(await serveContent(request, env, tenant, recorded), tenant.accountConfigId);
 
 const servePublic = (request: Request, env: Env, tenantId: string): Promise<Response> => {
   annotateLog({ tenantId });
@@ -343,9 +375,9 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     return authenticated(request, env, url.pathname, serveApi);
   }
   if (isContentPath(url.pathname)) {
-    return authenticated(request, env, url.pathname, async (request, env, tenant) =>
-      withPartition(await serveContent(request, env, tenant), tenant.accountConfigId),
-    );
+    return request.method === "GET"
+      ? authenticatedRead(request, env, url.pathname, contentBeside)
+      : authenticated(request, env, url.pathname, contentBeside());
   }
   if (isExportPath(url.pathname)) {
     return authenticated(request, env, url.pathname, serveContent);
