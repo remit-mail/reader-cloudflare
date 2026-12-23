@@ -10,6 +10,7 @@ import {
   type InputProps,
   PasswordInput,
 } from "@remit/ui/auth";
+import { TriangleAlert } from "@remit/ui/icons";
 import { type ReactNode, useState } from "react";
 import { reportUrl } from "./api";
 
@@ -104,7 +105,9 @@ export const Notice = ({
   <Banner
     variant={tone === "danger" ? "destructive" : "default"}
     role={tone === "info" || tone === "success" ? "status" : "alert"}
+    className={tone === "warning" ? "*:[svg]:text-warning" : undefined}
   >
+    {tone === "warning" ? <TriangleAlert aria-hidden="true" /> : null}
     <AlertTitle>{title}</AlertTitle>
     {children || report !== undefined ? (
       <AlertDescription>

@@ -2,11 +2,11 @@ import { createExecutionContext } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { describe, expect, it } from "vitest";
-import { requireTenant } from "../../src/access";
+import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { OperatorSettings } from "../../src/operator-settings";
-import { emailOfTenant, recordTenantEmail } from "../../src/tenant-email";
+import { emailOfTenant, enrolTenant, recordTenantEmail } from "../../src/tenant-email";
 
 const db = (testEnv as unknown as { DB: D1Database }).DB;
 
@@ -35,13 +35,17 @@ const addFeedToken = (accountConfigId: string): Promise<D1Result> =>
 describe("tenant email join", () => {
   it("finds the mail tenant of a person admitted by Access", async () => {
     const email = `Person-${crypto.randomUUID()}@remit.test`;
-    const admitted = await requireTenant(new Request("http://localhost/api/me"), workerEnv(email));
-    if (!admitted.ok) throw new Error(admitted.reason);
+    const verified = await verifyAccessIdentity(
+      new Request("http://localhost/api/me"),
+      workerEnv(email),
+    );
+    if (!verified.ok) throw new Error(verified.reason);
+    const { tenantId } = await enrolTenant(db, verified.identity);
     await db
       .prepare(
         "INSERT INTO tenant_key (tenant_id, key_version, wrapped_key, iv) VALUES (?, 1, ?, ?)",
       )
-      .bind(admitted.tenant.tenantId, new Uint8Array(32), new Uint8Array(12))
+      .bind(tenantId, new Uint8Array(32), new Uint8Array(12))
       .run();
 
     const settings = operatorSettings();
