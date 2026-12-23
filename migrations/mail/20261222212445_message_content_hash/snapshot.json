@@ -1,8 +1,8 @@
 {
-  "id": "0e68d61f-ce8d-4fde-bf73-41ed6a855502",
-  "prevIds": ["fb7ffd80-007a-4ce0-907d-417fdcaeec62"],
   "version": "7",
   "dialect": "sqlite",
+  "id": "c2acc4b1-f08e-47e1-b1a1-3c5ab8197ecb",
+  "prevIds": ["68512427-f7f4-412a-851c-9e5a24299f03"],
   "ddl": [
     {
       "name": "address",
@@ -4561,6 +4561,36 @@
       ],
       "isUnique": false,
       "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "thread_message",
+      "name": "thread_message_unread_by_mailbox",
+      "columns": [
+        {
+          "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "mailbox_id",
+          "isExpression": false
+        },
+        {
+          "value": "thread_id",
+          "isExpression": false
+        },
+        {
+          "value": "from_email",
+          "isExpression": false
+        },
+        {
+          "value": "is_deleted",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "is_read = false",
       "origin": "manual",
       "entityType": "indexes"
     },
