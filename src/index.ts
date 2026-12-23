@@ -221,9 +221,9 @@ type Serve<Caller> = (request: Request, env: Env, caller: Caller) => Promise<Res
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // Access sends its cookie on cross-site requests, so a browser write must come
-// from this origin. A request without Origin goes on to authentication. The MCP
-// pages render no-referrer, so their own form posts send Origin: null; only
-// Sec-Fetch-Site, which no page can set, tells those from an opaque cross-site origin.
+// from this origin. A request without Origin goes on to authentication. An MCP
+// page opened before its referrer policy became same-origin posts Origin: null; only
+// Sec-Fetch-Site, which no page can set, tells that from an opaque cross-site origin.
 const crossOriginWrite = (request: Request): boolean => {
   if (SAFE_METHODS.has(request.method)) return false;
   const origin = request.headers.get("origin");

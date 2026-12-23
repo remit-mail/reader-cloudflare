@@ -160,6 +160,17 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
       null,
     retrieveBodyPart: (accountConfigId, accountId, messageId, partPath) =>
       read(buildBodyPartKey(accountConfigId, accountId, messageId, partPath)),
+    retrieveBodyPartWithin: async (accountConfigId, accountId, messageId, partPath, maxBytes) => {
+      const object = await bucket.get(
+        buildBodyPartKey(accountConfigId, accountId, messageId, partPath),
+      );
+      if (object === null) return { state: "Missing" };
+      if (object.size > maxBytes) {
+        await object.body.cancel();
+        return { state: "TooLarge" };
+      }
+      return { state: "Stored", content: Buffer.from(await object.arrayBuffer()) };
+    },
     storeOutboxAttachment: ({
       accountConfigId,
       accountId,

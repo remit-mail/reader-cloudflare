@@ -2,7 +2,7 @@ import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MCP_OPERATOR_SCOPE, MCP_SCOPES } from "@remit/mcp-server/app";
+import { deviceLogin, MCP_OPERATOR_SCOPE, MCP_SCOPES } from "@remit/mcp-server/app";
 import { describe, expect, it, vi } from "vitest";
 import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
@@ -298,6 +298,51 @@ describe("MCP tools that call the API", () => {
   });
 });
 
+describe("MCP device login", () => {
+  it("gives a working token to the person Access names, once they approve the code", async () => {
+    const env = workerEnv();
+    // Registrations are limited per address, and the other tests here have none.
+    const send = (request: Request) => {
+      request.headers.set("cf-connecting-ip", "192.0.2.2");
+      return worker.fetch(request, env);
+    };
+    const page = (path: string, init: RequestInit = {}) =>
+      send(
+        new Request(new URL(path, ORIGIN), {
+          ...init,
+          headers: { "x-dev-identity": OWNER, ...init.headers },
+        }),
+      );
+    let link = "";
+    const login = await deviceLogin(ORIGIN, {
+      fetch: (input, init) => send(new Request(input, init)),
+      print: (line) => {
+        link = /go straight to (\S+)/.exec(line)?.[1] ?? link;
+      },
+      // The command line waits here before it asks for the token; the person approves now.
+      sleep: async () => {
+        expect((await page(link)).status).toBe(200);
+        const approved = await page("/device", {
+          method: "POST",
+          headers: { origin: ORIGIN },
+          body: new URLSearchParams({
+            user_code: new URL(link).searchParams.get("user_code") ?? "",
+            action: "approve",
+          }),
+        });
+        expect(approved.status, await approved.text()).toBe(200);
+      },
+    });
+    if (!login.ok) throw new Error(`${login.error} ${login.description}`);
+
+    const { auth } = await mcpAuth(env);
+    expect(await verifyMcpBearer(login.accessToken, auth, env)).toMatchObject({
+      ok: true,
+      tenant: { email: OWNER },
+    });
+  });
+});
+
 describe("MCP page form posts", () => {
   it("disconnects an app only on a post from this origin or with no Origin", async () => {
     const env = workerEnv();
@@ -406,9 +451,9 @@ describe("MCP auth form posts", () => {
     expect((await revoke("https://evil.example")).status).toBe(403);
     expect(await state()).toEqual({ device: "pending", consents: 1 });
 
-    // Approval reads only Better Auth's own session cookie, so from this origin it
-    // passes the origin check and stops at the session check.
-    expect((await approve(ORIGIN)).status).toBe(401);
+    // From this origin the approval passes the origin check and is refused because
+    // the code inserted above names no device.
+    expect((await approve(ORIGIN)).status).toBe(400);
     expect((await revoke(ORIGIN)).status).toBe(200);
     expect(await state()).toEqual({ device: "pending", consents: 0 });
   });
