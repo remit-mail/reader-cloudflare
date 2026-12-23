@@ -26,8 +26,6 @@ enum AdminAction {
   ClearClassification: "ClearClassification",
   SetTenantClassification: "SetTenantClassification",
   ClearTenantClassification: "ClearTenantClassification",
-  RestoreMail: "RestoreMail",
-  CountRemovedMailboxes: "CountRemovedMailboxes",
 }
 
 enum StepUpMethod {
@@ -69,8 +67,6 @@ enum AuditEventKind {
   ClassificationCleared: "ClassificationCleared",
   SettingsUpdated: "SettingsUpdated",
   PeopleRequestRefused: "PeopleRequestRefused",
-  MailRestored: "MailRestored",
-  RemovedMailboxesCounted: "RemovedMailboxesCounted",
 }
 
 enum AuditOutcome {

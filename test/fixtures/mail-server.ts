@@ -3,15 +3,9 @@ import { createServer as createControl } from "node:http";
 import { type AddressInfo, createServer, type Server } from "node:net";
 import type { TestProject } from "vitest/node";
 
-interface MailServer {
-  readonly smtpPort: number;
-  readonly control: string;
-}
-
 declare module "vitest" {
   interface ProvidedContext {
-    // One for each test file, because files run side by side and share no count.
-    mailServers: { sendOnce: MailServer; mailRestore: MailServer };
+    mailServer: { smtpPort: number; control: string };
   }
 }
 
@@ -26,12 +20,7 @@ const REPLIES: Record<string, string> = {
 
 const END_OF_MAIL = "\r\n.\r\n";
 
-const run = () => ({
-  connections: 0,
-  mails: 0,
-  refuses: false,
-  answer: Promise.withResolvers<void>(),
-});
+const run = () => ({ connections: 0, mails: 0, answer: Promise.withResolvers<void>() });
 
 const portOf = async (server: Pick<Server, "listen" | "address" | "once">): Promise<number> => {
   server.listen(0, "127.0.0.1");
@@ -41,10 +30,9 @@ const portOf = async (server: Pick<Server, "listen" | "address" | "once">): Prom
 
 /**
  * A mail server that counts the connections and the whole mails it took. It holds
- * back its answer to a mail until `POST /answer`, and refuses every sender for now
- * after `POST /refuse`; `POST /reset` starts a new count.
+ * back its answer to a mail until `POST /answer`; `POST /reset` starts a new count.
  */
-const startMailServer = async (): Promise<MailServer & { close: () => void }> => {
+export default async ({ provide }: TestProject): Promise<() => void> => {
   let current = run();
 
   const smtp = createServer((socket) => {
@@ -66,10 +54,6 @@ const startMailServer = async (): Promise<MailServer & { close: () => void }> =>
         void mine.answer.promise.then(() => socket.write("250 taken\r\n"));
         return;
       }
-      if (verb === "MAIL" && mine.refuses) {
-        socket.write("451 try again later\r\n");
-        return;
-      }
       inMail = verb === "DATA";
       socket.write(`${REPLIES[verb] ?? "500 unknown"}\r\n`);
     });
@@ -78,28 +62,17 @@ const startMailServer = async (): Promise<MailServer & { close: () => void }> =>
 
   const control = createControl((request, response) => {
     if (request.url === "/reset") current = run();
-    if (request.url === "/refuse") current.refuses = true;
     if (request.url === "/answer") current.answer.resolve();
     const { connections, mails } = current;
     response.end(JSON.stringify({ connections, mails }));
   });
 
-  return {
+  provide("mailServer", {
     smtpPort: await portOf(smtp),
     control: `http://127.0.0.1:${await portOf(control)}`,
-    close: () => {
-      smtp.close();
-      control.close();
-    },
-  };
-};
-
-export default async ({ provide }: TestProject): Promise<() => void> => {
-  const { close: closeSendOnce, ...sendOnce } = await startMailServer();
-  const { close: closeMailRestore, ...mailRestore } = await startMailServer();
-  provide("mailServers", { sendOnce, mailRestore });
+  });
   return () => {
-    closeSendOnce();
-    closeMailRestore();
+    smtp.close();
+    control.close();
   };
 };

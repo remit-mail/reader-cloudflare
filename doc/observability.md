@@ -63,23 +63,6 @@ Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dash
 
 The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` on the invocation.
 
-## Operator actions on mail databases
-
-Both start on `/admin`. Each needs a fresh passkey or code and leaves a line in the audit log there. The `event` of their log lines is in brackets below.
-
-**Put mail back** (`mail.restore`) puts one person's mail database back to a UTC time in the last 30 days.
-
-- `mail restore armed` holds `moment`, `bookmark`, `undoBookmark` and the `tenantId`. It is written before the restart, so the way back is in the log even when the page never got its answer.
-- `mail restore checked` holds `putBack`, `stoppedMails` and `migrationsRunAgain`. With `putBack` false the mail was not put back yet, and it can still go back by itself.
-- `mail restore check failed` comes instead of it when the check itself failed. The mail may be back already, so ask the person to look before you start again. It holds `undoBookmark` and the reason.
-- `send from before a restore dropped` is one queue job that was not sent, because its mail may have gone out already.
-
-Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a few days only, and the undo works for 30 days, so write the bookmark down.
-
-The audit log gets its `MailRestored` line before the restore starts, so that one that breaks off is there too. A second line, `Refused`, means that the moment was not valid and nothing happened.
-
-**Count** (`removed-mailboxes.counted`) counts what the clean-up of earlier removed mailboxes would delete. Its line `removed mailboxes counted` holds numbers only: `expected`, `counted` and `missing` people, `unfinished`, `mailsWithoutFolder` (stored mails whose folder is gone, which this clean-up leaves), and for each step `touched`, `existing` and `unknown`. `removed mailboxes count stopped` means that one mail database could not be read; the people after it are in `missing`. Find it with `npm run logs -- 30 "removed mailboxes counted"`.
-
 ## Saved queries
 
 `npm run dashboards` creates or updates these saved queries in Observability / Queries, each filtered on `$metadata.service = reader-cloudflare` and named `reader-cloudflare: ...`. The definitions live in `npm-scripts/dashboards.mjs`. The Observability API has saved queries but no dashboards; each saved query renders its own charts over time.

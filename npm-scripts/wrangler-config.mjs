@@ -59,14 +59,6 @@ const capturesLoginMail = (stage) => {
   return captureLoginMail;
 };
 
-const opensDevMaintenance = (stage) => {
-  const { devMaintenance } = STAGES[stage];
-  if (devMaintenance && stage === PROD) {
-    throw new Error("an operator restores mail on prod from /admin; devMaintenance must stay off");
-  }
-  return devMaintenance;
-};
-
 export const mcpAuthSecretName = (stage) =>
   stage === PROD ? "MCP_AUTH_SECRET" : `${stage.toUpperCase()}_MCP_AUTH_SECRET`;
 
@@ -106,7 +98,6 @@ export const renderWrangler = (base, outputs, config, stage) => {
       ...(microsoft && { MSOAUTH_CLIENT_ID: microsoft.client_id }),
       ...(classification && { CLASSIFICATION_DEFAULT_PRESET: classification.preset }),
       AGENT_TENANT: outputs.agent_client_id,
-      ...(opensDevMaintenance(stage) && { DEV_MAINTENANCE: "on" }),
     },
     services: [
       {
