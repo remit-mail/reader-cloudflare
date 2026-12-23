@@ -20,6 +20,7 @@ export const ACCOUNT: RemitImapCreateAccountInput = {
 
 // smoke:dev moves a draft from this account to the first one and then removes it, because dev
 // has no scheduler tick to clear the files that the move leaves behind. seed:dev adds it again.
+// Reader keeps the row of a removed account, so each deploy leaves one on dev.
 export const MOVED_FROM_ACCOUNT: RemitImapCreateAccountInput = {
   ...ACCOUNT,
   email: "moved-from@example.com",
