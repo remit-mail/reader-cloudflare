@@ -30,11 +30,11 @@ Account `<account-id>`, Worker `reader-cloudflare`, the default `project` in `de
 
 ## Log fields
 
-Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dashboard carry an `event`. A request that goes well leaves one line, `http.response`, next to the lines Cloudflare writes. A request that is refused or fails also keeps its error lines and reader's `Request completed`.
+Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dashboard carry an `event`. A request that goes well leaves one line about itself, `http.response`, next to the lines Cloudflare writes. A refused or failed request also keeps its error lines and reader's `Request completed`.
 
 | Field                         | Type           | On                                                         | Meaning                                                                                                                                              |
 | ----------------------------- | -------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `event`                       | string         | all below                                                  | `http.response`, `http.error`, `queue.consume`, `queue.dlq`, `imap.failure`, `smtp.failure`, `search.fill`, `search.wait`                            |
+| `event`                       | string         | all below                                                  | `http.response`, `http.error`, `queue.consume`, `queue.dlq`, `imap.failure`, `smtp.failure`, `search.fill`, `search.wait`, `image.refused`           |
 | `message`                     | string         | every line                                                 | Free text; reader's sync handlers key their lines on it, such as `Message sync batch complete` and `Body sync complete`                              |
 | `correlationId`               | string         | every line                                                 | One request or queue message                                                                                                                         |
 | `route`                       | string         | every line of a request                                    | OpenAPI operationId, or `content`, `assets`, `unmatched`                                                                                             |
@@ -57,6 +57,7 @@ Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dash
 | `operation`                   | string         | `imap.failure`                                             | Reader's failure counter, such as `FLAG_PUSH_EXHAUSTED`                                                                                              |
 | `failureKind`, `count`        | string, number | `imap.failure`, `smtp.failure`                             | Reader's mail failure kind, and how many on `imap.failure`                                                                                           |
 | `indexed`                     | number         | `search index filled`, `search.wait`                       | Messages in the new search index so far; the fill of a tenant is done at `search index filled`                                                       |
+| `reason`                      | string         | `image.refused`                                            | Why the image proxy refused an image; the values are in `docs/external-image-proxy.md`                                                               |
 
 The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` on the invocation.
 
