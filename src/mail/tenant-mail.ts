@@ -621,13 +621,18 @@ export class TenantMail extends DurableObject<Env> {
         const { client } = await this.compose(tenantId);
         await processAccountFanoutEvent(event, { client });
       })
-      .catch((error: unknown) =>
-        log.error("calendar refresh failed", {
-          event: "calendar.refresh",
-          errorKind: errorKindOf(error),
-          error: messageOf(error),
-        }),
-      );
+      .catch((error: unknown) => {
+        const faults: unknown[] = error instanceof AggregateError ? error.errors : [error];
+        for (const fault of faults) {
+          // The kind of the cause and not its text: a parser quotes the feed, and a feed can hold its own address.
+          const cause = fault instanceof Error ? (fault.cause ?? fault) : fault;
+          log.error("calendar refresh failed", {
+            event: "calendar.refresh",
+            errorKind: errorKindOf(cause),
+            error: messageOf(fault),
+          });
+        }
+      });
     this.ctx.waitUntil(this.calendarRefresh);
   }
 
