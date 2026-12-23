@@ -5,7 +5,7 @@
 //   installed isAppNavigation with the navigation denylist; other paths under a /* rule go unchecked;
 // - every navigation denylist entry and every Access public path is run_worker_first.
 // Paths isAppRequest already excludes, such as /signout, need Worker-first and Access entries only.
-// The protocol treats /mcp, /consent, /device and /apps as subtrees; Worker-first takes them exactly.
+// The protocol treats /mcp, /consent, /device and /apps as subtrees; Worker-first does so for /mcp only.
 
 import publicPaths from "../infra/public-paths.json" with { type: "json" };
 import { isAppNavigation } from "../node_modules/@remit/web-client/dist/src/lib/pwa-protocol.js";
