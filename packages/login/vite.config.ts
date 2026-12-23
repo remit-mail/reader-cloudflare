@@ -5,7 +5,6 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   root: resolve(import.meta.dirname, "web"),
-  publicDir: false,
   plugins: [react(), tailwindcss()],
   build: {
     outDir: resolve(import.meta.dirname, "dist"),
