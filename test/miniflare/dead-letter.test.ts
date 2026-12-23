@@ -6,7 +6,7 @@ import {
 } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { MailboxSyncStatus } from "@remit/domain-enums";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
@@ -127,13 +127,10 @@ it("settles the folder and waits before the next try while no dead letter can be
   await env.DB.exec(
     "CREATE TRIGGER no_parking BEFORE INSERT ON dead_letter BEGIN SELECT RAISE(ABORT, 'no parking'); END",
   );
+  onTestFinished(async () => void (await env.DB.exec("DROP TRIGGER no_parking")));
 
-  const folderCreate = await mail.deadLetter(create(id), 1);
-  const otherJob = await mail.deadLetter(bodySync, 3);
-
-  await env.DB.exec("DROP TRIGGER no_parking");
-  expect(folderCreate).toEqual(retriedAfter(10));
-  expect(otherJob).toEqual(retriedAfter(1000));
+  expect(await mail.deadLetter(create(id), 1)).toEqual(retriedAfter(10));
+  expect(await mail.deadLetter(bodySync, 3)).toEqual(retriedAfter(1000));
   expect(await mail.folders()).toMatchObject([{ id, state: "failed" }]);
 });
 
