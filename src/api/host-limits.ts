@@ -33,6 +33,10 @@ export const CONSUMER_SETTINGS = {
   fanout: { maxBatchSize: 10, maxBatchTimeoutSeconds: 0, maxConcurrency: "Auto" },
 } as const satisfies Record<QueueFamily, ConsumerSettings>;
 
+// One request for the text of a mail, or for a draft that quotes it, shares the isolate's 128 MB with
+// the sync and send jobs of its tenant.
+export const TEXT_MEMORY_BYTES = 12 * 1024 * 1024;
+
 export const API_BODY_MAX_BYTES = 1024 * 1024;
 
 // config.js tells the app to leave out a quote whose text and HTML take more than this as JSON. The
