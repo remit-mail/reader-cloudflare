@@ -180,7 +180,12 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
       event.type === "MAILBOX_CREATE" &&
         tenantMail(env, tenantId).failFolderCreate(event.accountId, event.mailboxId),
       event.type === "SEND_MESSAGE" &&
-        tenantMail(env, tenantId).settleDeadSend(tenantId, event, envelope.correlationId),
+        tenantMail(env, tenantId).settleDeadSend(
+          tenantId,
+          event,
+          envelope.correlationId,
+          envelope.restore,
+        ),
       parkDeadLetter(env.DB, message.id, message.attempts, envelope),
     ]);
     const failure = results.find((result) => result.status === "rejected");

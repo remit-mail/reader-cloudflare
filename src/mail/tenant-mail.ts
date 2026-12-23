@@ -526,10 +526,13 @@ export class TenantMail extends DurableObject<Env> {
     tenantId: string,
     event: SendMessageEvent,
     correlationId: string,
+    // Last, because an object that still runs the release before this one ignores it.
+    restore?: string,
   ): Promise<void> {
-    return withLogContext({ correlationId, tenantId }, async () =>
-      handleDeadSendMessage(event, (await this.compose(tenantId)).send),
-    );
+    return withLogContext({ correlationId, tenantId }, async () => {
+      if (await this.isFromBeforeRestore({ tenantId, restore })) return;
+      return handleDeadSendMessage(event, (await this.compose(tenantId)).send);
+    });
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
@@ -584,7 +587,10 @@ export class TenantMail extends DurableObject<Env> {
 
   // Everything that acts on a send job asks this first. The mail of a job from
   // before a restore may have gone out already, and the database forgot it.
-  private async isFromBeforeRestore({ tenantId, restore }: QueueEnvelope): Promise<boolean> {
+  private async isFromBeforeRestore({
+    tenantId,
+    restore,
+  }: Pick<QueueEnvelope, "tenantId" | "restore">): Promise<boolean> {
     await this.stopWaitingMails(tenantId);
     if (restore === lastRestoreOf(this.ctx.storage)) return false;
     log.info("send from before a restore dropped", { event: "mail.restore" });
