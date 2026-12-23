@@ -10,6 +10,7 @@ import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import { TenantMail } from "../../src/mail/tenant-mail";
+import { toolCall } from "../fixtures/mcp-tool-call";
 
 const ORIGIN = "http://localhost";
 const OPERATOR = "operator@remit.test";
@@ -64,19 +65,7 @@ const signInPerson = async () => {
 
 const callTool = async (name: string, args: Record<string, unknown>, correlationId: string) => {
   const response = await TENANT_MAIL.get(TENANT_MAIL.idFromName("operator")).mcp(
-    new Request(`${ORIGIN}/mcp`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name, arguments: args },
-      }),
-    }),
+    toolCall(name, args),
     { userId: "operator", scopes: [...MCP_SCOPES, MCP_OPERATOR_SCOPE] },
     OPERATOR,
     true,
