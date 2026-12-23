@@ -13,6 +13,7 @@ const env = testEnv as unknown as Env;
 
 const NOW = Date.parse("2026-12-07T10:00:00Z");
 const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 const SECRET = "private-stand-in";
 
 const addressOf = (name: string) => `https://calendar.example/${name}/${SECRET}/basic.ics`;
@@ -41,6 +42,7 @@ const logged = () => spies.flatMap((spy) => spy.mock.calls.map(([line]) => Strin
 
 afterEach(() => {
   for (const spy of spies) spy.mockClear();
+  vi.unstubAllGlobals();
 });
 
 const inMail = <T>(tenantId: string, run: (mail: TenantRepositories) => Promise<T>): Promise<T> =>
@@ -78,7 +80,7 @@ const summariesOf = (tenantId: string, calendarId: string) =>
     (await calendarObject.listByCalendar(calendarId)).map(({ summary }) => summary),
   );
 
-it("brings a changed feed in while another hangs, another fails and mail goes on", async () => {
+it("brings a changed feed in while another hangs until it is cut off, another fails and mail goes on", async () => {
   await person("subscriber");
   await person("neighbour");
   await person("without-subscription");
@@ -90,11 +92,18 @@ it("brings a changed feed in while another hangs, another fails and mail goes on
   const ticked = vi.spyOn(TenantMail.prototype, "schedulerTick");
 
   let summary = "Ferry crossing";
-  const hangs = Promise.withResolvers<Response>();
   const asked: string[] = [];
-  vi.stubGlobal("fetch", async (address: string) => {
+  let cutOff = false;
+  vi.stubGlobal("fetch", async (address: string, { signal }: { signal: AbortSignal }) => {
     asked.push(address);
-    if (address === addressOf("hanging")) return hangs.promise;
+    if (address === addressOf("hanging") && !cutOff) {
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => {
+          cutOff = true;
+          reject(signal.reason);
+        });
+      });
+    }
     if (address === addressOf("signed-out")) return new Response(`Moved ${address}`);
     if (address === addressOf("failing")) throw new TypeError(`cannot load ${address}`);
     return new Response(feed(summary));
@@ -106,8 +115,11 @@ it("brings a changed feed in while another hangs, another fails and mail goes on
     expect(ticked).toHaveBeenCalledTimes(3);
     expect(logged().filter((line) => line.includes('"Unreadable"'))).toHaveLength(2);
   }, 20_000);
-  hangs.reject(new DOMException("timed out", "TimeoutError"));
+  await tickEveryTenant(env, NOW + 5 * MINUTE_MS);
+  expect(cutOff).toBe(false);
+  expect(asked.toSorted()).toEqual(["changing", "failing", "hanging", "signed-out"].map(addressOf));
   await tick;
+  expect(cutOff).toBe(true);
 
   expect(refreshed.mock.calls.map(([tenantId]) => tenantId).sort()).toEqual([
     "neighbour",
@@ -121,6 +133,7 @@ it("brings a changed feed in while another hangs, another fails and mail goes on
     );
     expect(stored.subscriptionCheckedAt).toBe(NOW);
     expect(stored.subscriptionError).not.toBe("");
+    expect(stored.subscriptionError).not.toContain(SECRET);
   }
 
   summary = "Ferry crossing, one hour later";
@@ -132,4 +145,37 @@ it("brings a changed feed in while another hangs, another fails and mail goes on
 
   expect(logged().filter((line) => line.includes('"calendar.refresh"'))).toHaveLength(8);
   expect(logged().filter((line) => line.includes(SECRET))).toEqual([]);
+}, 60_000);
+
+it("takes the calendars that waited longest first and leaves the rest to the next tick", async () => {
+  await person("many-calendars");
+  const names = Array.from({ length: 40 }, (_, index) => `calendar-${index}`);
+  await inMail("many-calendars", async ({ calendarCollection }) => {
+    for (const [index, name] of names.entries()) {
+      const { accountConfigId, calendarId } = await calendarCollection.create({
+        accountConfigId: deriveAccountConfigId("many-calendars"),
+        urlSegment: name,
+        displayName: name,
+        source: "Subscribed",
+        subscriptionUrl: addressOf(name),
+        subscriptionEnabled: true,
+      });
+      await calendarCollection.update(accountConfigId, calendarId, {
+        subscriptionCheckedAt: NOW - HOUR_MS - index,
+      });
+    }
+  });
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (address: string) => {
+    asked.push(address);
+    return new Response(null, { status: 503 });
+  });
+  const longestFirst = names.map(addressOf).reverse();
+
+  await tickEveryTenant(env, NOW);
+  expect(asked.toSorted()).toEqual(longestFirst.slice(0, 32).toSorted());
+
+  asked.length = 0;
+  await tickEveryTenant(env, NOW + 5 * MINUTE_MS);
+  expect(asked.toSorted()).toEqual(longestFirst.slice(32).toSorted());
 }, 30_000);
