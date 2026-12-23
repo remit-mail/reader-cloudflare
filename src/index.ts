@@ -182,7 +182,8 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
         errorKind: errorKindOf(failure.reason),
         error: messageOf(failure.reason),
       });
-      message.retry(retryOptionsOf(FAMILY_OF[envelope.event.type], message.attempts));
+      // Nothing is behind this queue, so its four tries span about 19 minutes.
+      message.retry({ delaySeconds: 10 ** message.attempts });
       return;
     }
   }

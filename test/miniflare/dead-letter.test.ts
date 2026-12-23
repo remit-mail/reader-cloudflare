@@ -6,16 +6,34 @@ import {
 } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { MailboxSyncStatus } from "@remit/domain-enums";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import type { TenantMail } from "../../src/mail/tenant-mail";
-import { attemptsOn, envelopeOf } from "../../src/queue/routing";
+import { envelopeOf, type ReaderEvent } from "../../src/queue/routing";
 
 const env = testEnv as unknown as Env;
 
 const ACCOUNT = "account";
+
+const create = (mailboxId: string): ReaderEvent => ({
+  type: "MAILBOX_CREATE",
+  eventId: "event",
+  timestamp: 0,
+  accountId: ACCOUNT,
+  mailboxId,
+  path: "Projects",
+});
+
+const bodySync: ReaderEvent = {
+  type: "SYNC_MESSAGE_BODY",
+  eventId: "event",
+  timestamp: 0,
+  accountId: ACCOUNT,
+  mailboxId: "mailbox",
+  messageIds: [],
+};
 
 const tenant = (tenantId: string) => {
   const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
@@ -59,31 +77,29 @@ const tenant = (tenantId: string) => {
           )
           .toArray(),
       ),
-    deliver: async (queue: string, mailboxId: string, attempts: number, workerEnv = env) => {
-      const batch = createMessageBatch(queue, [
+    deadLetter: async (event: ReaderEvent, attempts: number) => {
+      const batch = createMessageBatch("test-dlq", [
         {
-          id: `create-${mailboxId}`,
+          id: `${tenantId}-${event.type}`,
           timestamp: new Date(),
           attempts,
-          body: envelopeOf(
-            { tenantId, correlationId: "create" },
-            {
-              type: "MAILBOX_CREATE",
-              eventId: "event",
-              timestamp: 0,
-              accountId: ACCOUNT,
-              mailboxId,
-              path: "Projects",
-            },
-          ),
+          body: envelopeOf({ tenantId, correlationId: "dead-letter" }, event),
         },
       ]);
-      await worker.queue(batch, workerEnv);
-      const { explicitAcks, retryMessages } = await getQueueResult(batch, createExecutionContext());
-      return { acked: explicitAcks.length === 1, retried: retryMessages.length === 1 };
+      const [message] = batch.messages;
+      if (message === undefined) throw new Error("the batch is empty");
+      // The queue result of the test pool leaves the delay out.
+      const retry = vi.spyOn(message, "retry");
+      await worker.queue(batch, env);
+      const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
+      return { acked: explicitAcks.length === 1, retries: retry.mock.calls };
     },
   };
 };
+
+const ACKED = { acked: true, retries: [] };
+
+const retriedAfter = (delaySeconds: number) => ({ acked: false, retries: [[{ delaySeconds }]] });
 
 it("fails a folder whose create died, and keeps the dead letter until that is written", async () => {
   const mail = tenant("dead-create");
@@ -95,30 +111,29 @@ it("fails a folder whose create died, and keeps the dead letter until that is wr
     ),
   );
 
-  expect(await mail.deliver("test-mutation", id, attemptsOn("mutation"))).toEqual({
-    acked: false,
-    retried: true,
-  });
-  expect(await mail.deliver("test-dlq", id, 1)).toEqual({
-    acked: false,
-    retried: true,
-  });
+  expect(await mail.deadLetter(create(id), 1)).toEqual(retriedAfter(10));
   expect(await mail.folders()).toEqual([pending]);
 
   await mail.inObject(async (_, sql) => sql.exec("DROP TRIGGER no_writes"));
-  expect(await mail.deliver("test-dlq", id, 2)).toEqual({ acked: true, retried: false });
+  expect(await mail.deadLetter(create(id), 2)).toEqual(ACKED);
   expect(await mail.folders()).toEqual([
     { ...pending, state: "failed", reason: expect.stringMatching(/./) },
   ]);
 });
 
-it("settles the folder while the dead letter cannot be parked", async () => {
+it("settles the folder and waits before the next try while no dead letter can be parked", async () => {
   const mail = tenant("unparked");
   const id = await mail.pendingFolder("Projects");
-  const withoutD1 = { ...env, DB: {} as D1Database };
+  await env.DB.exec(
+    "CREATE TRIGGER no_parking BEFORE INSERT ON dead_letter BEGIN SELECT RAISE(ABORT, 'no parking'); END",
+  );
 
-  expect(await mail.deliver("test-dlq", id, 1, withoutD1)).toEqual({ acked: false, retried: true });
+  const folderCreate = await mail.deadLetter(create(id), 1);
+  const otherJob = await mail.deadLetter(bodySync, 3);
 
+  await env.DB.exec("DROP TRIGGER no_parking");
+  expect(folderCreate).toEqual(retriedAfter(10));
+  expect(otherJob).toEqual(retriedAfter(1000));
   expect(await mail.folders()).toMatchObject([{ id, state: "failed" }]);
 });
 
@@ -147,7 +162,7 @@ it.each<[string, (mailbox: TenantRepositories["mailbox"], id: string) => Promise
   await mail.inObject((mailbox) => change(mailbox, id));
   const before = await mail.folders();
 
-  expect(await mail.deliver("test-dlq", id, 1)).toEqual({ acked: true, retried: false });
+  expect(await mail.deadLetter(create(id), 1)).toEqual(ACKED);
 
   expect(await mail.folders()).toEqual(before);
 });
@@ -158,7 +173,7 @@ it("leaves a folder alone that a later request created again at the same path", 
   await mail.inObject((mailbox) => mailbox.delete(ACCOUNT, first));
   const second = await mail.pendingFolder("Projects");
 
-  expect(await mail.deliver("test-dlq", first, 1)).toEqual({ acked: true, retried: false });
+  expect(await mail.deadLetter(create(first), 1)).toEqual(ACKED);
 
   expect(await mail.folders()).toMatchObject([{ id: second, state: "pending" }]);
 });
