@@ -51,7 +51,7 @@ import { apiConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { API_ROOT } from "../api/paths";
 import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
-import { r2Storage } from "../api/storage";
+import { r2Storage, removingOwnArchive } from "../api/storage";
 import { bootstrapTenant, tenantSecrets } from "../crypto/envelope";
 import { d1Queries, openAppStore, tally, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
@@ -107,7 +107,9 @@ const consumeFanout = (event: ReaderEvent, composed: Composed): Promise<void> =>
     case "SenderNeverSpamBackApply":
       return processAccountFanoutEvent(event, { client: composed.client });
     case "AccountExport":
-      return processAccountExportEvent(event, { client: composed.client });
+      return processAccountExportEvent(event, {
+        client: { ...composed.client, storage: removingOwnArchive(composed.client.storage) },
+      });
     case "AccountDelete":
     case "FinalizeAccountDelete":
     case "AccountDataPurge":

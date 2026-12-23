@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { Readable } from "node:stream";
 import { ContentEncoding, StorageType } from "@remit/domain-enums";
 import {
+  type BodyPartWithin,
   buildBodyPartKey,
   buildDeduplicatedKey,
   buildExportArchiveKey,
@@ -117,10 +118,19 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
     return referenceOf(key, content);
   };
 
-  const read = async (key: string): Promise<Buffer | null> => {
+  const readWithin = async (key: string, maxBytes: number): Promise<BodyPartWithin> => {
     const object = await bucket.get(key);
-    if (object === null) return null;
-    return Buffer.from(await object.arrayBuffer());
+    if (object === null) return { state: "Missing" };
+    if (object.size > maxBytes) {
+      await object.body.cancel();
+      return { state: "TooLarge" };
+    }
+    return { state: "Stored", content: Buffer.from(await object.arrayBuffer()) };
+  };
+
+  const read = async (key: string): Promise<Buffer | null> => {
+    const stored = await readWithin(key, Number.POSITIVE_INFINITY);
+    return stored.state === "Stored" ? stored.content : null;
   };
 
   const readExisting = async (key: string): Promise<Buffer> => {
@@ -160,6 +170,8 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
       null,
     retrieveBodyPart: (accountConfigId, accountId, messageId, partPath) =>
       read(buildBodyPartKey(accountConfigId, accountId, messageId, partPath)),
+    retrieveBodyPartWithin: (accountConfigId, accountId, messageId, partPath, maxBytes) =>
+      readWithin(buildBodyPartKey(accountConfigId, accountId, messageId, partPath), maxBytes),
     storeOutboxAttachment: ({
       accountConfigId,
       accountId,
@@ -250,5 +262,23 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
       bucket.delete(buildExportArchiveKey(accountConfigId, exportRequestId)),
     getPresignedDownloadUrl: async (key) =>
       `${origin}${key.startsWith("exports/") ? "/" : CONTENT_PREFIX}${key}`,
+  };
+};
+
+// R2 shows an archive only once its upload is complete, so a run whose upload
+// broke off has nothing to remove. What is there is the finished copy of an
+// earlier delivery of the same job (remit-mail/reader#1811).
+export const removingOwnArchive = (storage: StorageService): StorageService => {
+  let stored = false;
+  return {
+    ...storage,
+    storeExportArchiveStream: async (...args) => {
+      const key = await storage.storeExportArchiveStream(...args);
+      stored = true;
+      return key;
+    },
+    deleteExportArchive: async (...args) => {
+      if (stored) await storage.deleteExportArchive(...args);
+    },
   };
 };
