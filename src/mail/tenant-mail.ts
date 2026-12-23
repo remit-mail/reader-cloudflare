@@ -55,7 +55,7 @@ import { d1Queries, openAppStore, tally, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
-import { tenantWorkOf, withTenantWork } from "../http";
+import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
 import { type ConsumeReport, withLogContext } from "../log";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
@@ -379,7 +379,13 @@ export class TenantMail extends DurableObject<Env> {
         return createMcpHandler(
           principal,
           mcpDeps(client, (userId, granted) =>
-            this.apiClient(userId, email, granted, correlationId),
+            this.apiClient(
+              userId,
+              email,
+              granted,
+              correlationId,
+              request.headers.get(CONNECTING_IP_HEADER),
+            ),
           ),
           operator,
         )(request);
@@ -558,6 +564,7 @@ export class TenantMail extends DurableObject<Env> {
     email: string,
     operator: boolean,
     correlationId: string,
+    connectingIp: string | null,
   ): ReturnType<typeof createClient> {
     const identity: UserIdentity = {
       kind: "user",
@@ -567,6 +574,7 @@ export class TenantMail extends DurableObject<Env> {
     };
     return createClient({
       baseUrl: `${this.env.PUBLIC_ORIGIN}${API_ROOT}`,
+      headers: { [CONNECTING_IP_HEADER]: connectingIp },
       fetch: (request, init) =>
         this.api(
           request instanceof Request ? request : new Request(request, init),

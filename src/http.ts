@@ -3,6 +3,8 @@ import { API_BODY_MAX_BYTES } from "./api/host-limits";
 import { errorKindOfCode, quotaRefusal } from "./error-kind";
 import { annotateLog } from "./log";
 
+export const CONNECTING_IP_HEADER = "cf-connecting-ip";
+
 export const withPartition = (response: Response, partitionKey: string): Response => {
   const copy = new Response(response.body, response);
   copy.headers.delete("X-Remit-Partition");
