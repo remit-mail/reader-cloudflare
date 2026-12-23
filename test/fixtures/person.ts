@@ -55,6 +55,20 @@ export const personWith = async (tenantId: string) => {
     accountConfigId,
     jobs,
     inObject,
+    /** Stops the object at its next send, just before or just after the job is on the queue. */
+    stopAtSend: (moment: "before" | "after") =>
+      runInDurableObject(stub(), (object: TenantMail, state) => {
+        Object.assign((object as unknown as { env: object }).env, {
+          SMTP_QUEUE: {
+            send: async (job: QueueEnvelope) => {
+              // Cloudflare lets nothing out of an object before its writes are stored.
+              await state.storage.sync();
+              if (moment === "after") jobs.push(job);
+              state.abort();
+            },
+          },
+        });
+      }),
     api: (method: string, path: string, body?: unknown): Promise<Response> =>
       stub().api(
         new Request(`http://localhost/api${path}`, {

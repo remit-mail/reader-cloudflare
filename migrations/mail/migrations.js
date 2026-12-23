@@ -30,6 +30,7 @@ import m0028 from "./20261222095309_reseed_applied_uid_cursor/migration.sql";
 import m0029 from "./20261222192045_date_ordered_search/migration.sql";
 import m0030 from "./20261222201500_thread_message_unread_by_mailbox/migration.sql";
 import m0031 from "./20261222212445_message_content_hash/migration.sql";
+import m0032 from "./20261223215211_outbox_queued_without_job/migration.sql";
 
 export default {
   migrations: {
@@ -65,5 +66,6 @@ export default {
     "20261222192045_date_ordered_search": m0029,
     "20261222201500_thread_message_unread_by_mailbox": m0030,
     "20261222212445_message_content_hash": m0031,
+    "20261223215211_outbox_queued_without_job": m0032,
   },
 };
