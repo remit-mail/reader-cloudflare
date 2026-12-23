@@ -80,7 +80,7 @@
     "@remit/data-ports": "6.0.1",
     "@remit/domain-enums": "0.0.94",
     "@remit/drizzle-service": "5.0.2",
-    "@remit/drizzle-sqlite-schema": "0.0.103",
+    "@remit/drizzle-sqlite-schema": "0.0.105",
     "@remit/imap-worker": "5.1.12",
     "@remit/logger": "0.3.0",
     "@remit/mail-oauth-service": "0.0.70",
