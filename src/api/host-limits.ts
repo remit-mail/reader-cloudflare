@@ -14,7 +14,7 @@ export const CPU_MS_PER_INVOCATION = 300_000;
 export const BODY_BATCH_SIZE = 25;
 
 // An isolate has 128 MB and an in-flight body costs about 3-4x its size while it is parsed.
-export const BODY_PROCESS_CONCURRENCY = 4;
+export const BODY_PROCESS_CONCURRENCY = 2;
 export const BODY_PROCESS_BYTES_IN_FLIGHT = 32 * 1024 * 1024;
 
 export type ConsumerConcurrency = number | "Auto";
