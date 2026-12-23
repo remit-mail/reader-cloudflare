@@ -198,35 +198,11 @@ export const tenantClassificationForm = (tenant: TenantClassificationRead): Html
     }`;
 };
 
-const mailSection = (
-  operatorEmail: string,
-  restorable: readonly string[],
-): Html => html`<section class="card">
-      <h2>Put mail back</h2>
-      <p class="muted">Puts the mail database of one person back to a moment in the last 30 days. What changed since is gone, unless you undo it. No mail goes out by itself: mail that was waiting at that moment stops as "May have been sent".</p>
-      <form method="post" action="/app/admin/action" class="admin-action stacked" data-action="RestoreMail">
-        <label for="restore-email">Person</label>
-        <select id="restore-email" name="targetEmail" required>
-          <option value="">Choose a person</option>
-          ${restorable.map((email) => html`<option value="${email}">${email}</option>`)}
-        </select>
-        <label for="restore-moment">Moment, a UTC time or an undo bookmark</label>
-        <input id="restore-moment" name="moment" type="text" required maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="2026-01-31T14:02:00Z" />
-        <button type="submit" class="button danger">Put mail back</button>
-      </form>
-    </section>
-    <section class="card">
-      <h2>Removed mailboxes</h2>
-      <p class="muted">Counts what the clean-up of mailboxes that were removed earlier would delete, and how much of it belongs to a mailbox that still exists. It deletes nothing.</p>
-      ${actionForm("CountRemovedMailboxes", operatorEmail, "Count")}
-    </section>`;
-
 export const adminPage = (
   operatorEmail: string,
   users: readonly AdminUser[],
   classification: ClassificationRead,
   tenants: readonly AdminTenant[],
-  restorable: readonly string[],
   isOperator: (email: string) => boolean,
 ): Html =>
   layout(
@@ -276,8 +252,7 @@ export const adminPage = (
               </details>`,
             )
       }
-    </section>
-    ${mailSection(operatorEmail, restorable)}`,
+    </section>`,
   );
 
 export const enrollPage = (): Html =>
