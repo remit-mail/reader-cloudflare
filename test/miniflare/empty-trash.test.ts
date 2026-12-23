@@ -8,7 +8,7 @@ interface Trash {
   readonly confirmation: string;
 }
 
-it("erases only the mail in Trash that the person was asked about", async () => {
+it("refuses to empty Trash when it holds other mail than the person was asked about", async () => {
   const { accountConfigId, api, inObject, jobs } = await personWith("empty-trash");
   // The first request makes the person's own row, which the folders hang off.
   expect((await api("GET", "/config")).status).toBe(200);
