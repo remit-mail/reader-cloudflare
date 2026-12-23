@@ -18,6 +18,13 @@ const mailServer = async (
 const tookTheMail = () =>
   vi.waitFor(async () => expect(await mailServer("GET")).toMatchObject({ mails: 1 }));
 
+interface Outbox {
+  outboxMessageId: string;
+  subject?: string;
+  status: string;
+  lastError?: string;
+}
+
 /** Someone who just pressed Send, and the job that did it. */
 const sender = async (tenantId: string) => {
   const person = await personWith(tenantId);
@@ -67,6 +74,7 @@ const sender = async (tenantId: string) => {
     api,
     connect,
     inObject,
+    stopAtSend: person.stopAtSend,
     lastSend,
     delivery: (attempts: number, job = ownJob) => person.deliver(job, attempts),
     deadLetter: (job = ownJob) => person.deliver(job, 1, "dlq"),
@@ -171,6 +179,62 @@ it("sends nothing for a late job of a draft that moved to another account", asyn
   await mail.api("POST", `/outbox/${moved.outboxMessageId}/send`);
   expect(await mail.delivery(1, mail.lastSend())).toBe("Acked");
   expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
+});
+
+it.each([
+  ["a draft", "before", "draft"],
+  ["a draft", "after", "draft"],
+  ["a new mail", "before", "failed"],
+  ["a new mail", "after", "failed"],
+] as const)(
+  "sends %s once when remit stops just %s its job is on the queue",
+  async (kind, moment, status) => {
+    const mail = await sender(`stop-${moment}-${status}`);
+    await mailServer("POST", "/answer");
+    const own = mail.lastSend();
+    const written = {
+      accountId: mail.accountId,
+      toAddresses: ["recipient@remit.test"],
+      subject: "Cut off",
+      textBody: "remit stops right after Send.",
+    };
+    const draft = kind === "a draft" && (await mail.api<Outbox>("POST", "/outbox", written));
+    await mail.stopAtSend(moment);
+    await expect(
+      draft
+        ? mail.api("POST", `/outbox/${draft.outboxMessageId}/send`)
+        : mail.api("POST", "/outbox", { ...written, sendImmediately: true }),
+    ).rejects.toThrow();
+    await mail.inObject(() => {});
+    const { items } = await mail.api<{ items: Outbox[] }>("GET", "/outbox");
+    const cutOff = items.find(({ subject }) => subject === written.subject);
+    expect(cutOff).toMatchObject({ status });
+
+    if (moment === "before") expect(mail.lastSend()).toBe(own);
+    const first = moment === "after" ? [mail.lastSend()] : [];
+    await mail.api("POST", `/outbox/${cutOff?.outboxMessageId}/send`);
+    for (const job of [...first, mail.lastSend()])
+      expect(await mail.delivery(1, job)).toBe("Acked");
+
+    expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
+  },
+);
+
+it("repairs a mail that was stuck on Queued in a database that has every older migration", async () => {
+  const mail = await sender("stuck");
+  await mailServer("POST", "/answer");
+  await mail.inObject((_, { storage }) => {
+    storage.sql.exec("UPDATE outbox_message SET updated_at = updated_at - 2 * 3600 * 1000");
+    storage.sql.exec(
+      "DELETE FROM __drizzle_migrations WHERE name LIKE '%_outbox_queued_without_job'",
+    );
+  });
+
+  await mail.stop();
+
+  expect(await mail.outbox()).toMatchObject(UNFILED);
+  expect(await mail.delivery(1)).toBe("Acked");
+  expect(await mailServer("GET")).toEqual({ connections: 0, mails: 0 });
 });
 
 // The object stops this many milliseconds after it claimed the mail, and "at once"
