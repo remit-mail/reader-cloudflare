@@ -26,6 +26,7 @@ import {
   type SqliteStores,
   syncStore,
 } from "@remit/drizzle-service";
+import { recordCreateOutcome } from "@remit/imap-worker/mailbox-management";
 import { type ConnectionPool, type ProcessContext, processEvent } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
@@ -443,16 +444,14 @@ export class TenantMail extends DurableObject<Env> {
     );
   }
 
-  // A create in flight is `pending` without a rename target, on an id no other
-  // create gets. False means that this create no longer owns the folder.
-  async failFolderCreate(accountId: string, mailboxId: string): Promise<boolean> {
-    const failed = await this.mail.mailbox.transition(accountId, mailboxId, {
-      from: [MailboxSyncStatus.pending],
-      wherePendingPath: null,
-      to: MailboxSyncStatus.failed,
-      set: { syncFailureReason: "the create was cut off before its result was saved" },
-    });
-    return failed !== null;
+  failFolderCreate(accountId: string, mailboxId: string): Promise<void> {
+    return recordCreateOutcome(
+      this.mail.mailbox,
+      accountId,
+      mailboxId,
+      MailboxSyncStatus.failed,
+      "the create was cut off before its result was saved",
+    );
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
