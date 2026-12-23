@@ -30,7 +30,7 @@ Account `<account-id>`, Worker `reader-cloudflare`, the default `project` in `de
 
 ## Log fields
 
-Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dashboard carry an `event`. The start and end of a request leave one line, `http.response`. Lines about the work inside it stay, such as `external image requested`, and so does every warning and error. A request made inside an MCP call has no `http.response` of its own, so it keeps reader's `Request received`, `response` and `Request completed`.
+Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dashboard carry an `event`. The Worker and TenantMail record a request on one line, `http.response`. Reader adds `Request received`, `response` and `Request completed` to a request that TenantMail serves.
 
 | Field                         | Type           | On                                                         | Meaning                                                                                                                                              |
 | ----------------------------- | -------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |

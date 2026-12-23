@@ -48,28 +48,12 @@ export const currentCorrelationId = (): string => {
   return typeof correlationId === "string" ? correlationId : crypto.randomUUID();
 };
 
-const answered = new AsyncLocalStorage<true>();
-
-/** Runs a request whose start and end the Worker's `http.response` line records. */
-export const underHttpResponse = <T>(run: () => T): T => answered.run(true, run);
-
-// The lines `@remit/backend` writes at the start and end of a request, at the
-// level it writes them. The request log test fails when a release renames one.
-const LIFECYCLE_LINES: Partial<Record<Level, readonly string[]>> = {
-  debug: ["Request received", "response"],
-  info: ["Request completed"],
-};
-
-const repeatsHttpResponse = (level: Level, message: string): boolean =>
-  answered.getStore() === true && LIFECYCLE_LINES[level]?.includes(message) === true;
-
 const remitLogger = (bindings: Fields): Logger => {
   let own: Fields = { ...bindings };
   const at =
     (level: Level) =>
     (first: LogBindings | string, second?: LogBindings | string): void => {
       const [fields, message] = normalizeLogArguments(first, second);
-      if (repeatsHttpResponse(level, message)) return;
       write(level, message, { ...own, ...logContext(), ...fields });
     };
   return {

@@ -56,7 +56,7 @@ import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
 import { tenantWorkOf, withTenantWork } from "../http";
-import { type ConsumeReport, underHttpResponse, withLogContext } from "../log";
+import { type ConsumeReport, withLogContext } from "../log";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
 import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
@@ -194,14 +194,10 @@ const mcpDeps = (
     },
   });
 
-// What a request came in by. One made inside an MCP call has no `http.response`
-// line of its own, so reader's lines are all that tells its route and status.
-type Entry = "Http" | "Mcp";
-
-const served = (entry: Entry, serve: () => Promise<Response>): Promise<Response> =>
+const served = (serve: () => Promise<Response>): Promise<Response> =>
   withD1Meter(async () => {
     const started = Date.now();
-    const response = await (entry === "Http" ? underHttpResponse(serve) : serve());
+    const response = await serve();
     return withTenantWork(response, {
       tenantMs: Date.now() - started,
       tenantD1Queries: d1Queries(),
@@ -258,19 +254,8 @@ export class TenantMail extends DurableObject<Env> {
     mailTenantId: string,
     correlationId: string,
   ): Promise<Response> {
-    return this.serveApi("Http", request, identity, operator, mailTenantId, correlationId);
-  }
-
-  private serveApi(
-    entry: Entry,
-    request: Request,
-    identity: UserIdentity,
-    operator: boolean,
-    mailTenantId: string,
-    correlationId: string,
-  ): Promise<Response> {
     return withLogContext({ correlationId, tenantId: identity.sub }, () =>
-      served(entry, async () => {
+      served(async () => {
         const route = await personSettingsRoute(
           request,
           identity,
@@ -309,7 +294,6 @@ export class TenantMail extends DurableObject<Env> {
           route.tenantId,
           correlationId,
           route.email,
-          entry,
         );
         tally(tenantWorkOf(response)?.tenantD1Queries ?? 0);
         return response;
@@ -324,10 +308,9 @@ export class TenantMail extends DurableObject<Env> {
     mailTenantId: string,
     correlationId: string,
     personEmail: string,
-    entry: Entry,
   ): Promise<Response> {
     return withLogContext({ correlationId, tenantId: identity.sub }, () =>
-      served(entry, () =>
+      served(() =>
         this.serveTenant(request, identity, operator, mailTenantId, correlationId, personEmail),
       ),
     );
@@ -390,7 +373,7 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<Response> {
     const tenantId = principal.userId;
     return withLogContext({ correlationId, tenantId }, () =>
-      served("Mcp", async () => {
+      served(async () => {
         await this.bootstrap(tenantId);
         const { client } = await this.compose(tenantId);
         return createMcpHandler(
@@ -418,7 +401,7 @@ export class TenantMail extends DurableObject<Env> {
 
   async publicApi(request: Request, tenantId: string, correlationId: string): Promise<Response> {
     return withLogContext({ correlationId, tenantId }, () =>
-      served("Http", async () =>
+      served(async () =>
         serveRequest(
           request,
           ANONYMOUS,
@@ -585,8 +568,7 @@ export class TenantMail extends DurableObject<Env> {
     return createClient({
       baseUrl: `${this.env.PUBLIC_ORIGIN}${API_ROOT}`,
       fetch: (request, init) =>
-        this.serveApi(
-          "Mcp",
+        this.api(
           request instanceof Request ? request : new Request(request, init),
           identity,
           operator,
