@@ -40,9 +40,10 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
   kind: K,
   env: Env,
   tenantId: string,
+  restoreOf: () => string | undefined = () => undefined,
 ): QueueProducerOf<K, QueueMessage<E>> => {
   const stamped = (event: E): QueueEnvelope =>
-    envelopeOf({ tenantId, correlationId: currentCorrelationId() }, event);
+    envelopeOf({ tenantId, correlationId: currentCorrelationId(), restore: restoreOf() }, event);
   return {
     kind,
     send: async (message) => {

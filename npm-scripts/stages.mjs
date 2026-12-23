@@ -4,8 +4,18 @@ export const DEV = "dev";
 // codeUpdate is when a running Durable Object takes new code. Dev resets at once,
 // so the smoke test meets the new code; prod lets mail work in flight finish first.
 export const STAGES = {
-  [DEV]: { mailSync: false, captureLoginMail: true, codeUpdate: { mode: "immediate" } },
-  [PROD]: { mailSync: true, captureLoginMail: false, codeUpdate: { mode: "deferred" } },
+  [DEV]: {
+    mailSync: false,
+    captureLoginMail: true,
+    devMaintenance: true,
+    codeUpdate: { mode: "immediate" },
+  },
+  [PROD]: {
+    mailSync: true,
+    captureLoginMail: false,
+    devMaintenance: false,
+    codeUpdate: { mode: "deferred" },
+  },
 };
 
 export const MAIL_SERVER_FAMILIES = ["sync", "body", "mutation", "smtp"];
