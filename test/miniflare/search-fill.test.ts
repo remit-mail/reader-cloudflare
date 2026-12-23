@@ -9,10 +9,11 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { expect, it, vi } from "vitest";
-import oldLayout from "../../migrations/mail/20261025201958_unicode61_tokenizer/migration.sql";
+import migrations from "../../migrations/mail/migrations";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { commit } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
+import { migrateDurableObject } from "../../src/db/durable-migrate";
 import type { Env } from "../../src/env";
 import { SEARCH_FILL_KEY, SEARCH_LAYOUT } from "../../src/mail/search-fill";
 import type { TenantMail } from "../../src/mail/tenant-mail";
@@ -23,6 +24,15 @@ const { DB, TENANT_MAIL } = env as unknown as Env;
 const MESSAGES = 130;
 
 const HOUR_MS = 60 * 60 * 1000;
+
+// The schema of the release before the date-ordered index.
+const olderRelease = {
+  migrations: Object.fromEntries(
+    Object.entries(migrations.migrations).filter(
+      ([name]) => name < "20261222192045_date_ordered_search",
+    ),
+  ),
+};
 
 const tenant = (name: string) => {
   const stub = TENANT_MAIL.get(TENANT_MAIL.idFromName(name));
@@ -44,13 +54,8 @@ const tenant = (name: string) => {
     // and an index in the old layout.
     beforeRelease: () =>
       inObject(async ({ storage }) => {
-        await storage.deleteAlarm();
-        await storage.delete(SEARCH_FILL_KEY);
-        storage.sql.exec("DROP TABLE IF EXISTS replaced_thread_message_fts");
-        storage.sql.exec(oldLayout);
-        storage.sql.exec(
-          "DELETE FROM __drizzle_migrations WHERE name = '20261222192045_date_ordered_search'",
-        );
+        await storage.deleteAll();
+        await migrateDurableObject(drizzle(storage), olderRelease);
         drizzle(storage).run(sql`
           with recursive n(i) as (select 1 union all select i + 1 from n where i < ${MESSAGES})
           insert into thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, uid, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, subject, created_at, updated_at)

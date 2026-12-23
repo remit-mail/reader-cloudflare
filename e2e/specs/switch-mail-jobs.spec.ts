@@ -211,11 +211,11 @@ test.describe
       );
     });
 
-    // Reader moves the folder's position before it queues the bodies, so this loses
-    // them until https://github.com/remit-mail/reader/issues/1737 is in the packages
-    // here. The run turns red on the day it passes: then change this to a plain test.
-    test.fail("every mail has its body (waits for reader#1737)", async () => {
-      await everyBody(imported, 45_000);
+    // Reader queues the bodies before it moves the folder's position, so the job that
+    // runs again queues them again.
+    test("every mail has its body", async () => {
+      test.setTimeout(300_000);
+      await everyBody(imported, 240_000);
     });
   });
 

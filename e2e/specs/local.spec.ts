@@ -255,7 +255,8 @@ const fillServer = async (page: Page, legend: RegExp, server: Server): Promise<v
   const group = page.getByRole("group", { name: legend });
   await group.getByLabel("Host").fill(server.host);
   await group.getByLabel("Port").fill(String(server.port));
-  await group.getByLabel("Security").selectOption("none");
+  await group.getByLabel("Security").click();
+  await page.getByRole("option", { name: "None (insecure)" }).click();
 };
 
 const connectionTestOf = (password: string): Record<string, unknown> => ({
