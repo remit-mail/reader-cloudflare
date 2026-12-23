@@ -1,11 +1,13 @@
+import { listDurableObjectIds, runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 import { verifyAccessIdentity } from "../../src/access";
 import { d1Queries, openAppDb, withD1Meter } from "../../src/db/client";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
+import { SEARCH_FILL_KEY } from "../../src/mail/search-fill";
 import { TenantMail } from "../../src/mail/tenant-mail";
 
 const ORIGIN = "http://localhost";
@@ -28,18 +30,19 @@ const tenantIdOf = async (): Promise<string> => {
   return verified.identity.tenantId;
 };
 
+const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+  vi.spyOn(console, level).mockImplementation(() => {}),
+);
+
 // Every line remit writes for a request carries the request's correlation id.
 const linesOf = async (run: () => Promise<Response>) => {
-  const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
-    vi.spyOn(console, level).mockImplementation(() => {}),
-  );
+  for (const spy of spies) spy.mockClear();
   const response = await run();
   const id = response.headers.get("x-correlation-id") ?? CALL_ID;
   const lines = spies
     .flatMap((spy) => spy.mock.calls.map(([line]) => String(line)))
     .filter((line) => line.includes(id))
     .map((line) => JSON.parse(line) as Record<string, unknown>);
-  vi.restoreAllMocks();
   return { response, lines };
 };
 
@@ -48,7 +51,19 @@ const get = (path: string, email = "reader@remit.test") =>
     worker.fetch(new Request(`${ORIGIN}${path}`, { headers: { "x-dev-identity": email } }), env),
   );
 
-afterEach(() => vi.restoreAllMocks());
+// A new tenant object fills its search index in an alarm and loads its mail
+// transport in the background; neither may outlive the test.
+afterAll(async () => {
+  for (const id of await listDurableObjectIds(TENANT_MAIL)) {
+    await runInDurableObject(TENANT_MAIL.get(id), async (object, { storage }) => {
+      await (object as unknown as { workersTransport: Promise<unknown> | null }).workersTransport;
+      await vi.waitFor(async () => {
+        expect(await storage.get(SEARCH_FILL_KEY)).toMatchObject({ state: "Filled" });
+        expect(await storage.getAlarm()).toBeNull();
+      }, 20_000);
+    });
+  }
+});
 
 const callTool = (name: string, args: Record<string, unknown>) =>
   linesOf(async () => {
