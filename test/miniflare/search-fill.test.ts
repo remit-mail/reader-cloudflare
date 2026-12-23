@@ -47,8 +47,9 @@ const tenant = (name: string) => {
         await storage.delete(SEARCH_FILL_KEY);
         storage.sql.exec("DROP TABLE IF EXISTS replaced_thread_message_fts");
         storage.sql.exec(oldLayout);
+        storage.sql.exec("DROP INDEX thread_message_unread_by_mailbox");
         storage.sql.exec(
-          "DELETE FROM __drizzle_migrations WHERE name = '20261222192045_date_ordered_search'",
+          "DELETE FROM __drizzle_migrations WHERE name >= '20261222192045_date_ordered_search'",
         );
         drizzle(storage).run(sql`
           with recursive n(i) as (select 1 union all select i + 1 from n where i < ${MESSAGES})
