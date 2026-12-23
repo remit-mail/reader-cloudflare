@@ -60,7 +60,8 @@ it("quotes a mail in a reply, and refuses one that takes more memory than a requ
     await replyTo(1, "See you there.");
     expect(drafts()).toEqual([{ text_body: expect.stringContaining("> See you there.") }]);
 
-    expect(await replyTo(2, "x".repeat(1.5 * MIB))).toContain("too large");
-    expect(drafts()).toHaveLength(1);
+    const refusal = await replyTo(2, "x".repeat(1.5 * MIB));
+    expect(refusal.slice(0, 200)).toContain("too large");
+    expect(drafts().length).toBe(1);
   });
 });
