@@ -161,9 +161,8 @@ test("the mail shell has no offline storage bar", async ({ page }) => {
   await shellReady(page);
   await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
   for (const text of [
-    "Downloaded mail",
+    "Storage used by this app",
     "Session verified",
-    "MiB used",
     "Storage may be removed",
     "Keep downloads on this device",
   ]) {
