@@ -50,6 +50,7 @@ import {
   serveMcpMachine,
   serveMcpPage,
 } from "./mcp/route";
+import { isMcpUploadPath, serveMcpUpload } from "./mcp/upload";
 import {
   calendarFeedTokenHash,
   feedNotFound,
@@ -363,6 +364,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   }
   if (url.pathname === LOGIN_MAIL_PATH) return serveLoginMail(request, env);
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
+  if (isMcpUploadPath(url.pathname)) return serveMcpUpload(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);
   if (isMcpPagePath(url.pathname)) {
     return authenticated(request, env, url.pathname, serveMcpPage);
@@ -433,6 +435,7 @@ const routeOf = (method: string, url: URL): Promise<string> => {
   }
   if (url.pathname === LOGIN_MAIL_PATH) return Promise.resolve("login-mail");
   if (url.pathname === MCP_API_PATH) return Promise.resolve("mcp-api");
+  if (isMcpUploadPath(url.pathname)) return Promise.resolve("mcp-upload");
   if (isMcpMachinePath(url.pathname)) return Promise.resolve("mcp");
   if (isMcpPagePath(url.pathname)) return Promise.resolve("mcp-page");
   if (url.pathname.startsWith("/api/")) return Promise.resolve(operationOf(method, url));

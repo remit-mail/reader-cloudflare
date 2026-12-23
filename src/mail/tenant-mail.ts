@@ -33,6 +33,7 @@ import { logger } from "@remit/logger";
 import {
   type BodyReadMiss,
   type BodyReadMissInput,
+  type OutboxAttachmentService,
   resolveBodyReadMiss,
 } from "@remit/mailbox-service";
 import {
@@ -51,7 +52,7 @@ import { apiConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { API_ROOT } from "../api/paths";
 import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
-import { r2Storage, removingOwnArchive } from "../api/storage";
+import { r2Storage } from "../api/storage";
 import { bootstrapTenant, tenantSecrets } from "../crypto/envelope";
 import { d1Queries, openAppStore, tally, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
@@ -59,6 +60,7 @@ import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
 import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
 import { type ConsumeReport, withLogContext } from "../log";
+import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
 import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
@@ -107,9 +109,7 @@ const consumeFanout = (event: ReaderEvent, composed: Composed): Promise<void> =>
     case "SenderNeverSpamBackApply":
       return processAccountFanoutEvent(event, { client: composed.client });
     case "AccountExport":
-      return processAccountExportEvent(event, {
-        client: { ...composed.client, storage: removingOwnArchive(composed.client.storage) },
-      });
+      return processAccountExportEvent(event, { client: composed.client });
     case "AccountDelete":
     case "FinalizeAccountDelete":
     case "AccountDataPurge":
@@ -216,6 +216,7 @@ export class TenantMail extends DurableObject<Env> {
   private readonly storage: StorageService;
   private readonly db: DrizzleSqliteDODatabase;
   private readonly spamPipeline: SpamPipeline;
+  private readonly linkedAttachments: OutboxAttachmentService;
   private composed: Composed | null = null;
   private bootstrapped: Promise<void> | null = null;
   private workersTransport: Promise<WorkersTransport> | null = null;
@@ -235,6 +236,7 @@ export class TenantMail extends DurableObject<Env> {
       ...composeSqliteRepositories(this.stores, { storage: this.storage }),
       mailboxLock: new MemoryMailboxLock(),
     };
+    this.linkedAttachments = linkedAttachments(env, this.mail, this.storage);
     void ctx.blockConcurrencyWhile(() => this.prepare());
   }
 
@@ -398,7 +400,7 @@ export class TenantMail extends DurableObject<Env> {
         const { client } = await this.compose(tenantId);
         return createMcpHandler(
           principal,
-          mcpDeps(client, (userId, granted) =>
+          mcpDeps({ ...client, outboxAttachment: this.linkedAttachments }, (userId, granted) =>
             this.apiClient(
               userId,
               email,
@@ -480,6 +482,11 @@ export class TenantMail extends DurableObject<Env> {
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
     return resolveBodyReadMiss((await this.compose(tenantId)).client, input);
+  }
+
+  /** Whether a draft still waits for the file an upload link was made for. */
+  awaitsUpload(accountConfigId: string, outboxAttachmentId: string): Promise<boolean> {
+    return this.linkedAttachments.hasLiveReservation(accountConfigId, outboxAttachmentId);
   }
 
   async schedulerTick(
