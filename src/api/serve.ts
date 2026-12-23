@@ -68,7 +68,8 @@ const clientIpOf = (request: Request): string =>
 
 const PERSON_SETTINGS = /^\/people\/([^/]+)\/settings(?:\/(classification-provider))?$/;
 
-const CALENDAR_FEED = /^\/calendars\/[^/]+\/feed\/?$/;
+// The router ignores every trailing slash.
+const CALENDAR_FEED = /^\/calendars\/[^/]+\/feed\/*$/;
 
 // Person settings look a tenant up by its recorded email, and recording a person
 // for the first time deletes their calendar feed tokens.

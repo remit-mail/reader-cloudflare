@@ -1,192 +1,203 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
-import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { verifyAccessIdentity } from "../../src/access";
-import { personSettingsRoute } from "../../src/api/serve";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
+import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
+import type { TenantMail } from "../../src/mail/tenant-mail";
 import { emailOfTenant, recordTenantEmail } from "../../src/tenant-email";
 
 const ORIGIN = "http://localhost";
-const { DB: db, MAIL: mail } = testEnv as unknown as Env;
+const OPERATOR = "operator@remit.test";
+const { DB: db, MAIL: mail, TENANT_MAIL: tenants } = testEnv as unknown as Env;
 
-type Api = (request: Request, identity: UserIdentity, operator: boolean) => Promise<Response>;
+const allow = { limit: async () => ({ success: true }) };
 
-/** Someone the directory has never seen, whose record is written after `beforeRecord`. */
-const newcomer = async (beforeRecord: () => Promise<void>, api: Api) => {
-  const email = `newcomer-${crypto.randomUUID()}@remit.test`;
-  const env = {
+const envOf = (email: string): Env =>
+  ({
+    DB: db,
+    MAIL: mail,
+    TENANT_MAIL: tenants,
+    PUBLIC_ORIGIN: ORIGIN,
+    ACCESS_DEV_IDENTITY: email,
+    AGENT_TENANT: "agent-tenant",
+    OPERATOR_EMAILS: OPERATOR,
+    MCP_AUTH_SECRET: { get: async () => "record-beside-test-secret-of-at-least-32-chars" },
+    LOGIN_OPERATOR: { isDisabled: async () => false, isOperator: async () => false },
+    TENANT_RATE_LIMIT: allow,
+    CALENDAR_FEED_RATE_LIMIT: allow,
+  }) as unknown as Env;
+
+const requestOf = (path: string, method = "GET", body?: unknown): Request => {
+  if (body === undefined) return new Request(`${ORIGIN}${path}`, { method });
+  const text = JSON.stringify(body);
+  return new Request(`${ORIGIN}${path}`, {
+    method,
+    headers: { "content-type": "application/json", "content-length": String(text.length) },
+    body: text,
+  });
+};
+
+const personOf = async (email: string) => {
+  const env = envOf(email);
+  const verified = await verifyAccessIdentity(new Request(ORIGIN), env);
+  if (!verified.ok) throw new Error(verified.reason);
+  const { tenantId } = verified.identity;
+  return {
+    env,
+    email,
+    tenantId,
+    accountConfigId: deriveAccountConfigId(tenantId),
+    ask: (path: string, method?: string, body?: unknown) =>
+      worker.fetch(requestOf(path, method, body), env),
+    forget: () => db.prepare("DELETE FROM tenant_email WHERE tenant_id = ?").bind(tenantId).run(),
+  };
+};
+
+const newcomer = () => personOf(`newcomer-${crypto.randomUUID()}@remit.test`);
+
+/**
+ * Sends one request and returns the order of its steps. Of a record and work that
+ * run together, the one that must not decide the answer alone goes first: a record
+ * is written after the work ends, and one that fails does so before the work runs.
+ */
+const traced = async (env: Env, request: Request, record: "Written" | "Fails" = "Written") => {
+  const steps: string[] = [];
+  const worked = Promise.withResolvers<void>();
+  const failed = Promise.withResolvers<void>();
+  const work = async <T>(run: () => Promise<T>): Promise<T> => {
+    steps.push("work starts");
+    if (record === "Fails") await failed.promise;
+    try {
+      return await run();
+    } finally {
+      steps.push("work ends");
+      worked.resolve();
+    }
+  };
+  const response = await worker.fetch(request, {
+    ...env,
     DB: {
       prepare: (query: string) => db.prepare(query),
       batch: async (statements: D1PreparedStatement[]) => {
-        await beforeRecord();
-        return db.batch(statements);
+        if (record === "Fails") {
+          steps.push("record fails");
+          failed.resolve();
+          throw new Error("D1 is down");
+        }
+        if (steps.includes("work starts")) await worked.promise;
+        const results = await db.batch(statements);
+        steps.push("recorded");
+        return results;
       },
     },
-    MAIL: mail,
-    PUBLIC_ORIGIN: ORIGIN,
-    ACCESS_DEV_IDENTITY: email,
-    OPERATOR_EMAILS: email,
-    MCP_AUTH_SECRET: { get: async () => "record-beside-test-secret-of-at-least-32-chars" },
-    LOGIN_OPERATOR: {
-      isDisabled: async () => false,
-      isOperator: async () => false,
-      personEmail: async () => ({ ok: true, email }),
+    MAIL: { get: (key: string) => work(() => mail.get(key)) },
+    MCP_AUTH_SECRET: { get: () => work(() => env.MCP_AUTH_SECRET.get()) },
+    TENANT_MAIL: {
+      idFromName: (name: string) => tenants.idFromName(name),
+      get: (id: DurableObjectId) => {
+        const tenant = tenants.get(id);
+        return {
+          api: (...call: Parameters<typeof tenant.api>) => work(async () => tenant.api(...call)),
+        };
+      },
     },
-    TENANT_RATE_LIMIT: { limit: async () => ({ success: true }) },
-    TENANT_MAIL: { idFromName: (name: string) => name, get: () => ({ api }) },
-  } as unknown as Env;
-  const verified = await verifyAccessIdentity(new Request(ORIGIN), env);
-  if (!verified.ok) throw new Error(verified.reason);
-  const { tenantId, accountConfigId } = verified.identity;
-  return {
-    email,
-    env,
-    tenantId,
-    accountConfigId,
-    ask: (path: string, init?: RequestInit) =>
-      worker.fetch(new Request(`${ORIGIN}${path}`, init), env),
-  };
+  } as unknown as Env);
+  steps.push("answered");
+  return { steps, response };
 };
 
-const late = () => scheduler.wait(50);
+const BESIDE = ["work starts", "work ends", "recorded", "answered"];
+const RECORDED_FIRST = ["recorded", "work starts", "work ends", "answered"];
 
-const unused: Api = async () => {
-  throw new Error("this request must not reach the tenant object");
-};
+describe("a first request whose work does not read the record", () => {
+  it("reads the text of an email beside the record and answers after both", async () => {
+    const { env, email, tenantId, accountConfigId } = await newcomer();
+    const key = `accounts/${accountConfigId}/account/messages/message/parts/1`;
+    await mail.put(key, "text", { httpMetadata: { contentType: "text/plain" } });
 
-describe("a request whose work does not read the record", () => {
-  const heldRecord = () => {
-    const started = Promise.withResolvers<void>();
-    const record = Promise.withResolvers<void>();
-    // Resolves only when the work starts while the record is still held.
-    const expectBeside = async (answer: Promise<Response>): Promise<Response> => {
-      let answered = false;
-      void answer.then(() => {
-        answered = true;
-      });
-      await started.promise;
-      await late();
-      expect(answered).toBe(false);
-      record.resolve();
-      return answer;
-    };
-    return { started, record, expectBeside };
-  };
+    const { steps, response } = await traced(env, requestOf(`/content/${key}`));
 
-  it("calls the tenant object meanwhile and answers once the record is written", async () => {
-    const { started, record, expectBeside } = heldRecord();
-    const person = await newcomer(
-      () => record.promise,
-      async () => {
-        started.resolve();
-        return Response.json({});
-      },
-    );
-
-    expect((await expectBeside(person.ask("/api/me"))).status).toBe(200);
-    expect(await emailOfTenant(db, person.tenantId)).toBe(person.email);
-  });
-
-  it("reads the text of an email meanwhile and answers once the record is written", async () => {
-    const { started, record, expectBeside } = heldRecord();
-    const person = await newcomer(() => record.promise, unused);
-    const key = `accounts/${person.accountConfigId}/account/messages/message/parts/1`;
-    await mail.put(key, "text");
-    const env = {
-      ...person.env,
-      MAIL: {
-        get: (asked: string) => {
-          started.resolve();
-          return mail.get(asked);
-        },
-      },
-    } as unknown as Env;
-
-    const response = await expectBeside(worker.fetch(new Request(`${ORIGIN}/content/${key}`), env));
+    expect(steps).toEqual(BESIDE);
     expect(await response.text()).toBe("text");
-    expect(await emailOfTenant(db, person.tenantId)).toBe(person.email);
+    expect(await emailOfTenant(db, tenantId)).toBe(email);
   });
 
-  it("fails when the record fails, after the work is done", async () => {
-    let worked = false;
-    const person = await newcomer(
-      async () => {
-        throw new Error("D1 is down");
-      },
-      async () => {
-        await late();
-        worked = true;
-        return Response.json({});
-      },
-    );
+  it("fails when the record fails, once the tenant object is done", async () => {
+    const { env, ask } = await newcomer();
+    const create = requestOf("/api/calendars", "POST", {
+      displayName: "Kept",
+      urlSegment: "kept",
+    });
 
-    expect((await person.ask("/api/me")).status).toBe(500);
-    expect(worked).toBe(true);
+    const { steps, response } = await traced(env, create, "Fails");
+
+    expect(steps).toEqual(["work starts", "record fails", "work ends", "answered"]);
+    expect(response.status).toBe(500);
+    expect(await (await ask("/api/calendars")).json()).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ urlSegment: "kept" })]),
+    });
   });
 });
 
 describe("a request whose work reads the record", () => {
-  it.each(["no", "an older"])("finds an operator's own settings with %s record", async (kept) => {
-    const person = await newcomer(late, async (request, identity, operator) => {
-      const route = await personSettingsRoute(
-        request,
-        identity,
-        operator,
-        db,
-        person.env.LOGIN_OPERATOR,
-      );
-      return Response.json(route.kind);
-    });
-    await db
-      .prepare(
-        "INSERT INTO tenant_key (tenant_id, key_version, wrapped_key, iv) VALUES (?, 1, x'00', x'00')",
-      )
-      .bind(person.tenantId)
-      .run();
-    if (kept === "an older") await recordTenantEmail(db, person.tenantId, `old-${person.email}`);
-
-    const response = await person.ask("/api/people/login-id/settings");
-    expect(await response.json()).toBe("Person");
-  });
-
-  it("opens an MCP page only once the record is written", async () => {
-    const person = await newcomer(late, unused);
-    let recorded: string | undefined;
-    const secret = person.env.MCP_AUTH_SECRET;
-    const env = {
-      ...person.env,
-      MCP_AUTH_SECRET: {
-        get: async () => {
-          recorded = await emailOfTenant(db, person.tenantId);
-          return secret.get();
-        },
+  beforeAll(async () => {
+    const { ask, tenantId, accountConfigId } = await personOf(OPERATOR);
+    // Creates the tenant key that the settings look for next to the record.
+    expect((await ask("/api/config")).status).toBe(200);
+    await runInDurableObject(
+      tenants.get(tenants.idFromName(tenantId)),
+      async (object: TenantMail) => {
+        const { mail } = object as unknown as { mail: TenantRepositories };
+        await mail.accountConfig.create({ accountConfigId, userId: tenantId, name: "Operator" });
       },
-    } as unknown as Env;
-
-    expect((await worker.fetch(new Request(`${ORIGIN}/apps`), env)).status).toBe(200);
-    expect(recorded).toBe(person.email);
+    );
   });
 
-  it("keeps the calendar feed address made by a first request", async () => {
-    const tokensOf = (accountConfigId: string) =>
-      db
-        .prepare("SELECT COUNT(*) AS count FROM calendar_feed_token WHERE account_config_id = ?")
-        .bind(accountConfigId)
-        .first("count");
-    const person = await newcomer(late, async (_request, identity) => {
-      await db
-        .prepare(
-          "INSERT INTO calendar_feed_token (feed_token_id, account_config_id, calendar_id, token_hash, created_at, updated_at) VALUES (?, ?, 'calendar', ?, 0, 0)",
-        )
-        .bind(crypto.randomUUID(), identity.accountConfigId, crypto.randomUUID())
-        .run();
-      return Response.json({});
-    });
+  it.each(["no", "an older"])("finds an operator's own settings with %s record", async (kept) => {
+    const operator = await personOf(OPERATOR);
+    if (kept === "no") await operator.forget();
+    else await recordTenantEmail(db, operator.tenantId, "older@remit.test");
 
-    const response = await person.ask("/api/calendars/calendar/feed", { method: "PUT" });
+    const { steps, response } = await traced(
+      operator.env,
+      requestOf("/api/people/login-id-of-the-operator/settings"),
+    );
+
+    expect(steps).toEqual(RECORDED_FIRST);
     expect(response.status).toBe(200);
-    expect(await tokensOf(deriveAccountConfigId(person.tenantId))).toBe(1);
+    expect(response.headers.get("X-Remit-Partition")).toBe(operator.accountConfigId);
+  });
+
+  it("opens an MCP page on a first request", async () => {
+    const { env } = await newcomer();
+
+    const { steps, response } = await traced(env, requestOf("/apps"));
+
+    expect(steps).toEqual(RECORDED_FIRST);
+    expect(response.status).toBe(200);
+  });
+
+  it.each(["", "//"])("serves the feed address made by PUT /feed%s", async (slashes) => {
+    const person = await newcomer();
+    const created = await person.ask("/api/calendars", "POST", {
+      displayName: "Shared",
+      urlSegment: "shared",
+    });
+    const { calendarId } = await created.json<{ calendarId: string }>();
+    await person.forget();
+
+    const { steps, response } = await traced(
+      person.env,
+      requestOf(`/api/calendars/${calendarId}/feed${slashes}`, "PUT"),
+    );
+
+    expect(steps).toEqual(RECORDED_FIRST);
+    const { feedToken } = await response.json<{ feedToken: string }>();
+    const feed = await person.ask(`/api/feeds/calendar/${feedToken}.ics`);
+    expect(feed.status).toBe(200);
+    expect(await feed.text()).toContain("BEGIN:VCALENDAR");
   });
 });
