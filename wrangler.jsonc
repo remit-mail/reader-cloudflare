@@ -3,6 +3,7 @@
   "name": "reader-cloudflare",
   "main": "src/index.ts",
   "alias": {
+    "@remit/backend/message-draft-operations": "./src/build/message-draft-off.ts",
     "ajv": "./src/build/unused/ajv.ts",
     "openapi-schema-validator": "./src/build/unused/openapi-schema-validator.ts",
     "socks": "./src/build/unused/socks.ts"
