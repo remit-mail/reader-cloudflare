@@ -523,7 +523,7 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const composed = await this.compose(tenantId);
-      return schedulerTick(composed.client, composed.process, now);
+      return schedulerTick(composed.client, composed.process, deriveAccountConfigId(tenantId), now);
     });
   }
 
