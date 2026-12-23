@@ -64,6 +64,7 @@ remit reader on Cloudflare Workers. A TypeScript Worker in `src/`, configured by
 | `npm run api -- <METHOD> <path>`          | Call the deployed API as the agent service token, JSON body third; prints status, body             |
 | `npm run mcp:login [dev]`                 | Device login to a stage's MCP server; prints the `claude mcp add` command                          |
 | `npm run login:mail [dev]`                | Login mail the dev stage captured in the last hour: time, recipient, subject, links                |
+| `npm run count:removed-mailboxes [dev]`   | Counts, with SELECTs only, what the clean-up of earlier removed mailboxes would touch on a stage   |
 | `npm run smoke:sync`                      | Connect, sync and read the test account on the deployed API; prints counts and timings             |
 | `npm run seed:dev`                        | Fill dev with the fixtures in `npm-scripts/dev-fixtures.ts`; does nothing when present             |
 | `npm run smoke:dev`                       | Access refusal, web shell, mail list, sidebar, calendar week, create and delete an event on dev    |
