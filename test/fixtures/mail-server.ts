@@ -1,0 +1,78 @@
+import { once } from "node:events";
+import { createServer as createControl } from "node:http";
+import { type AddressInfo, createServer, type Server } from "node:net";
+import type { TestProject } from "vitest/node";
+
+declare module "vitest" {
+  interface ProvidedContext {
+    mailServer: { smtpPort: number; control: string };
+  }
+}
+
+const REPLIES: Record<string, string> = {
+  EHLO: "250-mail.remit.test\r\n250 AUTH PLAIN",
+  AUTH: "235 signed in",
+  MAIL: "250 sender",
+  RCPT: "250 recipient",
+  DATA: "354 go on",
+  QUIT: "221 bye",
+};
+
+const END_OF_MAIL = "\r\n.\r\n";
+
+const run = () => ({ connections: 0, mails: 0, answer: Promise.withResolvers<void>() });
+
+const portOf = async (server: Pick<Server, "listen" | "address" | "once">): Promise<number> => {
+  server.listen(0, "127.0.0.1");
+  await once(server as Server, "listening");
+  return (server.address() as AddressInfo).port;
+};
+
+/**
+ * A mail server that counts the connections and the whole mails it took. It holds
+ * back its answer to a mail until `POST /answer`; `POST /reset` starts a new count.
+ */
+export default async ({ provide }: TestProject): Promise<() => void> => {
+  let current = run();
+
+  const smtp = createServer((socket) => {
+    const mine = current;
+    let received = "";
+    let inMail = false;
+    mine.connections += 1;
+    // An object that is stopped in the middle of a send resets its connection.
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      received += chunk.toString("latin1");
+      const end = received.indexOf(inMail ? END_OF_MAIL : "\r\n");
+      if (end === -1) return;
+      const verb = received.slice(0, 4).toUpperCase();
+      received = "";
+      if (inMail) {
+        inMail = false;
+        mine.mails += 1;
+        void mine.answer.promise.then(() => socket.write("250 taken\r\n"));
+        return;
+      }
+      inMail = verb === "DATA";
+      socket.write(`${REPLIES[verb] ?? "500 unknown"}\r\n`);
+    });
+    socket.write("220 mail.remit.test\r\n");
+  });
+
+  const control = createControl((request, response) => {
+    if (request.url === "/reset") current = run();
+    if (request.url === "/answer") current.answer.resolve();
+    const { connections, mails } = current;
+    response.end(JSON.stringify({ connections, mails }));
+  });
+
+  provide("mailServer", {
+    smtpPort: await portOf(smtp),
+    control: `http://127.0.0.1:${await portOf(control)}`,
+  });
+  return () => {
+    smtp.close();
+    control.close();
+  };
+};

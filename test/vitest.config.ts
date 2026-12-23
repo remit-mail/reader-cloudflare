@@ -8,6 +8,7 @@ export default defineConfig(async () => ({
       wrangler: { configPath: "./test/wrangler.jsonc" },
       miniflare: {
         bindings: {
+          PLAINTEXT_MAIL_HOSTS: "127.0.0.1",
           TEST_MIGRATIONS: await readD1Migrations({
             migrationsDir: "migrations",
             migrationsPattern: "migrations/{*.sql,*/migration.sql}",
@@ -20,6 +21,7 @@ export default defineConfig(async () => ({
     // The build the web bundle carries, for the test of the Worker's build header.
     provide: { webBuild: JSON.parse(web.define?.__APP_SHA__) },
     include: ["test/miniflare/*.test.ts"],
+    globalSetup: ["./test/fixtures/mail-server.ts"],
     setupFiles: ["./test/miniflare-setup.ts"],
   },
 }));

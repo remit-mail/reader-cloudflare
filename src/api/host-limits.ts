@@ -35,5 +35,13 @@ export const CONSUMER_SETTINGS = {
 
 export const API_BODY_MAX_BYTES = 1024 * 1024;
 
+// A draft is one SQLite row, at most 8 MiB, but memory runs out first: a save takes about 10 MB for
+// each MiB of the request, and a busy tenant object already uses about 80 of the isolate's 128 MB.
+export const DRAFT_BODY_MAX_BYTES = 2 * 1024 * 1024;
+
+// config.js tells the app to leave out a quote whose text and HTML take more than this as JSON. The
+// rest of a draft is for what the person writes, so that can be saved beside the largest quote.
+export const QUOTE_MAX_BYTES = 1.5 * 1024 * 1024;
+
 // Workers rate limits count per period; wrangler.jsonc sets every ratelimits binding to this period.
 export const RATE_LIMIT_PERIOD_SECONDS = 60;
