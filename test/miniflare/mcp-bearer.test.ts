@@ -123,6 +123,7 @@ const issueBearer = async (env: Env, scopes: readonly string[] = MCP_SCOPES) => 
     }),
     env,
   );
+  expect(allowed.status, await allowed.text()).toBe(302);
   const code = new URL(allowed.headers.get("location") ?? "").searchParams.get("code") ?? "";
 
   const token = await json(
