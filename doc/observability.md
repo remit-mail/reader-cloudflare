@@ -63,6 +63,10 @@ Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dash
 
 The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` on the invocation.
 
+## Count of removed mailboxes
+
+**Count** on `/admin` counts what the clean-up of earlier removed mailboxes would delete. It needs a fresh passkey or code and leaves a line in the audit log there. Its log line `removed mailboxes counted` (event `removed-mailboxes.counted`) holds numbers only: `expected`, `counted` and `missing` people, `unfinished`, `mailsWithoutFolder` (stored mails whose folder is gone, which this clean-up leaves), and for each step `touched`, `existing` and `unknown`. `removed mailboxes count stopped` means that one mail database could not be read; the people after it are in `missing`. Find it with `npm run logs -- 30 "removed mailboxes counted"`.
+
 ## Saved queries
 
 `npm run dashboards` creates or updates these saved queries in Observability / Queries, each filtered on `$metadata.service = reader-cloudflare` and named `reader-cloudflare: ...`. The definitions live in `npm-scripts/dashboards.mjs`. The Observability API has saved queries but no dashboards; each saved query renders its own charts over time.

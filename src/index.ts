@@ -13,12 +13,14 @@ import {
   CLIENT_ERROR_PATH,
   LOGIN_MAIL_PATH,
   MICROSOFT_OAUTH_CALLBACK,
+  REMOVED_MAILBOX_COUNT_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
 import { commit } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
+import { serveDevMaintenance } from "./dev-maintenance";
 import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import {
@@ -365,6 +367,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     });
   }
   if (url.pathname === LOGIN_MAIL_PATH) return serveLoginMail(request, env);
+  if (url.pathname === REMOVED_MAILBOX_COUNT_PATH) return serveDevMaintenance(request, env);
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
   if (isMcpUploadPath(url.pathname)) return serveMcpUpload(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);
@@ -436,6 +439,7 @@ const routeOf = (method: string, url: URL): Promise<string> => {
     return Promise.resolve("sign-out");
   }
   if (url.pathname === LOGIN_MAIL_PATH) return Promise.resolve("login-mail");
+  if (url.pathname === REMOVED_MAILBOX_COUNT_PATH) return Promise.resolve("removed-mailbox-count");
   if (url.pathname === MCP_API_PATH) return Promise.resolve("mcp-api");
   if (isMcpUploadPath(url.pathname)) return Promise.resolve("mcp-upload");
   if (isMcpMachinePath(url.pathname)) return Promise.resolve("mcp");

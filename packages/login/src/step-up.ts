@@ -23,6 +23,7 @@ export const ADMIN_ACTIONS: readonly AdminAction[] = [
   "ClearClassification",
   "SetTenantClassification",
   "ClearTenantClassification",
+  "CountRemovedMailboxes",
 ];
 
 export const SELF_ACTIONS: ReadonlySet<AdminAction> = new Set([
@@ -30,6 +31,7 @@ export const SELF_ACTIONS: ReadonlySet<AdminAction> = new Set([
   "RevokeKeys",
   "SetClassification",
   "ClearClassification",
+  "CountRemovedMailboxes",
 ]);
 
 export const isAdminAction = (value: unknown): value is AdminAction =>

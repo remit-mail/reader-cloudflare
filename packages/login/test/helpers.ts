@@ -69,6 +69,14 @@ const operatorSettings: OperatorSettingsService = {
     tenantClassificationClears.push(email);
   },
   revokePersonCredentials: async () => {},
+  countRemovedMailboxes: async () => ({
+    expected: 3,
+    counted: 2,
+    missing: 1,
+    steps: [{ step: "app: empty accounts", touched: 4, existing: 0, unknown: 0 }],
+    unfinished: 0,
+    mailsWithoutFolder: 0,
+  }),
 };
 
 export const testEnv: Env = {

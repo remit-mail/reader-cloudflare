@@ -527,6 +527,17 @@ export class TenantMail extends DurableObject<Env> {
     });
   }
 
+  /** Runs one SELECT for the operator's count. A statement that writes is rolled back. */
+  readRows(query: string, params: readonly string[]): Record<string, SqlStorageValue>[] {
+    const { storage } = this.ctx;
+    return storage.transactionSync(() => {
+      const cursor = storage.sql.exec(query, ...params);
+      const rows = cursor.toArray();
+      if (cursor.rowsWritten > 0) throw new Error("a count may not write");
+      return rows;
+    });
+  }
+
   private async dispatch(
     family: QueueFamily,
     envelope: QueueEnvelope,

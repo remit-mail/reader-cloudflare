@@ -2,6 +2,7 @@ import { z } from "zod";
 import type {
   ClassificationInput,
   OperatorSettingsService,
+  RemovedMailboxCount,
 } from "../../../../src/operator-settings-contract";
 import {
   type AdminUser,
@@ -229,6 +230,7 @@ const AUDIT_EVENT: Readonly<Record<AdminAction, AuditEntry["event"]>> = {
   ClearClassification: "ClassificationCleared",
   SetTenantClassification: "ClassificationSet",
   ClearTenantClassification: "ClassificationCleared",
+  CountRemovedMailboxes: "RemovedMailboxesCounted",
 };
 
 const refuse = async (
@@ -300,6 +302,30 @@ const userIdOf = (db: D1Database, email: string) =>
     .bind(email)
     .first<{ id: string; banned: number | null }>();
 
+export const countMessage = ({
+  expected,
+  counted,
+  missing,
+  steps,
+  unfinished,
+  mailsWithoutFolder,
+}: RemovedMailboxCount): string => {
+  const clear =
+    missing === 0 && steps.every(({ existing, unknown }) => existing === 0 && unknown === 0);
+  return [
+    clear
+      ? "Nothing in this count belongs to a mailbox that still exists."
+      : "Stop here and write this count down. Not every number that must be 0 is 0.",
+    `People: ${expected}, counted: ${counted}, missing: ${missing}.`,
+    ...steps.map(
+      ({ step, touched, existing, unknown }) =>
+        `${step}: ${touched} (of an existing mailbox: ${existing}, can't tell: ${unknown})`,
+    ),
+    `Removed mailboxes whose folders are still stored: ${unfinished}.`,
+    `Not part of this clean-up: ${mailsWithoutFolder} stored mails have no folder any more.`,
+  ].join("\n");
+};
+
 const runAction = async (
   context: AdminContext,
   operator: Operator,
@@ -311,6 +337,11 @@ const runAction = async (
   const { db } = context;
   const now = Date.now();
   const audited = auditStatement(db, entry, now);
+  if (action === "CountRemovedMailboxes") {
+    const count = await context.settings.countRemovedMailboxes();
+    await audited.run();
+    return { ok: true, message: countMessage(count) };
+  }
   if (action === "ClearTenantClassification") {
     const target = await userIdOf(db, targetEmail);
     if (target === null || !(await context.settings.hasTenant(targetEmail)))

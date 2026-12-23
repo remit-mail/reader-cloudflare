@@ -87,6 +87,10 @@ form.admin-action.classification {
   --c: var(--fabric-warn);
 }
 
+.banner p {
+  @apply whitespace-pre-line wrap-break-word;
+}
+
 .banner.danger {
   --c: var(--fabric-bad);
 }
