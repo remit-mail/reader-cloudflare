@@ -1,13 +1,20 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import web from "../packages/web/vite.config.ts";
+import { calendarFeed } from "./fixtures/calendar-feeds.ts";
 
 export default defineConfig(async () => ({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./test/wrangler.jsonc" },
       miniflare: {
+        outboundService: (request) => {
+          const url = new URL(request.url);
+          // The request is of miniflare's own class, which fetch takes only beside its address.
+          return url.hostname === "calendar.example" ? calendarFeed(url) : fetch(url, request);
+        },
         bindings: {
+          PLAINTEXT_MAIL_HOSTS: "127.0.0.1",
           TEST_MIGRATIONS: await readD1Migrations({
             migrationsDir: "migrations",
             migrationsPattern: "migrations/{*.sql,*/migration.sql}",
@@ -20,6 +27,7 @@ export default defineConfig(async () => ({
     // The build the web bundle carries, for the test of the Worker's build header.
     provide: { webBuild: JSON.parse(web.define?.__APP_SHA__) },
     include: ["test/miniflare/*.test.ts"],
+    globalSetup: ["./test/fixtures/mail-server.ts"],
     setupFiles: ["./test/miniflare-setup.ts"],
   },
 }));

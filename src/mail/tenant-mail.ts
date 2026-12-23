@@ -7,8 +7,9 @@ import {
 } from "@remit/account-worker/process";
 import { createClient } from "@remit/api-http-client/client/index.js";
 import type { UpdateUserSettingsInput, UserSettingsResponse } from "@remit/api-openapi-types";
+import { readSubscribedCalendars } from "@remit/backend/calendar-refresh";
 import type { RemitClient } from "@remit/backend/client";
-import { createRemitClient } from "@remit/backend/create-remit-client";
+import { createRemitClient, type RemitClientDeps } from "@remit/backend/create-remit-client";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
 import {
   clearClassificationProviderFor,
@@ -17,9 +18,9 @@ import {
   updateUserSettingsFor,
   userSettingsDepsOf,
 } from "@remit/backend/user-settings-operations";
-import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
+import { type QueueMessage, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MailboxSyncStatus } from "@remit/domain-enums";
+import { CalendarSource, MailboxSyncStatus } from "@remit/domain-enums";
 import {
   composeSqliteRepositories,
   SearchIndex,
@@ -44,7 +45,12 @@ import {
   type McpPrincipal,
   mcpDepsOf,
 } from "@remit/mcp-server/app";
-import { handleSendMessage, type SendMessageContext } from "@remit/smtp-worker/process";
+import {
+  handleDeadSendMessage,
+  handleSendMessage,
+  type SendMessageContext,
+  type SendMessageEvent,
+} from "@remit/smtp-worker/process";
 import type { StorageService } from "@remit/storage-service";
 import { type DrizzleSqliteDODatabase, drizzle } from "drizzle-orm/durable-sqlite";
 import migrations from "../../migrations/mail/migrations";
@@ -59,13 +65,20 @@ import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
 import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
-import { type ConsumeReport, withLogContext } from "../log";
+import { type ConsumeReport, log, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
-import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
+import type {
+  CalendarRefresh,
+  EventOn,
+  QueueEnvelope,
+  QueueFamily,
+  ReaderEvent,
+} from "../queue/routing";
 import { attemptsOn } from "../queue/routing";
 import { purgeContext } from "./account-purge";
+import { CalendarFeedTurns, withPlainReason, withPlainRefusal } from "./calendar-feed-limit";
 import {
   connectImap,
   loadWorkersTransport,
@@ -107,7 +120,6 @@ const consumeFanout = (event: ReaderEvent, composed: Composed): Promise<void> =>
     case "OrganizeJob":
     case "SenderCategoryBackApply":
     case "SenderNeverSpamBackApply":
-    case "CalendarRefresh":
       return processAccountFanoutEvent(event, { client: composed.client });
     case "AccountExport":
       return processAccountExportEvent(event, { client: composed.client });
@@ -200,6 +212,19 @@ const mcpDeps = (
     },
   });
 
+const logCalendarFault = (error: unknown): void => {
+  const faults: unknown[] = error instanceof AggregateError ? error.errors : [error];
+  for (const fault of faults) {
+    // The kind of the cause and not its text: a parser quotes the feed, and a feed can hold its own address.
+    const cause = fault instanceof Error ? (fault.cause ?? fault) : fault;
+    log.error("calendar refresh failed", {
+      event: "calendar.refresh",
+      errorKind: errorKindOf(cause),
+      error: messageOf(fault),
+    });
+  }
+};
+
 const served = (serve: () => Promise<Response>): Promise<Response> =>
   withD1Meter(async () => {
     const started = Date.now();
@@ -219,6 +244,8 @@ export class TenantMail extends DurableObject<Env> {
   private readonly spamPipeline: SpamPipeline;
   private readonly linkedAttachments: OutboxAttachmentService;
   private composed: Composed | null = null;
+  private calendarRefresh: Promise<void> = Promise.resolve();
+  private readonly calendarFeeds = new CalendarFeedTurns();
   private bootstrapped: Promise<void> | null = null;
   private workersTransport: Promise<WorkersTransport> | null = null;
 
@@ -347,16 +374,20 @@ export class TenantMail extends DurableObject<Env> {
     accessLine: AccessLine,
   ): Promise<Response> {
     await this.bootstrap(mailTenantId);
-    return serveUserRequest(
-      request,
-      identity,
-      operator,
-      this.clientFor((await this.compose(mailTenantId)).client, identity.email),
-      correlationId,
-      { login: this.env.LOGIN_OPERATOR, targetEmail },
-      deriveAccountConfigId(mailTenantId),
-      accessLine,
+    const client = this.clientFor((await this.compose(mailTenantId)).client, identity.email);
+    const response = await this.calendarFeeds.run(() =>
+      serveUserRequest(
+        request,
+        identity,
+        operator,
+        client,
+        correlationId,
+        { login: this.env.LOGIN_OPERATOR, targetEmail },
+        deriveAccountConfigId(mailTenantId),
+        accessLine,
+      ),
     );
+    return withPlainRefusal(response);
   }
 
   async readUserSettings(tenantId: string): Promise<UserSettingsResponse> {
@@ -481,6 +512,17 @@ export class TenantMail extends DurableObject<Env> {
     );
   }
 
+  /** Settles the mail of a send job the queue gave up on. It never sends. */
+  async settleDeadSend(
+    tenantId: string,
+    event: SendMessageEvent,
+    correlationId: string,
+  ): Promise<void> {
+    return withLogContext({ correlationId, tenantId }, async () =>
+      handleDeadSendMessage(event, (await this.compose(tenantId)).send),
+    );
+  }
+
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
     return resolveBodyReadMiss((await this.compose(tenantId)).client, input);
   }
@@ -575,11 +617,7 @@ export class TenantMail extends DurableObject<Env> {
       spamPipeline: this.spamPipeline,
       queues: {
         sync: queueProducer<"Fifo", EventOn<"sync">>("Fifo", this.env, tenantId),
-        accountFanout: queueProducer<"Standard", EventOn<"accountFanout">>(
-          "Standard",
-          this.env,
-          tenantId,
-        ),
+        accountFanout: this.accountFanout(tenantId),
         messageManagement: queueProducer<"Standard", EventOn<"messageManagement">>(
           "Standard",
           this.env,
@@ -589,6 +627,62 @@ export class TenantMail extends DurableObject<Env> {
         body: queueProducer<"Standard", EventOn<"body">>("Standard", this.env, tenantId),
       },
     });
+  }
+
+  private accountFanout(tenantId: string): RemitClientDeps["queues"]["accountFanout"] {
+    const queue = queueProducer<"Standard", Exclude<EventOn<"accountFanout">, CalendarRefresh>>(
+      "Standard",
+      this.env,
+      tenantId,
+    );
+    const send = async ({ body }: QueueMessage<EventOn<"accountFanout">>): Promise<void> => {
+      if (body.type === "CalendarRefresh") this.refreshCalendars(tenantId, body);
+      else await queue.send({ body });
+    };
+    return {
+      kind: "Standard",
+      send,
+      sendBatch: async (messages) => {
+        for (const message of messages) await send(message);
+        return { refused: new Set<number>() };
+      },
+    };
+  }
+
+  // A feed can hang for 30 s, and on a queue everybody behind it would wait. Reader skips a calendar
+  // that was read since the person looked, so of looks that pile up only the first reads again.
+  private refreshCalendars(tenantId: string, event: CalendarRefresh): void {
+    this.calendarRefresh = this.calendarRefresh
+      .then(() => this.readCalendars(tenantId, event))
+      .catch(logCalendarFault);
+    this.ctx.waitUntil(this.calendarRefresh);
+  }
+
+  // Reader stores all the feeds it is given side by side, so it is given one calendar at a time.
+  private async readCalendars(
+    tenantId: string,
+    { accountConfigId, requestedAt }: CalendarRefresh,
+  ): Promise<void> {
+    const { client } = await this.compose(tenantId);
+    const store = withPlainReason(client.calendarStore);
+    const collections = await client.calendarCollection.listByAccountConfig(accountConfigId);
+    const waiting = collections
+      .filter(
+        ({ source, subscriptionEnabled, subscriptionCheckedAt }) =>
+          source === CalendarSource.Subscribed &&
+          subscriptionEnabled &&
+          subscriptionCheckedAt < requestedAt,
+      )
+      .values();
+    const now = Math.max(Date.now(), requestedAt);
+    const readNext = async (): Promise<void> => {
+      for (const calendar of waiting) {
+        await this.calendarFeeds
+          .run(() => readSubscribedCalendars(store, [calendar], now, logger))
+          .catch(logCalendarFault);
+      }
+    };
+    await Promise.all([readNext(), readNext(), readNext(), readNext()]);
   }
 
   private clientFor(client: RemitClient, operatorEmail: string): RemitClient {
