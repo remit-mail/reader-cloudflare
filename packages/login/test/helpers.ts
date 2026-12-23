@@ -41,6 +41,8 @@ export const tenantClassificationWrites: Array<{
   readonly email: string;
   readonly input: ClassificationInput;
 }> = [];
+export const UNFINISHED = "a moment whose restore does not finish, Z";
+export const CUT_OFF = "a moment whose restore is cut off, Z";
 export const mailRestores: Array<{ readonly email: string; readonly moment: string }> = [];
 export const tenantClassificationClears: string[] = [];
 export const mailTenants: string[] = [];
@@ -79,7 +81,9 @@ const operatorSettings: OperatorSettingsService = {
   revokePersonCredentials: async () => {},
   restoreMail: async (email, moment) => {
     mailRestores.push({ email, moment });
-    if (!moment.endsWith("Z")) return { ok: false, message: "Give a UTC time." };
+    if (!moment.endsWith("Z")) return { ok: false, armed: false, message: "Give a UTC time." };
+    if (moment === UNFINISHED) return { ok: false, armed: true, message: "It can still happen." };
+    if (moment === CUT_OFF) throw new Error("the call was cut off");
     return {
       ok: true,
       bookmark: "bookmark",
@@ -92,7 +96,13 @@ const operatorSettings: OperatorSettingsService = {
     const [stored] = googleClients;
     if (stored === undefined) return { state: "None" };
     const { clientId, services } = stored;
-    return { state: "Configured", clientId, services, updatedAt: 0, updatedBy: OPERATOR };
+    return {
+      state: "Configured",
+      clientId,
+      services,
+      updatedAt: Date.UTC(2026, 11, 23, 17, 40),
+      updatedBy: OPERATOR,
+    };
   },
   writeGoogleClient: async (input) => {
     if (input.clientSecret === "") return { ok: false, message: "Enter the client secret." };
@@ -108,6 +118,7 @@ const operatorSettings: OperatorSettingsService = {
     missing: 1,
     steps: [{ step: "app: empty accounts", touched: 4, existing: 0, unknown: 0 }],
     unfinished: 0,
+    mailsWithoutFolder: 0,
   }),
 };
 

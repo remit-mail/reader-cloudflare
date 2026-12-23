@@ -14,7 +14,7 @@ import {
   toResponse,
   type UserState,
 } from "../admin-page";
-import { type AuditEntry, auditRows, auditStatement } from "../audit";
+import { type AuditEntry, audit, auditRows, auditStatement } from "../audit";
 import type { Auth } from "../auth";
 import { addressOf, clearKey, userKey } from "../backoff";
 import { isOperator, type LoginConfig, normalizeEmail } from "../config";
@@ -353,12 +353,13 @@ const restoredMessage = (
       : []),
   ].join("\n");
 
-const countMessage = ({
+export const countMessage = ({
   expected,
   counted,
   missing,
   steps,
   unfinished,
+  mailsWithoutFolder,
 }: RemovedMailboxCount): string => {
   const clear =
     missing === 0 && steps.every(({ existing, unknown }) => existing === 0 && unknown === 0);
@@ -372,6 +373,7 @@ const countMessage = ({
         `${step}: ${touched} (of an existing mailbox: ${existing}, can't tell: ${unknown})`,
     ),
     `Removed mailboxes whose folders are still stored: ${unfinished}.`,
+    `Not part of this clean-up: ${mailsWithoutFolder} stored mails have no folder any more.`,
   ].join("\n");
 };
 
@@ -390,12 +392,13 @@ const runAction = async (
     const target = await userIdOf(db, targetEmail);
     if (target === null || !(await context.settings.hasTenant(targetEmail)))
       return { ok: false, status: 404, message: `${targetEmail} has no account.` };
+    // Written first, because a restore that breaks off here can still happen later.
+    await audited.run();
     const restored = await context.settings.restoreMail(targetEmail, moment ?? "");
     if (!restored.ok) {
-      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
-      return { ok: false, status: 400, message: restored.message };
+      if (!restored.armed) await audit(db, { ...entry, outcome: "Refused" });
+      return { ok: false, status: restored.armed ? 502 : 400, message: restored.message };
     }
-    await audited.run();
     return { ok: true, message: restoredMessage(targetEmail, restored) };
   }
   if (action === "CountRemovedMailboxes") {

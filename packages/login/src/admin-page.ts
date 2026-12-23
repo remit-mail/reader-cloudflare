@@ -80,6 +80,14 @@ export interface AdminUser {
 
 const when = (at: number | null): string => (at === null ? "never" : new Date(at).toISOString());
 
+const WORDS = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "long",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
+const inWords = (at: number): string => `${WORDS.format(at)} UTC`;
+
 const actionForm = (action: string, targetEmail: string, label: string, danger = false): Html =>
   html`<form method="post" action="/app/admin/action" class="admin-action" data-action="${action}" data-target="${targetEmail}">
     <button type="submit" class="${danger ? "button danger" : "button"}">${label}</button>
@@ -163,7 +171,7 @@ const classificationSection = (operatorEmail: string, view: ClassificationView):
 const googleClientSection = (operatorEmail: string, view: GoogleClientView): Html => {
   const configured = view.state === "Configured" ? view : null;
   const summary = configured
-    ? `Set by ${configured.updatedBy} at ${when(configured.updatedAt)}.`
+    ? `Last saved by ${configured.updatedBy} on ${inWords(configured.updatedAt)}.`
     : "No Google client is set.";
   return html`<section class="card">
     <h2>Google client</h2>

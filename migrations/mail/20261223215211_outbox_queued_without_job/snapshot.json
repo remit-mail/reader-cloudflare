@@ -1,136 +1,136 @@
 {
+  "id": "3607061b-4d93-4a2c-99ce-5541d458d65f",
+  "prevIds": ["c2acc4b1-f08e-47e1-b1a1-3c5ab8197ecb"],
   "version": "7",
   "dialect": "sqlite",
-  "id": "0b8287d1-cc32-4290-a377-87c9b36ac93d",
-  "prevIds": ["6ffbcc9c-33fb-4fc3-9f6e-2c96db0a4a64"],
   "ddl": [
     {
-      "name": "account_config",
+      "name": "address",
       "entityType": "tables"
     },
     {
-      "name": "account_export_request",
+      "name": "body_part_parameter",
       "entityType": "tables"
     },
     {
-      "name": "account_setting",
+      "name": "body_part",
       "entityType": "tables"
     },
     {
-      "name": "account",
+      "name": "body_structure_refetch",
       "entityType": "tables"
     },
     {
-      "name": "calendar",
+      "name": "calendar_suggestion",
       "entityType": "tables"
     },
     {
-      "name": "calendar_event_index",
+      "name": "domain_registration",
       "entityType": "tables"
     },
     {
-      "name": "calendar_feed_token",
+      "name": "envelope_address",
       "entityType": "tables"
     },
     {
-      "name": "calendar_object",
+      "name": "envelope",
       "entityType": "tables"
     },
     {
-      "name": "calendar_task",
+      "name": "junk_rescue",
       "entityType": "tables"
     },
     {
-      "name": "classification_default",
+      "name": "label_mailbox",
       "entityType": "tables"
     },
     {
-      "name": "config_import",
+      "name": "mailbox_attribute_entry",
       "entityType": "tables"
     },
     {
-      "name": "dead_letter",
+      "name": "mailbox_flag",
       "entityType": "tables"
     },
     {
-      "name": "filter",
+      "name": "mailbox_lock",
       "entityType": "tables"
     },
     {
-      "name": "label",
+      "name": "mailbox_special_use_entry",
       "entityType": "tables"
     },
     {
-      "name": "mcp_account",
+      "name": "mailbox",
       "entityType": "tables"
     },
     {
-      "name": "mcp_device_code",
+      "name": "message_flag_push",
       "entityType": "tables"
     },
     {
-      "name": "mcp_jwks",
+      "name": "message_flag",
       "entityType": "tables"
     },
     {
-      "name": "mcp_oauth_access_token",
+      "name": "message_label",
       "entityType": "tables"
     },
     {
-      "name": "mcp_oauth_client",
+      "name": "message_placement_move",
       "entityType": "tables"
     },
     {
-      "name": "mcp_oauth_client_assertion",
+      "name": "message",
       "entityType": "tables"
     },
     {
-      "name": "mcp_oauth_client_resource",
+      "name": "message_reference",
       "entityType": "tables"
     },
     {
-      "name": "mcp_oauth_consent",
+      "name": "message_search_text",
       "entityType": "tables"
     },
     {
-      "name": "mcp_oauth_refresh_token",
+      "name": "organize_job_request",
       "entityType": "tables"
     },
     {
-      "name": "mcp_oauth_resource",
+      "name": "outbox_attachment",
       "entityType": "tables"
     },
     {
-      "name": "mcp_session",
+      "name": "outbox_message",
       "entityType": "tables"
     },
     {
-      "name": "mcp_user",
+      "name": "outbox_scheduling_part",
       "entityType": "tables"
     },
     {
-      "name": "mcp_verification",
+      "name": "quarantine",
       "entityType": "tables"
     },
     {
-      "name": "sign_in_client",
+      "name": "raw_message_storage",
       "entityType": "tables"
     },
     {
-      "name": "tenant_account_config",
+      "name": "sender_signer_standing",
       "entityType": "tables"
     },
     {
-      "name": "tenant_email",
+      "name": "sync_warning",
       "entityType": "tables"
     },
     {
-      "name": "tenant_key",
+      "name": "thread_message",
       "entityType": "tables"
     },
     {
-      "table": "account_config",
-      "name": "account_config_id",
+      "table": "address",
+      "name": "address_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -139,87 +139,7 @@
       "entityType": "columns"
     },
     {
-      "table": "account_config",
-      "name": "user_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_config",
-      "name": "name",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_config",
-      "name": "state",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'active'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_config",
-      "name": "deleted_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_config",
-      "name": "cascade_started_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_config",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_config",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_export_request",
-      "name": "account_export_request_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_export_request",
+      "table": "address",
       "name": "account_config_id",
       "type": "text",
       "notNull": true,
@@ -229,509 +149,19 @@
       "entityType": "columns"
     },
     {
-      "table": "account_export_request",
-      "name": "user_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_export_request",
-      "name": "state",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'Pending'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_export_request",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_export_request",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_export_request",
-      "name": "expires_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_export_request",
-      "name": "object_key",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_export_request",
-      "name": "download_url",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_export_request",
-      "name": "error_message",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_setting",
-      "name": "account_setting_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_setting",
-      "name": "account_config_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_setting",
-      "name": "name",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_setting",
-      "name": "value",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_setting",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account_setting",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "account_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "account_config_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "username",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "email",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "auth_type",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'password'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "synced_services",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "granted_scopes",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'[]'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "password_hash",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "oauth_refresh_token_hash",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "oauth_token_updated_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "imap_host",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "imap_port",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "imap_tls",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "imap_start_tls",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "smtp_enabled",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "smtp_host",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "''",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "smtp_port",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "587",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "smtp_tls",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "smtp_start_tls",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "true",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "smtp_username",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "''",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "smtp_password_hash",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "is_active",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "connection_state",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "last_connected_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "last_sync_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "last_error",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "sync_phase",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "sync_requested_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "mailbox_count_total",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "mailbox_count_synced",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "account",
-      "name": "deleted_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar",
-      "name": "calendar_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar",
-      "name": "account_config_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar",
-      "name": "url_segment",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar",
+      "table": "address",
       "name": "display_name",
       "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "address",
+      "name": "local_part",
+      "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
@@ -739,48 +169,48 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar",
-      "name": "color",
+      "table": "address",
+      "name": "domain",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
-      "default": "'Cal1'",
+      "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "calendar",
-      "name": "component_set",
+      "table": "address",
+      "name": "normalized_email",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
-      "default": "'VeventOnly'",
+      "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "calendar",
-      "name": "source",
+      "table": "address",
+      "name": "normalized_compound",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
-      "default": "'UserCreated'",
+      "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "calendar",
-      "name": "timezone",
+      "table": "address",
+      "name": "flags",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
-      "default": "''",
+      "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "calendar",
-      "name": "sync_sequence",
+      "table": "address",
+      "name": "inbound_count",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -789,28 +219,8 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar",
-      "name": "subscription_url",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "''",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar",
-      "name": "subscription_enabled",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar",
-      "name": "subscription_checked_at",
+      "table": "address",
+      "name": "outbound_count",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -819,8 +229,8 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar",
-      "name": "subscription_fetched_at",
+      "table": "address",
+      "name": "reply_count",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -829,17 +239,37 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar",
-      "name": "subscription_error",
-      "type": "text",
+      "table": "address",
+      "name": "last_inbound_at",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
-      "default": "''",
+      "default": "0",
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "calendar",
+      "table": "address",
+      "name": "last_outbound_at",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "address",
+      "name": "last_reply_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "address",
       "name": "created_at",
       "type": "integer",
       "notNull": true,
@@ -849,7 +279,7 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar",
+      "table": "address",
       "name": "updated_at",
       "type": "integer",
       "notNull": true,
@@ -859,8 +289,18 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_event_index",
-      "name": "calendar_id",
+      "table": "body_part_parameter",
+      "name": "body_part_parameter_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part_parameter",
+      "name": "message_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -869,8 +309,8 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_event_index",
-      "name": "calendar_object_id",
+      "table": "body_part_parameter",
+      "name": "body_part_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -879,8 +319,8 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_event_index",
-      "name": "recurrence_id",
+      "table": "body_part_parameter",
+      "name": "parameter_name",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -889,8 +329,8 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_event_index",
-      "name": "start_at",
+      "table": "body_part_parameter",
+      "name": "parameter_value",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -899,57 +339,7 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_event_index",
-      "name": "end_at",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_event_index",
-      "name": "all_day",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_event_index",
-      "name": "summary",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "''",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_event_index",
-      "name": "status",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'Confirmed'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_event_index",
-      "name": "transparency",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'Opaque'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_event_index",
+      "table": "body_part_parameter",
       "name": "created_at",
       "type": "integer",
       "notNull": true,
@@ -959,7 +349,7 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_event_index",
+      "table": "body_part_parameter",
       "name": "updated_at",
       "type": "integer",
       "notNull": true,
@@ -969,8 +359,18 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_feed_token",
-      "name": "feed_token_id",
+      "table": "body_part",
+      "name": "body_part_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "message_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -979,7 +379,227 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_feed_token",
+      "table": "body_part",
+      "name": "parent_body_part_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "part_path",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "media_type",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "media_subtype",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "content_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "content_description",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "transfer_encoding",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "size_octets",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "line_count",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "md5_hash",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "disposition",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "disposition_filename",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "language",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "location",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "is_multipart",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "multipart_subtype",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_part",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_structure_refetch",
+      "name": "message_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_structure_refetch",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "body_structure_refetch",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "calendar_suggestion",
+      "name": "suggestion_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "calendar_suggestion",
       "name": "account_config_id",
       "type": "text",
       "notNull": true,
@@ -989,8 +609,8 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_feed_token",
-      "name": "calendar_id",
+      "table": "calendar_suggestion",
+      "name": "message_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -999,8 +619,8 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_feed_token",
-      "name": "token_hash",
+      "table": "calendar_suggestion",
+      "name": "body_part_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -1009,67 +629,7 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_feed_token",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_feed_token",
-      "name": "rotated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_feed_token",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "calendar_object_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "calendar_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "resource_name",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
+      "table": "calendar_suggestion",
       "name": "ical_uid",
       "type": "text",
       "notNull": true,
@@ -1079,27 +639,7 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_object",
-      "name": "ical_data",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "etag",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
+      "table": "calendar_suggestion",
       "name": "sequence",
       "type": "integer",
       "notNull": true,
@@ -1109,417 +649,27 @@
       "entityType": "columns"
     },
     {
-      "table": "calendar_object",
-      "name": "sync_sequence",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "summary",
+      "table": "calendar_suggestion",
+      "name": "method",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
-      "default": null,
+      "default": "'None'",
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "calendar_object",
-      "name": "dt_start",
+      "table": "calendar_suggestion",
+      "name": "source",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
-      "default": null,
+      "default": "'IcalendarPart'",
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "calendar_object",
-      "name": "dt_end",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "all_day",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "zone_certainty",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'Explicit'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "status",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'Confirmed'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "transparency",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'Opaque'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "has_recurrence",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "expanded_through",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "''",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_object",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "calendar_task_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "calendar_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "resource_name",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "ical_uid",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "ical_data",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "etag",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "summary",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "description",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "due",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "due_at",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "all_day",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "completed",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "calendar_task",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "classification_default_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "preset_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "model",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "base_url",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "api_key_sealed",
-      "type": "blob",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "iv",
-      "type": "blob",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "key_version",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "daily_limit",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "enabled",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "version",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "classification_default",
-      "name": "updated_by",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "config_import",
-      "name": "import_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "config_import",
-      "name": "account_config_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "config_import",
-      "name": "schema_version",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "config_import",
+      "table": "calendar_suggestion",
       "name": "state",
       "type": "text",
       "notNull": true,
@@ -1529,8 +679,8 @@
       "entityType": "columns"
     },
     {
-      "table": "config_import",
-      "name": "document",
+      "table": "calendar_suggestion",
+      "name": "summary",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -1539,58 +689,8 @@
       "entityType": "columns"
     },
     {
-      "table": "config_import",
-      "name": "unresolved_refs",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'[]'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "config_import",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "config_import",
-      "name": "completed_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "config_import",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "dead_letter",
-      "name": "dead_letter_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "dead_letter",
-      "name": "tenant_id",
+      "table": "calendar_suggestion",
+      "name": "dt_start",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -1599,8 +699,8 @@
       "entityType": "columns"
     },
     {
-      "table": "dead_letter",
-      "name": "type",
+      "table": "calendar_suggestion",
+      "name": "dt_end",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -1609,18 +709,8 @@
       "entityType": "columns"
     },
     {
-      "table": "dead_letter",
-      "name": "attempts",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "dead_letter",
-      "name": "body",
+      "table": "calendar_suggestion",
+      "name": "ends_at_utc",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -1629,148 +719,8 @@
       "entityType": "columns"
     },
     {
-      "table": "filter",
-      "name": "filter_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "account_config_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "name",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "scope",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "expires_at",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "ttl",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "state",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'Active'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "disabled_reason",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'None'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "rule_changed_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "action_changed_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "match_operator",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'And'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "literal_clauses",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "rule",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'{\"version\":0}'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "priority",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "filter",
-      "name": "stop",
+      "table": "calendar_suggestion",
+      "name": "all_day",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -1779,27 +729,67 @@
       "entityType": "columns"
     },
     {
-      "table": "filter",
-      "name": "action_label_id",
+      "table": "calendar_suggestion",
+      "name": "location",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
-      "default": "'None'",
+      "default": "''",
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "filter",
-      "name": "action_mailbox_id",
+      "table": "calendar_suggestion",
+      "name": "organizer",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
-      "default": "'None'",
+      "default": "''",
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "filter",
+      "table": "calendar_suggestion",
+      "name": "zone_certainty",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'Explicit'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "calendar_suggestion",
+      "name": "ical_data",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "calendar_suggestion",
+      "name": "accepted_calendar_object_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "calendar_suggestion",
+      "name": "superseded_by_message_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "calendar_suggestion",
       "name": "created_at",
       "type": "integer",
       "notNull": true,
@@ -1809,7 +799,7 @@
       "entityType": "columns"
     },
     {
-      "table": "filter",
+      "table": "calendar_suggestion",
       "name": "updated_at",
       "type": "integer",
       "notNull": true,
@@ -1819,8 +809,8 @@
       "entityType": "columns"
     },
     {
-      "table": "label",
-      "name": "label_id",
+      "table": "domain_registration",
+      "name": "domain_registration_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -1829,8 +819,8 @@
       "entityType": "columns"
     },
     {
-      "table": "label",
-      "name": "account_config_id",
+      "table": "domain_registration",
+      "name": "registration",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -1839,37 +829,7 @@
       "entityType": "columns"
     },
     {
-      "table": "label",
-      "name": "name",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "label",
-      "name": "normalized_name",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "label",
-      "name": "color",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "'Default'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "label",
+      "table": "domain_registration",
       "name": "created_at",
       "type": "integer",
       "notNull": true,
@@ -1879,7 +839,7 @@
       "entityType": "columns"
     },
     {
-      "table": "label",
+      "table": "domain_registration",
       "name": "updated_at",
       "type": "integer",
       "notNull": true,
@@ -1889,8 +849,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_account",
-      "name": "id",
+      "table": "envelope_address",
+      "name": "envelope_address_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -1899,7 +859,177 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_account",
+      "table": "envelope_address",
+      "name": "message_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope_address",
+      "name": "address_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope_address",
+      "name": "display_name",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope_address",
+      "name": "normalized_email",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope_address",
+      "name": "address_role",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope_address",
+      "name": "address_order",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope_address",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope_address",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope",
+      "name": "envelope_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope",
+      "name": "message_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope",
+      "name": "date_value",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope",
+      "name": "date_raw",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope",
+      "name": "subject",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope",
+      "name": "message_id_value",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "envelope",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "junk_rescue",
+      "name": "junk_rescue_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "junk_rescue",
       "name": "account_id",
       "type": "text",
       "notNull": true,
@@ -1909,8 +1039,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_account",
-      "name": "provider_id",
+      "table": "junk_rescue",
+      "name": "message_id_header",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -1919,97 +1049,67 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_account",
-      "name": "user_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_account",
-      "name": "access_token",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_account",
-      "name": "refresh_token",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_account",
-      "name": "id_token",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_account",
-      "name": "access_token_expires_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_account",
-      "name": "refresh_token_expires_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_account",
-      "name": "scope",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_account",
-      "name": "password",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_account",
+      "table": "junk_rescue",
       "name": "created_at",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
-      "default": "(cast(unixepoch('subsecond') * 1000 as integer))",
+      "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_account",
+      "table": "label_mailbox",
+      "name": "label_mailbox_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "label_mailbox",
+      "name": "label_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "label_mailbox",
+      "name": "account_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "label_mailbox",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "label_mailbox",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "label_mailbox",
       "name": "updated_at",
       "type": "integer",
       "notNull": true,
@@ -2019,8 +1119,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
-      "name": "id",
+      "table": "mailbox_attribute_entry",
+      "name": "mailbox_attribute_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2029,8 +1129,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
-      "name": "device_code",
+      "table": "mailbox_attribute_entry",
+      "name": "mailbox_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -2039,8 +1139,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
-      "name": "user_code",
+      "table": "mailbox_attribute_entry",
+      "name": "attribute_name",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -2049,8 +1149,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
-      "name": "user_id",
+      "table": "mailbox_flag",
+      "name": "mailbox_flag_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2059,8 +1159,28 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
-      "name": "expires_at",
+      "table": "mailbox_flag",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_flag",
+      "name": "flag_name",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_flag",
+      "name": "is_permanent",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -2069,7 +1189,1597 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
+      "table": "mailbox_lock",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_lock",
+      "name": "event_name",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_lock",
+      "name": "account_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_lock",
+      "name": "lock_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_lock",
+      "name": "acquired_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_lock",
+      "name": "locked_by",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_lock",
+      "name": "ttl",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_special_use_entry",
+      "name": "mailbox_special_use_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_special_use_entry",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox_special_use_entry",
+      "name": "special_use",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "account_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "namespace_type",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'personal'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "namespace_prefix",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "hierarchy_delimiter",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "full_path",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "uid_validity",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "uid_next",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "highest_modseq",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "message_count",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "unseen_count",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "deleted_count",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "total_size",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "last_sync_uid",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "high_water_mark_uid",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "last_message_sync_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "initial_sync_completed_at",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "parent_mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'None'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "sync_status",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'synced'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "pending_path",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "sync_failure_reason",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "status_refused",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "cursor_state",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'normal'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "special_use",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "mailbox",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "message_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "flag_name",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "account_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "account_config_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "operation",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "state",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'pending'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag",
+      "name": "message_flag_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag",
+      "name": "message_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag",
+      "name": "flag_name",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag",
+      "name": "set_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_flag",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_label",
+      "name": "message_label_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_label",
+      "name": "message_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_label",
+      "name": "label_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_label",
+      "name": "account_config_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_label",
+      "name": "applied_by_filter_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_label",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_label",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_placement_move",
+      "name": "message_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_placement_move",
+      "name": "account_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_placement_move",
+      "name": "account_config_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_placement_move",
+      "name": "source_mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_placement_move",
+      "name": "destination_mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_placement_move",
+      "name": "state",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'pending'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_placement_move",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_placement_move",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "message_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "uid",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "sequence_number",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "rfc822_size",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "internal_date",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "envelope_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "root_body_part_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "body_storage_key",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "content_hash",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "status",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'active'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "sync_status",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'synced'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "abandoned_mutation",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'none'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "original_mailbox_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "original_uid",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "category",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'uncategorized'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "classification_state",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'NotExamined'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "authenticity",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "auth_result",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "provider_spam",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "has_list_unsubscribe",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "moved_by_remit",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "placement_verdict",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "filter_move",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "placement_decided_at",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "classifier_scores",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "spam_report",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "spam_verdict",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'{\"state\":\"NotChecked\"}'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "spam_cleared",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_reference",
+      "name": "message_reference_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_reference",
+      "name": "message_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_reference",
+      "name": "envelope_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_reference",
+      "name": "message_id_value",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_reference",
+      "name": "reference_type",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_reference",
+      "name": "reference_order",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_reference",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_reference",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_search_text",
+      "name": "message_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_search_text",
+      "name": "text",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_search_text",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message_search_text",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "organize_job_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "account_config_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "user_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "state",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'Pending'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "filter_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'None'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "match_operator",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'And'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "literal_clauses",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "rule",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'{\"version\":0}'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "action_label_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'None'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "action_mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'None'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "source_mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'None'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "sent_after",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'None'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "sent_before",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'None'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "matched_count",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "applied_count",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "start_position",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "next_position",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "remaining_count",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "failed_count",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "error_message",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "ttl",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "organize_job_request",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "outbox_attachment_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "outbox_message_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "account_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "account_config_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "filename",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "content_type",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "size_bytes",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "state",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "storage_key",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "reservation_expires_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_attachment",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "outbox_message_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "account_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "account_config_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "from_address",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "from_name",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "to_addresses",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "cc_addresses",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "bcc_addresses",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "reply_to_address",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "subject",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "message_id_value",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "in_reply_to",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "references",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "text_body",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "html_body",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
       "name": "status",
       "type": "text",
       "notNull": true,
@@ -2079,8 +2789,18 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
-      "name": "last_polled_at",
+      "table": "outbox_message",
+      "name": "last_error",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_message",
+      "name": "last_smtp_code",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
@@ -2089,8 +2809,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
-      "name": "polling_interval",
+      "table": "outbox_message",
+      "name": "sent_at",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
@@ -2099,8 +2819,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
-      "name": "client_id",
+      "table": "outbox_message",
+      "name": "smtp_message_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2109,67 +2829,17 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_device_code",
-      "name": "scope",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_device_code",
-      "name": "resources",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_device_code",
-      "name": "oauth_client_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_jwks",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_jwks",
-      "name": "public_key",
-      "type": "text",
+      "table": "outbox_message",
+      "name": "appended_uid",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
-      "default": null,
+      "default": "0",
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_jwks",
-      "name": "private_key",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_jwks",
+      "table": "outbox_message",
       "name": "created_at",
       "type": "integer",
       "notNull": true,
@@ -2179,18 +2849,18 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_jwks",
-      "name": "expires_at",
+      "table": "outbox_message",
+      "name": "updated_at",
       "type": "integer",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_jwks",
-      "name": "alg",
+      "table": "outbox_scheduling_part",
+      "name": "outbox_message_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2199,38 +2869,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_jwks",
-      "name": "crv",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "token",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "client_id",
+      "table": "outbox_scheduling_part",
+      "name": "account_config_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -2239,108 +2879,78 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_access_token",
-      "name": "session_id",
+      "table": "outbox_scheduling_part",
+      "name": "calendar_object_id",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_access_token",
-      "name": "user_id",
+      "table": "outbox_scheduling_part",
+      "name": "recipient",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_access_token",
-      "name": "reference_id",
+      "table": "outbox_scheduling_part",
+      "name": "method",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_access_token",
-      "name": "authorization_code_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "resources",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "requested_user_info_claims",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "refresh_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "expires_at",
+      "table": "outbox_scheduling_part",
+      "name": "sequence",
       "type": "integer",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_access_token",
+      "table": "outbox_scheduling_part",
+      "name": "ical_data",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "outbox_scheduling_part",
       "name": "created_at",
       "type": "integer",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_access_token",
-      "name": "revoked",
+      "table": "outbox_scheduling_part",
+      "name": "updated_at",
       "type": "integer",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_access_token",
-      "name": "confirmation",
+      "table": "quarantine",
+      "name": "quarantine_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2349,8 +2959,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_access_token",
-      "name": "scopes",
+      "table": "quarantine",
+      "name": "account_config_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -2359,18 +2969,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "client_id",
+      "table": "quarantine",
+      "name": "account_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -2379,8 +2979,38 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "client_secret",
+      "table": "quarantine",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "uid_validity",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "uid",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "mailbox_role",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2389,8 +3019,68 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "client_discovery_id",
+      "table": "quarantine",
+      "name": "mailbox_path",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "quarantined_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "attempts",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "failure_stage",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "failure_code",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "failure_message",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "failure_part_path",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2399,68 +3089,68 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "disabled",
+      "table": "quarantine",
+      "name": "worker_version",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "content_type",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "transfer_encoding",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "charset",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "quarantine",
+      "name": "size_bytes",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "skip_consent",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "enable_end_session",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "subject_type",
+      "table": "quarantine",
+      "name": "structure",
       "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "scopes",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "client_credentials_scopes",
-      "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": "'[]'",
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "user_id",
+      "table": "quarantine",
+      "name": "message_id_hash",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2469,28 +3159,28 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
+      "table": "quarantine",
       "name": "created_at",
       "type": "integer",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
+      "table": "quarantine",
       "name": "updated_at",
       "type": "integer",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "name",
+      "table": "raw_message_storage",
+      "name": "raw_storage_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2499,88 +3189,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "uri",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "icon",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "contacts",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "tos",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "policy",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "software_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "software_version",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "software_statement",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "redirect_uris",
+      "table": "raw_message_storage",
+      "name": "message_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -2589,148 +3199,38 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "post_logout_redirect_uris",
+      "table": "raw_message_storage",
+      "name": "storage_type",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "backchannel_logout_uri",
+      "table": "raw_message_storage",
+      "name": "storage_location",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "backchannel_logout_session_required",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "token_endpoint_auth_method",
+      "table": "raw_message_storage",
+      "name": "storage_key",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "application_type",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "jwks",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "jwks_uri",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "grant_types",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "response_types",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "require_pkce",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "dpop_bound_access_tokens",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "reference_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "metadata",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client_assertion",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client_assertion",
-      "name": "expires_at",
+      "table": "raw_message_storage",
+      "name": "size_bytes",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -2739,18 +3239,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client_resource",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client_resource",
-      "name": "client_id",
+      "table": "raw_message_storage",
+      "name": "checksum_sha256",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -2759,8 +3249,8 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client_resource",
-      "name": "resource_id",
+      "table": "raw_message_storage",
+      "name": "content_encoding",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -2769,39 +3259,9 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_client_resource",
-      "name": "metadata",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_client_resource",
-      "name": "created_at",
+      "table": "raw_message_storage",
+      "name": "stored_at",
       "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_consent",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_consent",
-      "name": "client_id",
-      "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
@@ -2809,167 +3269,7 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_consent",
-      "name": "user_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_consent",
-      "name": "reference_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_consent",
-      "name": "resources",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_consent",
-      "name": "requested_user_info_claims",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_consent",
-      "name": "scopes",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_consent",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_consent",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "token",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "client_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "session_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "user_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "reference_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "authorization_code_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "resources",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "requested_user_info_claims",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
+      "table": "raw_message_storage",
       "name": "expires_at",
       "type": "integer",
       "notNull": false,
@@ -2979,277 +3279,17 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_oauth_refresh_token",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "revoked",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "rotated_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "rotation_replay_response",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "rotation_replay_expires_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "auth_time",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "confirmation",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "scopes",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "identifier",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "name",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "access_token_ttl",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "refresh_token_ttl",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "signing_algorithm",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "signing_key_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "allowed_scopes",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "custom_claims",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "dpop_bound_access_tokens_required",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "disabled",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "policy_version",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": "1",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_oauth_resource",
-      "name": "metadata",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_session",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_session",
-      "name": "expires_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_session",
-      "name": "token",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_session",
+      "table": "raw_message_storage",
       "name": "created_at",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
-      "default": "(cast(unixepoch('subsecond') * 1000 as integer))",
+      "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "mcp_session",
+      "table": "raw_message_storage",
       "name": "updated_at",
       "type": "integer",
       "notNull": true,
@@ -3259,268 +3299,18 @@
       "entityType": "columns"
     },
     {
-      "table": "mcp_session",
-      "name": "ip_address",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_session",
-      "name": "user_agent",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_session",
-      "name": "user_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_user",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_user",
-      "name": "name",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_user",
-      "name": "email",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_user",
-      "name": "email_verified",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_user",
-      "name": "image",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_user",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "(cast(unixepoch('subsecond') * 1000 as integer))",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_user",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "(cast(unixepoch('subsecond') * 1000 as integer))",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_verification",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_verification",
-      "name": "identifier",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_verification",
-      "name": "value",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_verification",
-      "name": "expires_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_verification",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "(cast(unixepoch('subsecond') * 1000 as integer))",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "mcp_verification",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "(cast(unixepoch('subsecond') * 1000 as integer))",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "sign_in_client",
-      "name": "provider",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "sign_in_client",
-      "name": "client_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "sign_in_client",
-      "name": "client_secret_sealed",
-      "type": "blob",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "sign_in_client",
-      "name": "iv",
-      "type": "blob",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "sign_in_client",
-      "name": "key_version",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "sign_in_client",
-      "name": "services",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "sign_in_client",
-      "name": "version",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "sign_in_client",
-      "name": "updated_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "sign_in_client",
-      "name": "updated_by",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "tenant_account_config",
+      "table": "sender_signer_standing",
       "name": "account_config_id",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "tenant_account_config",
-      "name": "tenant_id",
+      "table": "sender_signer_standing",
+      "name": "sender_key",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -3529,18 +3319,8 @@
       "entityType": "columns"
     },
     {
-      "table": "tenant_email",
-      "name": "tenant_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "tenant_email",
-      "name": "email",
+      "table": "sender_signer_standing",
+      "name": "signer_domain",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
@@ -3549,18 +3329,18 @@
       "entityType": "columns"
     },
     {
-      "table": "tenant_key",
-      "name": "tenant_id",
-      "type": "text",
+      "table": "sender_signer_standing",
+      "name": "message_count",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
-      "default": null,
+      "default": "0",
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "tenant_key",
-      "name": "key_version",
+      "table": "sender_signer_standing",
+      "name": "first_seen_at",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -3569,9 +3349,9 @@
       "entityType": "columns"
     },
     {
-      "table": "tenant_key",
-      "name": "wrapped_key",
-      "type": "blob",
+      "table": "sender_signer_standing",
+      "name": "last_seen_at",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
@@ -3579,9 +3359,19 @@
       "entityType": "columns"
     },
     {
-      "table": "tenant_key",
-      "name": "iv",
-      "type": "blob",
+      "table": "sender_signer_standing",
+      "name": "user_affirmed_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sender_signer_standing",
+      "name": "created_at",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
@@ -3589,15 +3379,355 @@
       "entityType": "columns"
     },
     {
-      "table": "account_config",
-      "name": "account_config_by_user_id",
+      "table": "sender_signer_standing",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_warning",
+      "name": "sync_warning_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_warning",
+      "name": "account_config_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_warning",
+      "name": "account_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_warning",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_warning",
+      "name": "uid_validity",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_warning",
+      "name": "uid",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_warning",
+      "name": "stage",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_warning",
+      "name": "attempts",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_warning",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "thread_message_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "thread_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "message_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "account_config_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "mailbox_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "uid",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "message_id_header",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "in_reply_to",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "reference_order",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "from_email",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "from_name",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "subject",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "list_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "internal_date",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "sent_date",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "is_read",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "has_attachment",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "star",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'none'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "has_stars",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "is_deleted",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "snippet",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "category",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'uncategorized'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_message",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "address",
+      "name": "address_by_account_config_id",
       "columns": [
         {
-          "value": "user_id",
+          "value": "account_config_id",
           "isExpression": false
         },
         {
-          "value": "account_config_id",
+          "value": "normalized_compound",
           "isExpression": false
         }
       ],
@@ -3607,16 +3737,78 @@
       "entityType": "indexes"
     },
     {
-      "table": "account_export_request",
-      "name": "account_export_request_by_account_config_id",
+      "table": "address",
+      "name": "address_by_normalized_email",
       "columns": [
         {
           "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "normalized_email",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "body_part_parameter",
+      "name": "body_part_parameter_by_message_id",
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "body_part_parameter_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "body_part",
+      "name": "body_part_by_message_id",
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "body_part_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "calendar_suggestion",
+      "name": "calendar_suggestion_by_state",
+      "columns": [
+        {
+          "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "state",
           "isExpression": false
         },
         {
           "value": "created_at",
           "isExpression": false
+        },
+        {
+          "value": "suggestion_id",
+          "isExpression": false
         }
       ],
       "isUnique": false,
@@ -3625,15 +3817,19 @@
       "entityType": "indexes"
     },
     {
-      "table": "account_setting",
-      "name": "account_setting_by_account_config_id",
+      "table": "calendar_suggestion",
+      "name": "calendar_suggestion_by_message",
       "columns": [
         {
           "value": "account_config_id",
           "isExpression": false
         },
         {
-          "value": "name",
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "suggestion_id",
           "isExpression": false
         }
       ],
@@ -3643,11 +3839,65 @@
       "entityType": "indexes"
     },
     {
-      "table": "account",
-      "name": "account_by_account_config_id",
+      "table": "calendar_suggestion",
+      "name": "calendar_suggestion_by_accepted_calendar_object",
       "columns": [
         {
           "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "accepted_calendar_object_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "envelope_address",
+      "name": "envelope_address_by_message_id",
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "envelope_address_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "envelope",
+      "name": "envelope_by_message_id",
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "envelope_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "label_mailbox",
+      "name": "label_mailbox_by_label_id",
+      "columns": [
+        {
+          "value": "label_id",
           "isExpression": false
         },
         {
@@ -3661,33 +3911,199 @@
       "entityType": "indexes"
     },
     {
-      "table": "calendar",
-      "name": "calendar_by_url_segment",
+      "table": "label_mailbox",
+      "name": "label_mailbox_by_account_id",
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false
+        },
+        {
+          "value": "label_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "mailbox_attribute_entry",
+      "name": "mailbox_attribute_entry_by_mailbox_id",
+      "columns": [
+        {
+          "value": "mailbox_id",
+          "isExpression": false
+        },
+        {
+          "value": "mailbox_attribute_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "mailbox_flag",
+      "name": "mailbox_flag_by_mailbox_id",
+      "columns": [
+        {
+          "value": "mailbox_id",
+          "isExpression": false
+        },
+        {
+          "value": "mailbox_flag_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "mailbox_lock",
+      "name": "mailbox_lock_all_locks",
+      "columns": [
+        {
+          "value": "acquired_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "mailbox_lock",
+      "name": "mailbox_lock_by_account_id",
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false
+        },
+        {
+          "value": "mailbox_id",
+          "isExpression": false
+        },
+        {
+          "value": "event_name",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "mailbox_special_use_entry",
+      "name": "mailbox_special_use_entry_by_mailbox_id",
+      "columns": [
+        {
+          "value": "mailbox_id",
+          "isExpression": false
+        },
+        {
+          "value": "mailbox_special_use_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "mailbox",
+      "name": "mailbox_by_account_id",
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "mailbox",
+      "name": "mailbox_by_account_full_path",
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false
+        },
+        {
+          "value": "full_path",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "message_flag_push",
+      "name": "message_flag_push_by_account_id",
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false
+        },
+        {
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "flag_name",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "message_flag",
+      "name": "message_flag_by_message_id",
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "message_flag_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "message_label",
+      "name": "message_label_by_label_id",
       "columns": [
         {
           "value": "account_config_id",
           "isExpression": false
         },
         {
-          "value": "url_segment",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "calendar",
-      "name": "calendar_primary",
-      "columns": [
-        {
-          "value": "account_config_id",
+          "value": "label_id",
           "isExpression": false
         },
         {
-          "value": "calendar_id",
+          "value": "created_at",
           "isExpression": false
         }
       ],
@@ -3697,15 +4113,15 @@
       "entityType": "indexes"
     },
     {
-      "table": "calendar_event_index",
-      "name": "calendar_event_index_by_start",
+      "table": "message_label",
+      "name": "message_label_by_message_id",
       "columns": [
         {
-          "value": "calendar_id",
+          "value": "message_id",
           "isExpression": false
         },
         {
-          "value": "start_at",
+          "value": "label_id",
           "isExpression": false
         }
       ],
@@ -3715,29 +4131,15 @@
       "entityType": "indexes"
     },
     {
-      "table": "calendar_feed_token",
-      "name": "calendar_feed_token_by_token_hash",
+      "table": "message_placement_move",
+      "name": "message_placement_move_by_account_id",
       "columns": [
         {
-          "value": "token_hash",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "calendar_object",
-      "name": "calendar_object_by_sync_sequence",
-      "columns": [
-        {
-          "value": "calendar_id",
+          "value": "account_id",
           "isExpression": false
         },
         {
-          "value": "sync_sequence",
+          "value": "message_id",
           "isExpression": false
         }
       ],
@@ -3747,15 +4149,15 @@
       "entityType": "indexes"
     },
     {
-      "table": "calendar_object",
-      "name": "calendar_object_by_uid",
+      "table": "message",
+      "name": "message_by_mailbox_internal_date",
       "columns": [
         {
-          "value": "calendar_id",
+          "value": "mailbox_id",
           "isExpression": false
         },
         {
-          "value": "ical_uid",
+          "value": "internal_date",
           "isExpression": false
         }
       ],
@@ -3765,15 +4167,15 @@
       "entityType": "indexes"
     },
     {
-      "table": "calendar_object",
-      "name": "calendar_object_primary",
+      "table": "message",
+      "name": "message_by_mailbox_id",
       "columns": [
         {
-          "value": "calendar_id",
+          "value": "mailbox_id",
           "isExpression": false
         },
         {
-          "value": "calendar_object_id",
+          "value": "uid",
           "isExpression": false
         }
       ],
@@ -3783,15 +4185,43 @@
       "entityType": "indexes"
     },
     {
-      "table": "calendar_task",
-      "name": "calendar_task_by_due",
+      "table": "message",
+      "name": "message_by_pending_placement",
       "columns": [
         {
-          "value": "calendar_id",
+          "value": "updated_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "status IN ('moving', 'deleting')",
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "message",
+      "name": "message_by_body_storage_key",
+      "columns": [
+        {
+          "value": "body_storage_key",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "message_reference",
+      "name": "message_reference_by_message_id",
+      "columns": [
+        {
+          "value": "message_id",
           "isExpression": false
         },
         {
-          "value": "due_at",
+          "value": "message_reference_id",
           "isExpression": false
         }
       ],
@@ -3801,26 +4231,8 @@
       "entityType": "indexes"
     },
     {
-      "table": "calendar_task",
-      "name": "calendar_task_primary",
-      "columns": [
-        {
-          "value": "calendar_id",
-          "isExpression": false
-        },
-        {
-          "value": "calendar_task_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "config_import",
-      "name": "config_import_by_account_config_id",
+      "table": "organize_job_request",
+      "name": "organize_job_request_by_account_config_id",
       "columns": [
         {
           "value": "account_config_id",
@@ -3837,19 +4249,51 @@
       "entityType": "indexes"
     },
     {
-      "table": "filter",
-      "name": "filter_by_account_and_state",
+      "table": "outbox_attachment",
+      "name": "outbox_attachment_by_outbox_message_id",
+      "columns": [
+        {
+          "value": "outbox_message_id",
+          "isExpression": false
+        },
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "outbox_message",
+      "name": "outbox_message_by_account_id",
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false
+        },
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "outbox_scheduling_part",
+      "name": "outbox_scheduling_part_by_calendar_object",
       "columns": [
         {
           "value": "account_config_id",
           "isExpression": false
         },
         {
-          "value": "state",
-          "isExpression": false
-        },
-        {
-          "value": "filter_id",
+          "value": "calendar_object_id",
           "isExpression": false
         }
       ],
@@ -3859,15 +4303,15 @@
       "entityType": "indexes"
     },
     {
-      "table": "filter",
-      "name": "filter_primary",
+      "table": "quarantine",
+      "name": "quarantine_by_account_config_id",
       "columns": [
         {
           "value": "account_config_id",
           "isExpression": false
         },
         {
-          "value": "filter_id",
+          "value": "quarantined_at",
           "isExpression": false
         }
       ],
@@ -3877,15 +4321,47 @@
       "entityType": "indexes"
     },
     {
-      "table": "label",
-      "name": "label_by_normalized_name",
+      "table": "raw_message_storage",
+      "name": "raw_message_storage_by_message_id",
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "raw_storage_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "sync_warning",
+      "name": "sync_warning_by_mailbox_id",
+      "columns": [
+        {
+          "value": "mailbox_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "sync_warning",
+      "name": "sync_warning_by_account_config_id",
       "columns": [
         {
           "value": "account_config_id",
           "isExpression": false
         },
         {
-          "value": "normalized_name",
+          "value": "created_at",
           "isExpression": false
         }
       ],
@@ -3895,201 +4371,23 @@
       "entityType": "indexes"
     },
     {
-      "table": "label",
-      "name": "label_primary",
+      "table": "thread_message",
+      "name": "thread_message_by_mailbox_and_read_status",
       "columns": [
         {
           "value": "account_config_id",
           "isExpression": false
         },
         {
-          "value": "label_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_account",
-      "name": "mcp_account_userId_idx",
-      "columns": [
-        {
-          "value": "user_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_device_code",
-      "name": "mcp_device_code_deviceCode_uidx",
-      "columns": [
-        {
-          "value": "device_code",
-          "isExpression": false
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_device_code",
-      "name": "mcp_device_code_userCode_uidx",
-      "columns": [
-        {
-          "value": "user_code",
-          "isExpression": false
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_token_unique",
-      "columns": [
-        {
-          "value": "token",
-          "isExpression": false
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_clientId_idx",
-      "columns": [
-        {
-          "value": "client_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_sessionId_idx",
-      "columns": [
-        {
-          "value": "session_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_userId_idx",
-      "columns": [
-        {
-          "value": "user_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_authorizationCodeId_idx",
-      "columns": [
-        {
-          "value": "authorization_code_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_refreshId_idx",
-      "columns": [
-        {
-          "value": "refresh_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "mcp_oauth_client_client_id_unique",
-      "columns": [
-        {
-          "value": "client_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_client",
-      "name": "mcp_oauth_client_userId_idx",
-      "columns": [
-        {
-          "value": "user_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_client_resource",
-      "name": "mcp_oauth_client_resource_clientId_resourceId_uidx",
-      "columns": [
-        {
-          "value": "client_id",
+          "value": "mailbox_id",
           "isExpression": false
         },
         {
-          "value": "resource_id",
+          "value": "is_read",
           "isExpression": false
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_client_resource",
-      "name": "mcp_oauth_client_resource_clientId_idx",
-      "columns": [
+        },
         {
-          "value": "client_id",
+          "value": "sent_date",
           "isExpression": false
         }
       ],
@@ -4099,11 +4397,19 @@
       "entityType": "indexes"
     },
     {
-      "table": "mcp_oauth_client_resource",
-      "name": "mcp_oauth_client_resource_resourceId_idx",
+      "table": "thread_message",
+      "name": "thread_message_by_starred",
       "columns": [
         {
-          "value": "resource_id",
+          "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "has_stars",
+          "isExpression": false
+        },
+        {
+          "value": "sent_date",
           "isExpression": false
         }
       ],
@@ -4113,11 +4419,19 @@
       "entityType": "indexes"
     },
     {
-      "table": "mcp_oauth_consent",
-      "name": "mcp_oauth_consent_clientId_idx",
+      "table": "thread_message",
+      "name": "thread_message_by_attachment",
       "columns": [
         {
-          "value": "client_id",
+          "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "has_attachment",
+          "isExpression": false
+        },
+        {
+          "value": "sent_date",
           "isExpression": false
         }
       ],
@@ -4127,11 +4441,19 @@
       "entityType": "indexes"
     },
     {
-      "table": "mcp_oauth_consent",
-      "name": "mcp_oauth_consent_userId_idx",
+      "table": "thread_message",
+      "name": "thread_message_by_mailbox_id",
       "columns": [
         {
-          "value": "user_id",
+          "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "mailbox_id",
+          "isExpression": false
+        },
+        {
+          "value": "sent_date",
           "isExpression": false
         }
       ],
@@ -4141,25 +4463,15 @@
       "entityType": "indexes"
     },
     {
-      "table": "mcp_oauth_refresh_token",
-      "name": "mcp_oauth_refresh_token_token_unique",
+      "table": "thread_message",
+      "name": "thread_message_by_date",
       "columns": [
         {
-          "value": "token",
+          "value": "account_config_id",
           "isExpression": false
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "mcp_oauth_refresh_token_clientId_idx",
-      "columns": [
+        },
         {
-          "value": "client_id",
+          "value": "sent_date",
           "isExpression": false
         }
       ],
@@ -4169,11 +4481,19 @@
       "entityType": "indexes"
     },
     {
-      "table": "mcp_oauth_refresh_token",
-      "name": "mcp_oauth_refresh_token_sessionId_idx",
+      "table": "thread_message",
+      "name": "thread_message_by_unread",
       "columns": [
         {
-          "value": "session_id",
+          "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "is_read",
+          "isExpression": false
+        },
+        {
+          "value": "sent_date",
           "isExpression": false
         }
       ],
@@ -4183,11 +4503,15 @@
       "entityType": "indexes"
     },
     {
-      "table": "mcp_oauth_refresh_token",
-      "name": "mcp_oauth_refresh_token_userId_idx",
+      "table": "thread_message",
+      "name": "thread_message_by_message_id",
       "columns": [
         {
-          "value": "user_id",
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "account_config_id",
           "isExpression": false
         }
       ],
@@ -4197,11 +4521,23 @@
       "entityType": "indexes"
     },
     {
-      "table": "mcp_oauth_refresh_token",
-      "name": "mcp_oauth_refresh_token_authorizationCodeId_idx",
+      "table": "thread_message",
+      "name": "thread_message_by_thread_id",
       "columns": [
         {
-          "value": "authorization_code_id",
+          "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "thread_id",
+          "isExpression": false
+        },
+        {
+          "value": "sent_date",
+          "isExpression": false
+        },
+        {
+          "value": "thread_message_id",
           "isExpression": false
         }
       ],
@@ -4211,39 +4547,15 @@
       "entityType": "indexes"
     },
     {
-      "table": "mcp_oauth_resource",
-      "name": "mcp_oauth_resource_identifier_unique",
+      "table": "thread_message",
+      "name": "thread_message_primary",
       "columns": [
         {
-          "value": "identifier",
+          "value": "account_config_id",
           "isExpression": false
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_session",
-      "name": "mcp_session_token_unique",
-      "columns": [
+        },
         {
-          "value": "token",
-          "isExpression": false
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_session",
-      "name": "mcp_session_userId_idx",
-      "columns": [
-        {
-          "value": "user_id",
+          "value": "thread_message_id",
           "isExpression": false
         }
       ],
@@ -4253,25 +4565,57 @@
       "entityType": "indexes"
     },
     {
-      "table": "mcp_user",
-      "name": "mcp_user_email_unique",
+      "table": "thread_message",
+      "name": "thread_message_unread_by_mailbox",
       "columns": [
         {
-          "value": "email",
+          "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "mailbox_id",
+          "isExpression": false
+        },
+        {
+          "value": "thread_id",
+          "isExpression": false
+        },
+        {
+          "value": "from_email",
+          "isExpression": false
+        },
+        {
+          "value": "is_deleted",
           "isExpression": false
         }
       ],
-      "isUnique": true,
-      "where": null,
+      "isUnique": false,
+      "where": "is_read = false",
       "origin": "manual",
       "entityType": "indexes"
     },
     {
-      "table": "mcp_verification",
-      "name": "mcp_verification_identifier_idx",
+      "table": "thread_message",
+      "name": "tm_by_mailbox_category_date",
       "columns": [
         {
-          "value": "identifier",
+          "value": "account_config_id",
+          "isExpression": false
+        },
+        {
+          "value": "mailbox_id",
+          "isExpression": false
+        },
+        {
+          "value": "category",
+          "isExpression": false
+        },
+        {
+          "value": "is_deleted",
+          "isExpression": false
+        },
+        {
+          "value": "sent_date",
           "isExpression": false
         }
       ],
@@ -4281,321 +4625,219 @@
       "entityType": "indexes"
     },
     {
-      "table": "tenant_email",
-      "name": "tenant_email_email",
-      "columns": [
-        {
-          "value": "email",
-          "isExpression": false
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_client_id_mcp_oauth_client_client_id_fk",
-      "columns": ["client_id"],
-      "tableTo": "mcp_oauth_client",
-      "columnsTo": ["client_id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_session_id_mcp_session_id_fk",
-      "columns": ["session_id"],
-      "tableTo": "mcp_session",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_refresh_id_mcp_oauth_refresh_token_id_fk",
-      "columns": ["refresh_id"],
-      "tableTo": "mcp_oauth_refresh_token",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "mcp_oauth_client_resource",
-      "name": "mcp_oauth_client_resource_client_id_mcp_oauth_client_client_id_fk",
-      "columns": ["client_id"],
-      "tableTo": "mcp_oauth_client",
-      "columnsTo": ["client_id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "mcp_oauth_client_resource",
-      "name": "mcp_oauth_client_resource_resource_id_mcp_oauth_resource_identifier_fk",
-      "columns": ["resource_id"],
-      "tableTo": "mcp_oauth_resource",
-      "columnsTo": ["identifier"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "mcp_oauth_consent",
-      "name": "mcp_oauth_consent_client_id_mcp_oauth_client_client_id_fk",
-      "columns": ["client_id"],
-      "tableTo": "mcp_oauth_client",
-      "columnsTo": ["client_id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "mcp_oauth_refresh_token_client_id_mcp_oauth_client_client_id_fk",
-      "columns": ["client_id"],
-      "tableTo": "mcp_oauth_client",
-      "columnsTo": ["client_id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "mcp_oauth_refresh_token",
-      "name": "mcp_oauth_refresh_token_session_id_mcp_session_id_fk",
-      "columns": ["session_id"],
-      "tableTo": "mcp_session",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "calendar_event_index",
-      "name": "calendar_event_index_pk",
-      "columns": ["calendar_id", "calendar_object_id", "recurrence_id"],
+      "table": "calendar_suggestion",
+      "name": "calendar_suggestion_pk",
+      "columns": ["account_config_id", "suggestion_id"],
       "nameExplicit": true,
       "entityType": "pks"
     },
     {
-      "table": "calendar_feed_token",
-      "name": "calendar_feed_token_pk",
-      "columns": ["account_config_id", "feed_token_id"],
+      "table": "mailbox_lock",
+      "name": "mailbox_lock_pk",
+      "columns": ["mailbox_id", "event_name"],
       "nameExplicit": true,
       "entityType": "pks"
     },
     {
-      "table": "tenant_key",
-      "name": "tenant_key_pk",
-      "columns": ["tenant_id", "key_version"],
+      "table": "message_flag_push",
+      "name": "message_flag_push_pk",
+      "columns": ["message_id", "flag_name"],
       "nameExplicit": true,
       "entityType": "pks"
     },
     {
-      "table": "account_config",
-      "name": "account_config_pk",
-      "columns": ["account_config_id"],
+      "table": "sender_signer_standing",
+      "name": "sender_signer_standing_pk",
+      "columns": ["account_config_id", "sender_key", "signer_domain"],
+      "nameExplicit": true,
+      "entityType": "pks"
+    },
+    {
+      "table": "address",
+      "name": "address_pk",
+      "columns": ["address_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "account_export_request",
-      "name": "account_export_request_pk",
-      "columns": ["account_export_request_id"],
+      "table": "body_part_parameter",
+      "name": "body_part_parameter_pk",
+      "columns": ["body_part_parameter_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "account_setting",
-      "name": "account_setting_pk",
-      "columns": ["account_setting_id"],
+      "table": "body_part",
+      "name": "body_part_pk",
+      "columns": ["body_part_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "account",
-      "name": "account_pk",
-      "columns": ["account_id"],
+      "table": "body_structure_refetch",
+      "name": "body_structure_refetch_pk",
+      "columns": ["message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "calendar",
-      "name": "calendar_pk",
-      "columns": ["calendar_id"],
+      "table": "domain_registration",
+      "name": "domain_registration_pk",
+      "columns": ["domain_registration_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "calendar_object",
-      "name": "calendar_object_pk",
-      "columns": ["calendar_object_id"],
+      "table": "envelope_address",
+      "name": "envelope_address_pk",
+      "columns": ["envelope_address_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "calendar_task",
-      "name": "calendar_task_pk",
-      "columns": ["calendar_task_id"],
+      "table": "envelope",
+      "name": "envelope_pk",
+      "columns": ["envelope_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "classification_default",
-      "name": "classification_default_pk",
-      "columns": ["classification_default_id"],
+      "table": "junk_rescue",
+      "name": "junk_rescue_pk",
+      "columns": ["junk_rescue_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "config_import",
-      "name": "config_import_pk",
-      "columns": ["import_id"],
+      "table": "label_mailbox",
+      "name": "label_mailbox_pk",
+      "columns": ["label_mailbox_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "dead_letter",
-      "name": "dead_letter_pk",
-      "columns": ["dead_letter_id"],
+      "table": "mailbox_attribute_entry",
+      "name": "mailbox_attribute_entry_pk",
+      "columns": ["mailbox_attribute_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "filter",
-      "name": "filter_pk",
-      "columns": ["filter_id"],
+      "table": "mailbox_flag",
+      "name": "mailbox_flag_pk",
+      "columns": ["mailbox_flag_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "label",
-      "name": "label_pk",
-      "columns": ["label_id"],
+      "table": "mailbox_special_use_entry",
+      "name": "mailbox_special_use_entry_pk",
+      "columns": ["mailbox_special_use_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_account",
-      "name": "mcp_account_pk",
-      "columns": ["id"],
+      "table": "mailbox",
+      "name": "mailbox_pk",
+      "columns": ["mailbox_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_device_code",
-      "name": "mcp_device_code_pk",
-      "columns": ["id"],
+      "table": "message_flag",
+      "name": "message_flag_pk",
+      "columns": ["message_flag_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_jwks",
-      "name": "mcp_jwks_pk",
-      "columns": ["id"],
+      "table": "message_label",
+      "name": "message_label_pk",
+      "columns": ["message_label_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_oauth_access_token",
-      "name": "mcp_oauth_access_token_pk",
-      "columns": ["id"],
+      "table": "message_placement_move",
+      "name": "message_placement_move_pk",
+      "columns": ["message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_oauth_client",
-      "name": "mcp_oauth_client_pk",
-      "columns": ["id"],
+      "table": "message",
+      "name": "message_pk",
+      "columns": ["message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_oauth_client_assertion",
-      "name": "mcp_oauth_client_assertion_pk",
-      "columns": ["id"],
+      "table": "message_reference",
+      "name": "message_reference_pk",
+      "columns": ["message_reference_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_oauth_client_resource",
-      "name": "mcp_oauth_client_resource_pk",
-      "columns": ["id"],
+      "table": "message_search_text",
+      "name": "message_search_text_pk",
+      "columns": ["message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_oauth_consent",
-      "name": "mcp_oauth_consent_pk",
-      "columns": ["id"],
+      "table": "organize_job_request",
+      "name": "organize_job_request_pk",
+      "columns": ["organize_job_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_oauth_refresh_token",
-      "name": "mcp_oauth_refresh_token_pk",
-      "columns": ["id"],
+      "table": "outbox_attachment",
+      "name": "outbox_attachment_pk",
+      "columns": ["outbox_attachment_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_oauth_resource",
-      "name": "mcp_oauth_resource_pk",
-      "columns": ["id"],
+      "table": "outbox_message",
+      "name": "outbox_message_pk",
+      "columns": ["outbox_message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_session",
-      "name": "mcp_session_pk",
-      "columns": ["id"],
+      "table": "outbox_scheduling_part",
+      "name": "outbox_scheduling_part_pk",
+      "columns": ["outbox_message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_user",
-      "name": "mcp_user_pk",
-      "columns": ["id"],
+      "table": "quarantine",
+      "name": "quarantine_pk",
+      "columns": ["quarantine_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "mcp_verification",
-      "name": "mcp_verification_pk",
-      "columns": ["id"],
+      "table": "raw_message_storage",
+      "name": "raw_message_storage_pk",
+      "columns": ["raw_storage_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "sign_in_client",
-      "name": "sign_in_client_pk",
-      "columns": ["provider"],
+      "table": "sync_warning",
+      "name": "sync_warning_pk",
+      "columns": ["sync_warning_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
-      "table": "tenant_account_config",
-      "name": "tenant_account_config_pk",
-      "columns": ["account_config_id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "tenant_email",
-      "name": "tenant_email_pk",
-      "columns": ["tenant_id"],
+      "table": "thread_message",
+      "name": "thread_message_pk",
+      "columns": ["thread_message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     }

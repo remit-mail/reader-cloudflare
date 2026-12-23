@@ -7,6 +7,7 @@ import {
 import { env as testEnv } from "cloudflare:workers";
 import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
+import { buildOutboxAttachmentPrefix, UPLOAD_ROUTE_PREFIX } from "@remit/storage-service";
 import { expect, inject, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
@@ -17,7 +18,7 @@ import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
 import { remember } from "../fixtures/point-in-time";
 
 const env = testEnv as unknown as Env;
-const { smtpPort, control } = inject("mailServer");
+const { smtpPort, control } = inject("mailServers").mailRestore;
 
 const mailServer = async (method: "GET" | "POST", path = "/"): Promise<{ mails: number }> =>
   (await fetch(`${control}${path}`, { method })).json();
@@ -25,6 +26,9 @@ const mailServer = async (method: "GET" | "POST", path = "/"): Promise<{ mails: 
 const mailsSent = async (): Promise<number> => (await mailServer("GET")).mails;
 
 const DEAD_LETTERS = "test-dlq";
+
+const outboxRows = ({ sql }: DurableObjectStorage): number =>
+  Number(sql.exec("SELECT count(*) AS n FROM outbox_message").one().n);
 
 /** What the app shows as "May have been sent". */
 const MAY_HAVE_BEEN_SENT = {
@@ -44,12 +48,17 @@ const person = async (tenantId: string) => {
   const queue = { send: async (job: QueueEnvelope) => void jobs.push(job) };
   const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
   const inObject = <T>(
-    work: (mail: TenantRepositories, state: DurableObjectState) => T | Promise<T>,
+    work: (mail: TenantRepositories, state: DurableObjectState, env: object) => T | Promise<T>,
   ): Promise<T> =>
     runInDurableObject(stub(), (object: TenantMail, state) => {
       const inside = object as unknown as { env: object; mail: TenantRepositories };
-      Object.assign(inside.env, { SYNC: queue, SMTP_QUEUE: queue, MUTATION_QUEUE: queue });
-      return work(inside.mail, state);
+      Object.assign(inside.env, {
+        SYNC: queue,
+        SMTP_QUEUE: queue,
+        MUTATION_QUEUE: queue,
+        FANOUT_QUEUE: queue,
+      });
+      return work(inside.mail, state, inside.env);
     });
   const identity: UserIdentity = {
     kind: "user",
@@ -71,26 +80,29 @@ const person = async (tenantId: string) => {
       "mail-restore",
       "Host",
     );
-    if (!response.ok) throw new Error(`${method} ${path}: ${await response.text()}`);
-    return response.json();
+    const text = await response.text();
+    if (!response.ok) throw new Error(`${method} ${path}: ${text}`);
+    return JSON.parse(text || "null");
   };
 
   await mailServer("POST", "/reset");
   await mailServer("POST", "/answer");
-  const { accountId } = await api<{ accountId: string }>("POST", "/accounts", {
-    email: identity.email,
-    username: identity.email,
-    password: "password",
-    imapHost: "127.0.0.1",
-    imapPort: 1,
-    imapTls: false,
-    imapStartTls: false,
-    smtpEnabled: true,
-    smtpHost: "127.0.0.1",
-    smtpPort,
-    smtpTls: false,
-    smtpStartTls: false,
-  });
+  const connect = (email: string) =>
+    api<{ accountId: string }>("POST", "/accounts", {
+      email,
+      username: email,
+      password: "password",
+      imapHost: "127.0.0.1",
+      imapPort: 1,
+      imapTls: false,
+      imapStartTls: false,
+      smtpEnabled: true,
+      smtpHost: "127.0.0.1",
+      smtpPort,
+      smtpTls: false,
+      smtpStartTls: false,
+    });
+  const { accountId } = await connect(identity.email);
 
   const write = async (sendImmediately: boolean): Promise<string> => {
     const { outboxMessageId } = await api<{ outboxMessageId: string }>("POST", "/outbox", {
@@ -112,6 +124,10 @@ const person = async (tenantId: string) => {
 
   return {
     tenantId,
+    accountId,
+    jobs,
+    api,
+    connect,
     inObject,
     jobOf,
     writeDraft: () => write(false),
@@ -223,6 +239,25 @@ it("never says that a mail was not sent because its job from before the restore 
   expect(await mailsSent()).toBe(2);
 });
 
+it("does not let the last try of an old job fail a mail that the person sent again", async () => {
+  const owner = await person("last-try");
+  const id = await owner.writeAndSend();
+  const moment = await owner.remember();
+  const old = owner.jobOf(id);
+  expect(await owner.deliver(old)).toBe("Acked");
+  await owner.restore(moment);
+  await owner.send(id);
+
+  await mailServer("POST", "/refuse");
+  expect(await owner.deliver(old, attemptsOn("smtp"))).toBe("Acked");
+  await mailServer("POST", "/reset");
+  await mailServer("POST", "/answer");
+  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+
+  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(1);
+});
+
 it("does not send again when the restart cuts off a send that the server took", async () => {
   const owner = await person("cut-off");
   await mailServer("POST", "/reset");
@@ -262,6 +297,111 @@ it("sends what the person sends after the restore, and drops it once that is und
   await expect(owner.mail(later)).rejects.toThrow("not_found");
   for (const job of [again, owner.jobOf(later)]) expect(await owner.deliver(job)).toBe("Acked");
   expect(await mailsSent()).toBe(2);
+});
+
+it("sends what the person sends after the database went back, also before anybody checked it", async () => {
+  const owner = await person("unchecked");
+  const draft = await owner.writeDraft();
+  const moment = await owner.remember();
+  const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+  await stub.armRestore(owner.tenantId, { kind: "Bookmark", bookmark: moment });
+  await stub.restart().catch(() => {});
+
+  await owner.send(draft);
+  const written = await owner.writeAndSend();
+
+  for (const id of [draft, written]) {
+    expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+    expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+  }
+  expect(await mailsSent()).toBe(2);
+});
+
+it.each(["test-smtp", DEAD_LETTERS])(
+  "knows that it went back, also when a second restore is armed before anybody checked the first: %s",
+  async (queue) => {
+    const owner = await person(`second-${queue}`);
+    const id = await owner.writeAndSend();
+    const moment = await owner.remember();
+    const job = owner.jobOf(id);
+    expect(await owner.deliver(job)).toBe("Acked");
+    const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+    await stub().armRestore(owner.tenantId, { kind: "Bookmark", bookmark: moment });
+    await stub()
+      .restart()
+      .catch(() => {});
+
+    await stub().armRestore(owner.tenantId, { kind: "Bookmark", bookmark: moment });
+
+    expect(await owner.deliver(job, 1, queue)).toBe("Acked");
+    expect(await mailsSent()).toBe(1);
+    expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
+  },
+);
+
+it("stores nothing when it cannot check at its start, and does not ask again once it has", async () => {
+  const owner = await person("no-answer");
+  const bucket = env.MAIL;
+  const down = { get: () => Promise.reject(new Error("R2 is down")) };
+  const answers = (mail: object) =>
+    owner.inObject((_, __, inside) => void Object.assign(inside, { MAIL: mail }));
+  await env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId))
+    .restart()
+    .catch(() => {});
+
+  await answers(down);
+  await expect(owner.writeAndSend()).rejects.toThrow();
+  expect(await owner.inObject((_, { storage }) => outboxRows(storage))).toBe(0);
+
+  await answers(bucket);
+  await owner.writeDraft();
+  await answers(down);
+  const id = await owner.writeAndSend();
+  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+});
+
+it("gives the undo bookmark when a restore did not finish, because it can still happen", async () => {
+  const owner = await person("unfinished");
+  const before = await owner.writeDraft();
+  const moment = await owner.remember();
+  const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+  const withStub = (calls: object) =>
+    ({
+      TENANT_MAIL: {
+        idFromName: () => owner.tenantId,
+        get: () => ({
+          armRestore: (...args: Parameters<typeof stub.armRestore>) => stub.armRestore(...args),
+          checkRestore: (...args: Parameters<typeof stub.checkRestore>) =>
+            stub.checkRestore(...args),
+          restart: async () => {},
+          ...calls,
+        }),
+      },
+    }) as unknown as Env;
+
+  const unfinished = await restoreMail(withStub({}), owner.tenantId, moment);
+  expect(unfinished).toMatchObject({
+    ok: false,
+    armed: true,
+    message: expect.stringMatching(/can still go back by itself[\s\S]*\d{8}-0{8}-0{8}-0{32}/),
+  });
+  const unknown = await restoreMail(
+    withStub({ checkRestore: () => Promise.reject(new Error("R2 is down")) }),
+    owner.tenantId,
+    moment,
+  );
+  expect(unknown).toMatchObject({
+    ok: false,
+    armed: true,
+    message: expect.stringMatching(/may be back already[\s\S]*\d{8}-0{8}-0{8}-0{32}/),
+  });
+  expect(unknown).not.toMatchObject({ message: expect.stringContaining("right away") });
+
+  const after = await owner.writeDraft();
+  await stub.restart().catch(() => {});
+  expect(await owner.mail(before)).toMatchObject({ status: "draft" });
+  await expect(owner.mail(after)).rejects.toThrow("not_found");
 });
 
 it("leaves a mail alone while a restore is armed but has not happened", async () => {
@@ -306,6 +446,136 @@ it("sets the alarm, and says that nothing was put back when the object did not g
 
   expect(await stub.checkRestore(owner.tenantId, attempt, Date.now())).toEqual({ putBack: false });
   expect(setAlarm).toHaveBeenCalledOnce();
+});
+
+const sweepOf = async ({ tenantId, inObject }: Awaited<ReturnType<typeof person>>) => {
+  await inObject(() => {});
+  expect(await everyTick(tenantId)).toMatchObject({ sweepFailed: 0 });
+};
+
+interface DraftWithFiles {
+  readonly outboxMessageId: string;
+  readonly attachments: readonly { readonly contentUrl: string }[];
+}
+
+const FILE = "the file of the draft";
+
+/** Someone with a draft on their first account, and a second account it can move to. */
+const mover = async (tenantId: string) => {
+  const owner = await person(tenantId);
+  const second = await owner.connect(`${tenantId}-second@remit.test`);
+  const id = await owner.writeDraft();
+  return {
+    ...owner,
+    id,
+    attach: async () => {
+      const path = `/outbox/${id}/attachments`;
+      const { outboxAttachmentId, uploadUrl } = await owner.api<{
+        outboxAttachmentId: string;
+        uploadUrl: string;
+      }>("POST", path, { filename: "a.txt", contentType: "text/plain", sizeBytes: FILE.length });
+      await env.MAIL.put(new URL(uploadUrl).pathname.replace(UPLOAD_ROUTE_PREFIX, ""), FILE);
+      await owner.api("POST", `${path}/${outboxAttachmentId}/complete`);
+    },
+    move: async () =>
+      (await owner.api<DraftWithFiles>("PATCH", `/outbox/${id}`, { accountId: second.accountId }))
+        .outboxMessageId,
+    files: async (draft: string) => {
+      const { attachments } = await owner.api<DraftWithFiles>("GET", `/outbox/${draft}`);
+      return Promise.all(
+        attachments.map(async ({ contentUrl }) => {
+          const key = new URL(contentUrl, "http://localhost").pathname.replace("/content/", "");
+          return (await env.MAIL.get(key))?.text();
+        }),
+      );
+    },
+    filesOf: (draft: string, accountId = second.accountId) =>
+      buildOutboxAttachmentPrefix(deriveAccountConfigId(tenantId), accountId, draft),
+    sweep: () => sweepOf(owner),
+  };
+};
+
+it("puts a draft that moved to another account back with its file, and so does the undo", async () => {
+  const owner = await mover("moved");
+  await owner.attach();
+  const moment = await owner.remember();
+  const moved = await owner.move();
+  await owner.sweep();
+
+  const { undoBookmark } = await owner.restore(moment);
+  await expect(owner.mail(moved)).rejects.toThrow("not_found");
+  await owner.sweep();
+  expect(await owner.files(owner.id)).toEqual([FILE]);
+
+  await owner.restore(undoBookmark);
+  await expect(owner.mail(owner.id)).rejects.toThrow("not_found");
+  await owner.sweep();
+  expect(await owner.files(moved)).toEqual([FILE]);
+  await owner.send(moved);
+  expect(await owner.deliver(owner.jobOf(moved))).toBe("Acked");
+  expect(await owner.mail(moved)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(1);
+});
+
+it("keeps the file of a draft that only the undo brings back, for as long as the undo works", async () => {
+  const owner = await mover("file-for-undo");
+  const moment = await owner.remember();
+  await owner.attach();
+  const moved = await owner.move();
+  const { undoBookmark } = await owner.restore(moment);
+  await owner.api("DELETE", `/outbox/${owner.id}`);
+  await owner.sweep();
+
+  await owner.restore(undoBookmark);
+  expect(await owner.files(moved)).toEqual([FILE]);
+
+  await owner.restore(moment);
+  const files = async () => (await env.MAIL.list({ prefix: owner.filesOf(moved) })).objects.length;
+  await owner.sweep();
+  expect(await files()).toBe(1);
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31 * 24 * 60 * 60_000 });
+  await owner.sweep().finally(() => vi.useRealTimers());
+  expect(await files()).toBe(0);
+});
+
+it("keeps the draft files of a person who was put back when the scheduler runs for somebody else", async () => {
+  const neighbour = await person("neighbour");
+  const owner = await mover("beside-neighbour");
+  await owner.attach();
+  const moment = await owner.remember();
+  const moved = await owner.move();
+
+  const { undoBookmark } = await owner.restore(moment);
+  await sweepOf(neighbour);
+  expect(await owner.files(owner.id)).toEqual([FILE]);
+
+  await owner.restore(undoBookmark);
+  await sweepOf(neighbour);
+  expect(await owner.files(moved)).toEqual([FILE]);
+});
+
+it("hides a moved draft when its first account is removed since, and the undo brings it back whole", async () => {
+  const owner = await mover("first-removed");
+  await owner.attach();
+  const moment = await owner.remember();
+  const moved = await owner.move();
+  await owner.api("DELETE", `/accounts/${owner.accountId}`);
+  // The first job of the clean-up queues the next, so the list grows while this runs.
+  for (const job of owner.jobs) {
+    if (!job.event.type.endsWith("AccountDataPurge")) continue;
+    expect(await owner.deliver(job, 1, "test-fanout")).toBe("Acked");
+  }
+  expect(
+    (await env.MAIL.list({ prefix: owner.filesOf(owner.id, owner.accountId) })).objects,
+  ).toEqual([]);
+
+  const { undoBookmark } = await owner.restore(moment);
+  expect(await owner.api("GET", "/outbox")).toMatchObject({ items: [] });
+  await expect(owner.send(owner.id)).rejects.toThrow("not_found");
+
+  await owner.restore(undoBookmark);
+  expect(await owner.api("GET", "/outbox")).toMatchObject({ items: [{ outboxMessageId: moved }] });
+  expect(await owner.files(moved)).toEqual([FILE]);
 });
 
 it("refuses a moment that is no UTC time in the last 30 days", async () => {

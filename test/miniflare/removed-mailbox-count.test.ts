@@ -1,11 +1,12 @@
 import { env as testEnv } from "cloudflare:workers";
+import { dropSettingsOfGoneFolders } from "@remit/drizzle-service";
 import { expect, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import type { StepCount } from "../../src/operator-settings-contract";
 import appCleanUp from "../../src/removed-mailboxes/20261223100000_empty_removed_mailboxes/migration.sql";
 import mailCleanUp from "../../src/removed-mailboxes/20261223133812_drop_rows_without_owner/migration.sql";
 import { countRemovedMailboxes } from "../../src/removed-mailboxes/count";
-import { person } from "../fixtures/person";
+import { person } from "../fixtures/mailbox-owner";
 
 const env = testEnv as unknown as Env;
 
@@ -17,7 +18,7 @@ it("counts the rows that the clean-up then touches, whose they are, and who is m
   const never = person("count-never");
   const people = [both, only, never];
   for (const owner of people) await owner.enrol();
-  await both.addMailbox("kept");
+  const kept = await both.addMailbox("kept");
   await never.addMailbox("untouched");
   // An import made elsewhere, for an address that a removed and a kept mailbox share.
   await both.addImport({ accountId: "an-id-from-elsewhere", email: "kept@example.com" });
@@ -27,6 +28,9 @@ it("counts the rows that the clean-up then touches, whose they are, and who is m
   );
   await only.removedEarlier(await only.addMailbox("goneonly"));
   await never.addFolderSetting("a-folder-that-is-gone");
+  await both.addMailIn(kept.mailboxId);
+  await both.addMailIn("a-folder-that-is-gone");
+  await never.addMailIn("a-folder-that-is-gone");
   const line = vi.spyOn(console, "info");
 
   const count = await countRemovedMailboxes(env);
@@ -36,6 +40,7 @@ it("counts the rows that the clean-up then touches, whose they are, and who is m
   for (const { tenantId } of people) expect(logged).not.toContain(tenantId);
   expect(logged).not.toContain("@");
   expect(count).toMatchObject({ expected: 3, counted: 3, missing: 0, unfinished: 0 });
+  expect(count.mailsWithoutFolder).toBe(2);
 
   const touched: number[] = [];
   for (const statement of statementsOf(appCleanUp)) {
@@ -51,9 +56,16 @@ it("counts the rows that the clean-up then touches, whose they are, and who is m
     }
     touched.push(changes);
   }
-  // The clean-up deletes these from code that is not here yet: the setting of the
-  // folder of `both` that is gone, and the one that `never` was given above.
-  touched.push(2);
+  const settings = async () =>
+    Number(await env.DB.prepare("SELECT count(*) AS n FROM account_setting").first("n"));
+  const before = await settings();
+  for (const owner of people) {
+    await owner.inObject(({ stores }) => dropSettingsOfGoneFolders(stores, owner.accountConfigId));
+  }
+  touched.push(before - (await settings()));
+
+  // The clean-up leaves the mails without a folder.
+  expect((await countRemovedMailboxes(env)).mailsWithoutFolder).toBe(2);
 
   const { steps } = count;
   expect(steps.map((step) => step.touched)).toEqual(touched);

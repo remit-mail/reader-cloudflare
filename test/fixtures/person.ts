@@ -1,183 +1,99 @@
-import { runInDurableObject } from "cloudflare:test";
+import {
+  createExecutionContext,
+  createMessageBatch,
+  getQueueResult,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
+import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { ConfigImportRefKind, ConfigImportState, OutboxMessageStatus } from "@remit/domain-enums";
-import type { SqliteRepositories } from "@remit/drizzle-service";
 import type { Env } from "../../src/env";
+import worker from "../../src/index";
 import type { TenantMail } from "../../src/mail/tenant-mail";
+import { FAMILY_OF, type QueueEnvelope } from "../../src/queue/routing";
+import { storesOf, type TenantStores } from "./tenant-mail";
 
 const env = testEnv as unknown as Env;
 
-interface Internals {
-  readonly mail: SqliteRepositories;
-}
-
-interface Mailbox {
-  readonly accountId: string;
-  readonly mailboxId: string;
-}
-
-export const person = (tenantId: string) => {
-  const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
+/** A signed-in person whose queued jobs are kept here until a test runs them. */
+export const personWith = async (tenantId: string) => {
+  // A stopped object breaks its stub, so each call takes a new one.
+  const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
   const accountConfigId = deriveAccountConfigId(tenantId);
+  const identity: UserIdentity = {
+    kind: "user",
+    accountConfigId,
+    sub: tenantId,
+    email: `${tenantId}@remit.test`,
+  };
+  const jobs: QueueEnvelope[] = [];
+  const queue = {
+    send: async (job: QueueEnvelope) => void jobs.push(job),
+    sendBatch: async (batch: { body: QueueEnvelope }[]) =>
+      void jobs.push(...batch.map(({ body }) => body)),
+  };
+
   const inObject = <T>(
-    run: (
-      object: TenantMail & Internals,
-      storage: DurableObjectStorage,
-      state: DurableObjectState,
-    ) => Promise<T>,
+    run: (stores: TenantStores, state: DurableObjectState) => T | Promise<T>,
   ): Promise<T> =>
-    runInDurableObject(stub, (object: TenantMail, state) =>
-      run(object as unknown as TenantMail & Internals, state.storage, state),
-    );
+    runInDurableObject(stub(), (object: TenantMail, state) => {
+      Object.assign((object as unknown as { env: object }).env, {
+        SYNC: queue,
+        BODY_QUEUE: queue,
+        MUTATION_QUEUE: queue,
+        SMTP_QUEUE: queue,
+        FANOUT_QUEUE: queue,
+      });
+      return run(storesOf(object), state);
+    });
+  // A stopped object comes back without the queues of the test.
+  const bindQueues = () => inObject(() => {});
+
+  await bindQueues();
 
   return {
-    tenantId,
+    accountConfigId,
+    jobs,
     inObject,
-    /** On the list of people who have a mail database. */
-    enrol: () =>
-      env.DB.batch([
-        env.DB.prepare(
-          "INSERT INTO tenant_key (tenant_id, key_version, wrapped_key, iv) VALUES (?, 1, x'00', x'00')",
-        ).bind(tenantId),
-        env.DB.prepare(
-          "INSERT INTO tenant_account_config (account_config_id, tenant_id) VALUES (?, ?)",
-        ).bind(accountConfigId, tenantId),
-      ]),
-
-    addFolderSetting: (mailboxId: string) =>
-      inObject(({ mail }) =>
-        mail.accountSetting.upsert({
-          accountConfigId,
-          name: `MailboxDisplayName#${mailboxId}`,
-          value: { kind: "String", value: "Projects" },
-        }),
-      ),
-
-    addImport: (entry: { accountId: string; email: string }) =>
-      inObject(({ mail }) =>
-        mail.configImport.create({
-          accountConfigId,
-          schemaVersion: 1,
-          state: ConfigImportState.Complete,
-          document: { accounts: [entry] },
-          unresolvedRefs: [],
-        }),
-      ),
-
-    /** A mailbox with an invitation in its outbox and every setting that names it. */
-    addMailbox: (tag: string): Promise<Mailbox> =>
-      inObject(async ({ mail }, { sql }) => {
-        const { accountId } = await mail.account.create({
-          accountConfigId,
-          username: `${tag}@example.com`,
-          email: `${tag}@example.com`,
-          authType: "oauthMicrosoft",
-          syncedServices: ["Mail"],
-          grantedScopes: [`https://example.com/${tag}`],
-          passwordHash: `${tag}-password`,
-          oauthRefreshTokenHash: `${tag}-token`,
-          oauthTokenUpdatedAt: 1,
-          imapHost: `imap.${tag}.example.com`,
-          imapPort: 993,
-          imapTls: true,
-          imapStartTls: false,
-          smtpEnabled: true,
-          smtpHost: `smtp.${tag}.example.com`,
-          smtpUsername: `${tag}-smtp`,
-          smtpPasswordHash: `${tag}-smtp-password`,
-          isActive: true,
-          connectionState: "authenticated",
-          lastError: `${tag} was refused`,
-        });
-        const created = await mail.mailbox.create({
-          accountId,
-          namespacePrefix: "",
-          hierarchyDelimiter: "/",
-          fullPath: "INBOX",
-          uidValidity: 1,
-          uidNext: 2,
-          highestModseq: "0",
-          messageCount: 1,
-          unseenCount: 0,
-          deletedCount: 0,
-          totalSize: 0,
-          lastSyncUid: 0,
-          highWaterMarkUid: 0,
-          lastMessageSyncAt: 0,
-          statusRefused: false,
-        });
-        if (created.outcome !== "Created") throw new Error("the folder already exists");
-        const { mailboxId } = created.mailbox;
-        for (const [name, value] of [
-          [`AccountSignaturePlainText#${accountId}`, tag],
-          [`AccountDisplayName#${accountId}`, tag],
-          [`FolderRoleAppointment#${accountId}#Sent`, tag],
-          [`MailboxDisplayName#${mailboxId}`, tag],
-          ["DefaultInvitationSenderAccountId", accountId],
-        ] as const) {
-          await mail.accountSetting.upsert({
-            accountConfigId,
-            name,
-            value: { kind: "String", value },
-          });
-        }
-        await mail.configImport.create({
-          accountConfigId,
-          schemaVersion: 1,
-          state: ConfigImportState.Pending,
-          document: { accounts: [{ accountId, email: `${tag}@example.com`, isActive: true }] },
-          unresolvedRefs: [
-            {
-              kind: ConfigImportRefKind.FolderRole,
-              accountId,
-              folderPath: tag,
-              target: "Sent",
-              mailboxId: "None",
+    /** Stops the object at its next send, just before or just after the job is on the queue. */
+    stopAtSend: (moment: "before" | "after") =>
+      runInDurableObject(stub(), (object: TenantMail, state) => {
+        Object.assign((object as unknown as { env: object }).env, {
+          SMTP_QUEUE: {
+            send: async (job: QueueEnvelope) => {
+              // Cloudflare lets nothing out of an object before its writes are stored.
+              await state.storage.sync();
+              if (moment === "after") jobs.push(job);
+              state.abort();
             },
-          ],
+          },
         });
-        await mail.outboxMessage.create(
-          {
-            accountConfigId,
-            accountId,
-            fromAddress: `${tag}@example.com`,
-            toAddresses: [`${tag}@example.com`],
-            messageIdValue: `<${crypto.randomUUID()}@example.com>`,
-            status: OutboxMessageStatus.queued,
-          },
-          {
-            calendarObjectId: crypto.randomUUID(),
-            recipient: `${tag}@example.com`,
-            method: "Request",
-            sequence: 0,
-            icalData: tag,
-          },
-        );
-        sql.exec(
-          "INSERT INTO mailbox_special_use_entry (mailbox_special_use_id, mailbox_id, special_use) VALUES (?, ?, 'Sent')",
-          crypto.randomUUID(),
-          mailboxId,
-        );
-        sql.exec(
-          "INSERT INTO mailbox_attribute_entry (mailbox_attribute_id, mailbox_id, attribute_name) VALUES (?, ?, '\\\\HasChildren')",
-          crypto.randomUUID(),
-          mailboxId,
-        );
-        sql.exec(
-          "INSERT INTO mailbox_flag (mailbox_flag_id, mailbox_id, flag_name, is_permanent) VALUES (?, ?, 'flag', 1)",
-          crypto.randomUUID(),
-          mailboxId,
-        );
-        return { accountId, mailboxId };
       }),
-
-    /** What was left of a mailbox that an earlier version removed, once its mail was gone. */
-    removedEarlier: ({ accountId, mailboxId }: Mailbox) =>
-      inObject(async ({ mail }, { sql }) => {
-        await mail.account.update(accountId, { deletedAt: Date.now() + 1, isActive: false });
-        sql.exec("DELETE FROM mailbox WHERE mailbox_id = ?", mailboxId);
-        sql.exec("DELETE FROM outbox_message WHERE account_id = ?", accountId);
-      }),
+    api: (method: string, path: string, body?: unknown): Promise<Response> =>
+      stub().api(
+        new Request(`http://localhost/api${path}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+        identity,
+        false,
+        tenantId,
+        "test",
+        "Host",
+      ),
+    deliver: async (
+      job: QueueEnvelope,
+      attempts = 1,
+      queue: string = FAMILY_OF[job.event.type],
+    ): Promise<"Acked" | "Retried"> => {
+      const batch = createMessageBatch(`test-${queue}`, [
+        { id: `${tenantId}-${queue}-${attempts}`, timestamp: new Date(), attempts, body: job },
+      ]);
+      await bindQueues();
+      await worker.queue(batch, env);
+      const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
+      return explicitAcks.length === 1 ? "Acked" : "Retried";
+    },
   };
 };

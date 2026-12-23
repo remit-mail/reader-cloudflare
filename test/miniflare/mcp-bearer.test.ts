@@ -48,6 +48,30 @@ const json = async (response: Response): Promise<Record<string, unknown>> => {
   return response.json();
 };
 
+/** What a browser posts when a person ticks every box of the page's form and presses the button. */
+const press = async (page: Response, label: string): Promise<URLSearchParams> => {
+  const fields: [string, string][] = [];
+  const buttons: { field: [string, string]; text: string }[] = [];
+  const fieldOf = (element: Element): [string, string] => [
+    element.getAttribute("name") ?? "",
+    (element.getAttribute("value") ?? "").replaceAll("&amp;", "&"),
+  ];
+  await new HTMLRewriter()
+    .on('form[method="post"] input', { element: (input) => void fields.push(fieldOf(input)) })
+    .on('form[method="post"] button[type="submit"]', {
+      element: (button) => void buttons.push({ field: fieldOf(button), text: "" }),
+      text: ({ text }) => {
+        const button = buttons.at(-1);
+        if (button) button.text += text;
+      },
+    })
+    .transform(page)
+    .arrayBuffer();
+  const button = buttons.find(({ text }) => text === label);
+  if (button === undefined) throw new Error(`the page has no ${label} button`);
+  return new URLSearchParams([...fields, button.field].filter(([name]) => name !== ""));
+};
+
 const issueBearer = async (env: Env, scopes: readonly string[] = MCP_SCOPES) => {
   const { auth, routes } = await mcpAuth(env);
   const browser = new Headers({ "x-dev-identity": OWNER });
@@ -90,14 +114,17 @@ const issueBearer = async (env: Env, scopes: readonly string[] = MCP_SCOPES) => 
   const consentUrl = new URL(authorize.headers.get("location") ?? "", ORIGIN);
   expect(consentUrl.pathname, await authorize.text()).toBe("/consent");
 
-  const consented = await json(
-    await routes.consent(browser, {
-      accept: true,
-      oauth_query: consentUrl.search.slice(1),
-      scope: consentUrl.searchParams.get("scope") ?? "",
+  const consentPage = await worker.fetch(new Request(consentUrl, { headers: browser }), env);
+  const allowed = await worker.fetch(
+    new Request(consentUrl, {
+      method: "POST",
+      headers: { "x-dev-identity": OWNER, origin: ORIGIN },
+      body: await press(consentPage, "Allow"),
     }),
+    env,
   );
-  const code = new URL(String(consented.url)).searchParams.get("code") ?? "";
+  expect(allowed.status, await allowed.text()).toBe(302);
+  const code = new URL(allowed.headers.get("location") ?? "").searchParams.get("code") ?? "";
 
   const token = await json(
     await routes.handle(
@@ -302,7 +329,7 @@ describe("MCP device login", () => {
       },
       // The command line waits here before it asks for the token; the person approves now.
       sleep: async () => {
-        expect((await page(link)).status).toBe(200);
+        const body = await press(await page(link), "Approve");
         const userCode = new URL(link).searchParams.get("user_code") ?? "";
         const foreign = await page("/auth/device/approve", {
           method: "POST",
@@ -317,7 +344,7 @@ describe("MCP device login", () => {
         const approved = await page("/device", {
           method: "POST",
           headers: { origin: ORIGIN },
-          body: new URLSearchParams({ user_code: userCode, action: "approve" }),
+          body,
         });
         expect(approved.status, await approved.text()).toBe(200);
       },
@@ -336,6 +363,8 @@ describe("MCP page form posts", () => {
   it("disconnects an app only on a post from this origin or with no Origin", async () => {
     const env = workerEnv();
     const db = env.DB;
+    // The page lists every connected app, and the other tests here leave theirs.
+    await db.prepare("DELETE FROM mcp_oauth_consent").run();
     const { clientId } = await issueBearer(env);
     const grant = await db
       .prepare("SELECT * FROM mcp_oauth_consent WHERE client_id = ?")
@@ -350,12 +379,17 @@ describe("MCP page form posts", () => {
         )
         .bind(...Object.values(grant))
         .run();
+    const apps = await worker.fetch(
+      new Request(`${ORIGIN}/apps`, { headers: { "x-dev-identity": OWNER } }),
+      env,
+    );
+    const body = await press(apps, "Disconnect");
     const disconnect = async (headers: Record<string, string>) => {
       const response = await worker.fetch(
         new Request(`${ORIGIN}/apps`, {
           method: "POST",
           headers: { "x-dev-identity": OWNER, ...headers },
-          body: new URLSearchParams({ client_id: clientId }),
+          body,
         }),
         env,
       );

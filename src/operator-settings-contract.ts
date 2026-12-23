@@ -41,7 +41,12 @@ export type MailRestore =
       readonly stoppedMails: number;
       readonly migrationsRunAgain: readonly string[];
     }
-  | { readonly ok: false; readonly message: string };
+  | {
+      readonly ok: false;
+      /** The restore was started and did not finish. It can still happen. */
+      readonly armed: boolean;
+      readonly message: string;
+    };
 
 export interface StepCount {
   readonly step: string;
@@ -60,6 +65,8 @@ export interface RemovedMailboxCount {
   readonly steps: readonly StepCount[];
   /** Removed mailboxes whose folders are still stored, because their mail was never cleaned up. */
   readonly unfinished: number;
+  /** Stored mails whose folder is gone. The clean-up leaves them, so they never say stop. */
+  readonly mailsWithoutFolder: number;
 }
 
 export const GOOGLE_CLIENT_ID_PATTERN = "[0-9a-z\\-]+\\.apps\\.googleusercontent\\.com";

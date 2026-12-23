@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootstrapOperators } from "../src/bootstrap";
 import { mailerOf } from "../src/capture";
 import { configOf } from "../src/config";
+import { countMessage } from "../src/routes/admin";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
+  CUT_OFF,
   call,
   classificationClears,
   classificationWrites,
@@ -25,6 +27,7 @@ import {
   tenantClassificationWrites,
   testEnv,
   totpCode,
+  UNFINISHED,
   uniqueEmail,
 } from "./helpers";
 
@@ -467,6 +470,8 @@ describe("admin step-up", () => {
       expect(mailRestores).toHaveLength(restores + 2);
       expect((await restore(alice, step + 3)).status).toBe(400);
       expect((await restore(bob, step + 4, moment)).status).toBe(404);
+      expect((await restore(alice, step + 5, UNFINISHED)).status).toBe(502);
+      await expect(restore(alice, step + 6, CUT_OFF)).rejects.toThrow("cut off");
       const audited = (email: string, outcome: string) =>
         count(
           "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND email = ? AND event = 'MailRestored' AND outcome = ?",
@@ -474,7 +479,8 @@ describe("admin step-up", () => {
           email,
           outcome,
         );
-      expect(await audited(alice, "Succeeded")).toBe(1);
+      // One line for each restore that was started, and one more for the moment that was refused.
+      expect(await audited(alice, "Succeeded")).toBe(4);
       expect(await audited(alice, "Refused")).toBe(1);
       expect(await audited(OTHER_OPERATOR, "Refused")).toBe(1);
     } finally {
@@ -538,11 +544,11 @@ describe("admin step-up", () => {
     try {
       expect((await challenge(operator, "SetGoogleClient", alice)).status).toBe(403);
       const wrong = (await totpCode(step)) === "000000" ? "111111" : "000000";
-      expect((await save(step, googleClient, wrong)).status).toBe(403);
+      const unproven = await save(step, googleClient, wrong);
+      expect(unproven.status).toBe(403);
       expect(googleClients).toEqual([]);
 
-      const refused = await save(step, { ...googleClient, clientSecret: "" });
-      expect(refused.status).toBe(400);
+      expect((await save(step, { ...googleClient, clientSecret: "" })).status).toBe(400);
       const saved = await save(step + 1, googleClient);
       expect(saved.status).toBe(200);
       expect(googleClients).toEqual([googleClient]);
@@ -550,9 +556,10 @@ describe("admin step-up", () => {
 
       const page = await (await call("/admin", { cookie: operator.cookie })).text();
       expect(page).toContain(googleClient.clientId);
+      expect(page).toContain("on 23 December 2026 at 17:40 UTC");
       const audit = await (await call("/admin/audit?days=1", { cookie: operator.cookie })).text();
       const lines = JSON.stringify(written.map((spy) => spy.mock.calls));
-      for (const seen of [await refused.text(), await saved.text(), page, audit, lines]) {
+      for (const seen of [await unproven.text(), await saved.text(), page, audit, lines]) {
         expect(seen).not.toContain(googleClient.clientSecret);
       }
 
@@ -566,6 +573,19 @@ describe("admin step-up", () => {
       googleClients.splice(0);
       for (const spy of written) spy.mockRestore();
     }
+  });
+
+  it("says how many mails have no folder, and lets the clean-up go on", () => {
+    const message = countMessage({
+      expected: 1,
+      counted: 1,
+      missing: 0,
+      steps: [],
+      unfinished: 0,
+      mailsWithoutFolder: 7,
+    });
+    expect(message).toContain("Nothing in this count belongs to a mailbox that still exists.");
+    expect(message).toContain("Not part of this clean-up: 7 stored mails have no folder any more.");
   });
 
   it("revokes a pending invite so it neither redeems nor renews", async () => {
