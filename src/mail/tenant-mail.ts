@@ -47,14 +47,16 @@ import { type DrizzleSqliteDODatabase, drizzle } from "drizzle-orm/durable-sqlit
 import migrations from "../../migrations/mail/migrations";
 import { apiConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
+import { API_ROOT } from "../api/paths";
 import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
 import { bootstrapTenant, tenantSecrets } from "../crypto/envelope";
-import { d1Queries, openAppStore, withD1Meter } from "../db/client";
+import { d1Queries, openAppStore, tally, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
-import { type ConsumeReport, log, withLogContext } from "../log";
+import { tenantWorkOf, withTenantWork } from "../http";
+import { type ConsumeReport, withLogContext } from "../log";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
 import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
@@ -197,13 +199,10 @@ const served = (serve: () => Promise<Response>): Promise<Response> =>
   withD1Meter(async () => {
     const started = Date.now();
     const response = await serve();
-    log.info("tenant api served", {
-      event: "tenant.api",
-      status: response.status,
-      durationMs: Date.now() - started,
-      d1Queries: d1Queries(),
+    return withTenantWork(response, {
+      tenantMs: Date.now() - started,
+      tenantD1Queries: d1Queries(),
     });
-    return response;
   });
 
 export class TenantMail extends DurableObject<Env> {
@@ -288,7 +287,8 @@ export class TenantMail extends DurableObject<Env> {
             route.email,
           );
         }
-        return this.env.TENANT_MAIL.get(this.env.TENANT_MAIL.idFromName(route.tenantId)).personApi(
+        const person = this.env.TENANT_MAIL.get(this.env.TENANT_MAIL.idFromName(route.tenantId));
+        const response = await person.personApi(
           route.request,
           identity,
           operator,
@@ -296,6 +296,8 @@ export class TenantMail extends DurableObject<Env> {
           correlationId,
           route.email,
         );
+        tally(tenantWorkOf(response)?.tenantD1Queries ?? 0);
+        return response;
       }),
     );
   }
@@ -565,7 +567,7 @@ export class TenantMail extends DurableObject<Env> {
       email,
     };
     return createClient({
-      baseUrl: this.env.PUBLIC_ORIGIN,
+      baseUrl: `${this.env.PUBLIC_ORIGIN}${API_ROOT}`,
       fetch: (request, init) =>
         this.api(
           request instanceof Request ? request : new Request(request, init),

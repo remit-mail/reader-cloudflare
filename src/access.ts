@@ -4,7 +4,7 @@ import type { Env } from "./env";
 
 /**
  * Who a verified request comes from. It has no `email`, so it is not a `Tenant`:
- * a person becomes one through `enrolTenant`, which records them first.
+ * a route that makes one of a person records who they are, in `tenant-email.ts`.
  */
 export interface VerifiedIdentity {
   readonly tenantId: string;
