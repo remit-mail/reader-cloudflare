@@ -1,4 +1,4 @@
-// Off until the next reader version. wrangler.jsonc aliases
+// Off on this host. wrangler.jsonc aliases
 // @remit/backend/message-draft-operations, which only the assistant's tool imports, to this file.
 export const createMessageDraftFor = async (): Promise<never> => {
   throw new Error(

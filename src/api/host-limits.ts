@@ -17,6 +17,9 @@ export const BODY_BATCH_SIZE = 25;
 export const BODY_PROCESS_CONCURRENCY = 4;
 export const BODY_PROCESS_BYTES_IN_FLIGHT = 32 * 1024 * 1024;
 
+// What one request may take of the isolate to answer with the text of a message; reader refuses a larger text.
+export const TEXT_MEMORY_BYTES = 48 * 1024 * 1024;
+
 export type ConsumerConcurrency = number | "Auto";
 
 export interface ConsumerSettings {

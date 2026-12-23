@@ -44,7 +44,7 @@ const adminRequired: Handler = async () => ({
   },
 });
 
-// Off until the next reader version, as is the assistant's tool in src/build/message-draft-off.ts.
+// Off on this host, as is the assistant's tool in src/build/message-draft-off.ts.
 const messageDraftOff: Handler = async () => ({
   statusCode: 501,
   body: {
