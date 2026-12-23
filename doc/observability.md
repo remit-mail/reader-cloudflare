@@ -34,7 +34,7 @@ Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dash
 
 | Field                         | Type           | On                                                         | Meaning                                                                                                                                              |
 | ----------------------------- | -------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `event`                       | string         | all below                                                  | `http.response`, `http.error`, `queue.consume`, `queue.dlq`, `imap.failure`, `smtp.failure`, `search.fill`, `search.wait`, `image.refused`, `mail.restore`, `removed-mailboxes.counted` |
+| `event`                       | string         | all below                                                  | `http.response`, `http.error`, `queue.consume`, `queue.dlq`, `imap.failure`, `smtp.failure`, `search.fill`, `search.wait`, `image.refused`           |
 | `message`                     | string         | every line                                                 | Free text; reader's sync handlers key their lines on it, such as `Message sync batch complete` and `Body sync complete`                              |
 | `correlationId`               | string         | every line                                                 | One request or queue message                                                                                                                         |
 | `route`                       | string         | every line of a request                                    | OpenAPI operationId, or `content`, `assets`, `unmatched`                                                                                             |
@@ -65,7 +65,7 @@ The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` 
 
 ## Operator actions on mail databases
 
-Both start on `/admin`. Each needs a fresh passkey or code and leaves a line in the audit log there.
+Both start on `/admin`. Each needs a fresh passkey or code and leaves a line in the audit log there. The `event` of their log lines is in brackets below.
 
 **Put mail back** (`mail.restore`) puts one person's mail database back to a UTC time in the last 30 days.
 
