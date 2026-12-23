@@ -1,6 +1,8 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
+import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
+import { AccountAuthType, ConnectionState } from "@remit/domain-enums";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
 import {
   buildOutboxAttachmentKey,
@@ -10,13 +12,13 @@ import {
 import { expect, it } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
+import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { recordTenantEmail } from "../../src/tenant-email";
 import { toolCall } from "../fixtures/mcp-tool-call";
-import { seedAccount } from "../fixtures/tenant-account";
 
 const SECRET = "mcp-upload-test-secret-of-at-least-32-chars";
-const FILE = "%PDF a file for a draft";
+const FILE = "%PDF a file for a draft.";
 
 const { DB, MAIL, TENANT_MAIL } = testEnv as unknown as Env;
 const env = {
@@ -50,11 +52,24 @@ const uploadOf = async (tenantId: string) => {
     });
   const accountId = await runInDurableObject(
     TENANT_MAIL.get(TENANT_MAIL.idFromName(tenantId)),
-    async (object) =>
-      seedAccount(
-        (object as unknown as { mail: Parameters<typeof seedAccount>[0] }).mail,
+    async (object) => {
+      const { mail } = object as unknown as { mail: TenantRepositories };
+      await ensureAccountConfig(mail.accountConfig, accountConfigId);
+      const account = await mail.account.create({
         accountConfigId,
-      ),
+        username: "me@example.test",
+        email: "me@example.test",
+        authType: AccountAuthType.Password,
+        passwordHash: "{}",
+        imapHost: "imap.example.test",
+        imapPort: 993,
+        imapTls: true,
+        imapStartTls: false,
+        isActive: true,
+        connectionState: ConnectionState.Authenticated,
+      });
+      return account.accountId;
+    },
   );
   const { outboxMessageId } = await callTool<{ outboxMessageId: string }>("create_outbox_message", {
     accountId,
@@ -114,17 +129,17 @@ it("refuses a link that is changed, expired or used for something else", async (
   const signedFor = (label: string, exp: number): URL =>
     changed(({ searchParams }) => {
       searchParams.set("exp", String(exp));
-      searchParams.set("sig", signStoragePath(SECRET, label, key, [exp, FILE.length]));
+      searchParams.set("token", signStoragePath(SECRET, label, key, [exp, FILE.length]));
     });
   const now = Math.floor(Date.now() / 1000);
 
   const attempts: [string, string, URL, string?, string?][] = [
-    ["no signature", "401 missing", changed((url) => url.searchParams.delete("sig"))],
+    ["no signature", "401 missing", changed((url) => url.searchParams.delete("token"))],
     ["no query", "403 malformed", changed((url) => (url.search = ""))],
     [
       "another signature",
       "403 bad-signature",
-      changed((url) => url.searchParams.set("sig", "A".repeat(43))),
+      changed((url) => url.searchParams.set("token", "A".repeat(43))),
     ],
     [
       "a later expiry",
@@ -174,4 +189,66 @@ it("refuses a link once its draft is deleted or its person is disabled", async (
   const disabled = await uploadOf("disabled-person");
   expect((await send(disabled.link)).status).toBe(403);
   expect(await stored(disabled.key)).toBeUndefined();
+});
+
+/** An upload whose first half has reached R2, and what ends it. */
+const halfway = async (url: URL, body: string) => {
+  const { readable, writable } = new FixedLengthStream(body.length);
+  const writer = writable.getWriter();
+  const reachesStorage = Promise.withResolvers<void>();
+  const answer = worker.fetch(
+    new Request(url, {
+      method: "PUT",
+      body: readable,
+      headers: { "content-length": String(body.length) },
+    }),
+    {
+      ...env,
+      MAIL: {
+        put: (...args: Parameters<R2Bucket["put"]>) => {
+          reachesStorage.resolve();
+          return MAIL.put(...args);
+        },
+      },
+    } as unknown as Env,
+  );
+  const bytes = new TextEncoder().encode(body);
+  const half = bytes.length / 2;
+  await reachesStorage.promise;
+  await writer.write(bytes.slice(0, half));
+  return {
+    answer,
+    finish: async () => {
+      await writer.write(bytes.slice(half));
+      await writer.close();
+    },
+    breakOff: () => writer.abort(new Error("the connection dropped")),
+  };
+};
+
+it("keeps the file a draft has confirmed when an upload that began before it ends later", async () => {
+  const { callTool, ids, link, key } = await uploadOf("two-at-once");
+  const late = await halfway(link, FILE.toUpperCase());
+
+  expect((await send(link)).status).toBe(204);
+  expect(await callTool("complete_outbox_attachment", ids)).toMatchObject({
+    sizeBytes: FILE.length,
+  });
+  await late.finish();
+
+  expect((await late.answer).status).toBe(409);
+  expect(await stored(key)).toBe(FILE);
+});
+
+it("takes the file again after an upload that broke off", async () => {
+  const { callTool, ids, link, key } = await uploadOf("broken-off");
+  const broken = await halfway(link, FILE);
+  await broken.breakOff();
+  expect((await broken.answer).status).toBe(500);
+  expect(await stored(key)).toBeUndefined();
+
+  expect((await send(link)).status).toBe(204);
+  expect(await callTool("complete_outbox_attachment", ids)).toMatchObject({
+    sizeBytes: FILE.length,
+  });
 });
