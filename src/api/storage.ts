@@ -253,32 +253,14 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
     retrieve: (uri) => readExisting(parseStorageUri(uri).storageKey),
     exists: async (uri) => (await bucket.head(parseStorageUri(uri).storageKey)) !== null,
     delete: (uri) => bucket.delete(parseStorageUri(uri).storageKey),
-    storeExportArchiveStream: async (accountConfigId, exportRequestId, body) => {
-      const key = buildExportArchiveKey(accountConfigId, exportRequestId);
+    storeExportArchiveStream: async (accountConfigId, archiveId, body) => {
+      const key = buildExportArchiveKey(accountConfigId, archiveId);
       await uploadInParts(bucket, key, body);
       return key;
     },
-    deleteExportArchive: (accountConfigId, exportRequestId) =>
-      bucket.delete(buildExportArchiveKey(accountConfigId, exportRequestId)),
+    deleteExportArchive: (accountConfigId, archiveId) =>
+      bucket.delete(buildExportArchiveKey(accountConfigId, archiveId)),
     getPresignedDownloadUrl: async (key) =>
       `${origin}${key.startsWith("exports/") ? "/" : CONTENT_PREFIX}${key}`,
-  };
-};
-
-// R2 shows an archive only once its upload is complete, so a run whose upload
-// broke off has nothing to remove. What is there is the finished copy of an
-// earlier delivery of the same job (remit-mail/reader#1811).
-export const removingOwnArchive = (storage: StorageService): StorageService => {
-  let stored = false;
-  return {
-    ...storage,
-    storeExportArchiveStream: async (...args) => {
-      const key = await storage.storeExportArchiveStream(...args);
-      stored = true;
-      return key;
-    },
-    deleteExportArchive: async (...args) => {
-      if (stored) await storage.deleteExportArchive(...args);
-    },
   };
 };
