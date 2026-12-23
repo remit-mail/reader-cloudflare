@@ -22,14 +22,18 @@ import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { classificationDefaults } from "./db/schema";
 import type { Env } from "./env";
+import { restoreMail } from "./mail-restore";
 import type {
   ClassificationInput,
   ClassificationPresetOption,
   ClassificationView,
   ClassificationWrite,
+  MailRestore,
   OperatorSettingsService,
+  RemovedMailboxCount,
   TenantClassification,
 } from "./operator-settings-contract";
+import { countRemovedMailboxes } from "./removed-mailboxes/count";
 import { tenantMail } from "./stubs";
 import { mailTenantEmails, mailTenantOfEmail, tenantOfEmail } from "./tenant-email";
 
@@ -231,5 +235,13 @@ export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorS
     if (tenantId === undefined) return;
     const db = openAppDb(this.env.DB);
     await db.batch(personCredentialDeletes(db, tenantId, { disabled }));
+  }
+
+  async restoreMail(email: string, moment: string): Promise<MailRestore> {
+    return restoreMail(this.env, await mailTenantOf(this.env, email), moment);
+  }
+
+  countRemovedMailboxes(): Promise<RemovedMailboxCount> {
+    return countRemovedMailboxes(this.env);
   }
 }

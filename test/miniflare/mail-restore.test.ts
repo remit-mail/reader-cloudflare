@@ -1,0 +1,293 @@
+import {
+  createExecutionContext,
+  createMessageBatch,
+  getQueueResult,
+  runInDurableObject,
+} from "cloudflare:test";
+import { env as testEnv } from "cloudflare:workers";
+import type { UserIdentity } from "@remit/backend/serve";
+import { deriveAccountConfigId } from "@remit/data-ports/id";
+import { expect, inject, it, vi } from "vitest";
+import type { Env } from "../../src/env";
+import worker from "../../src/index";
+import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
+import type { TenantMail } from "../../src/mail/tenant-mail";
+import { restoreMail } from "../../src/mail-restore";
+import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
+import { remember } from "../fixtures/point-in-time";
+
+const env = testEnv as unknown as Env;
+const { smtpPort, control } = inject("mailServer");
+
+const mailServer = async (method: "GET" | "POST", path = "/"): Promise<{ mails: number }> =>
+  (await fetch(`${control}${path}`, { method })).json();
+
+const mailsSent = async (): Promise<number> => (await mailServer("GET")).mails;
+
+/** What the app shows as "May have been sent". */
+const MAY_HAVE_BEEN_SENT = {
+  status: "unfiled",
+  lastError: expect.stringContaining("It may have been sent since"),
+};
+
+interface OutboxMail {
+  readonly status: string;
+  readonly lastError?: string;
+  readonly sentAt?: number;
+}
+
+/** Someone with a mailbox, whose send jobs wait until the test delivers them. */
+const person = async (tenantId: string) => {
+  const jobs: QueueEnvelope[] = [];
+  const queue = { send: async (job: QueueEnvelope) => void jobs.push(job) };
+  const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
+  const inObject = <T>(
+    work: (mail: TenantRepositories, state: DurableObjectState) => T | Promise<T>,
+  ): Promise<T> =>
+    runInDurableObject(stub(), (object: TenantMail, state) => {
+      const inside = object as unknown as { env: object; mail: TenantRepositories };
+      Object.assign(inside.env, { SYNC: queue, SMTP_QUEUE: queue, MUTATION_QUEUE: queue });
+      return work(inside.mail, state);
+    });
+  const identity: UserIdentity = {
+    kind: "user",
+    accountConfigId: deriveAccountConfigId(tenantId),
+    sub: tenantId,
+    email: `${tenantId}@remit.test`,
+  };
+  const api = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    await inObject(() => {});
+    const response = await stub().api(
+      new Request(`http://localhost/api${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+      identity,
+      false,
+      tenantId,
+      "mail-restore",
+      "Host",
+    );
+    if (!response.ok) throw new Error(`${method} ${path}: ${await response.text()}`);
+    return response.json();
+  };
+
+  await mailServer("POST", "/reset");
+  await mailServer("POST", "/answer");
+  const { accountId } = await api<{ accountId: string }>("POST", "/accounts", {
+    email: identity.email,
+    username: identity.email,
+    password: "password",
+    imapHost: "127.0.0.1",
+    imapPort: 1,
+    imapTls: false,
+    imapStartTls: false,
+    smtpEnabled: true,
+    smtpHost: "127.0.0.1",
+    smtpPort,
+    smtpTls: false,
+    smtpStartTls: false,
+  });
+
+  const write = async (sendImmediately: boolean): Promise<string> => {
+    const { outboxMessageId } = await api<{ outboxMessageId: string }>("POST", "/outbox", {
+      accountId,
+      toAddresses: ["recipient@remit.test"],
+      subject: "Once",
+      textBody: "This mail arrives once.",
+      sendImmediately,
+    });
+    return outboxMessageId;
+  };
+  const jobOf = (outboxMessageId: string): QueueEnvelope => {
+    const job = jobs.findLast(
+      ({ event }) => event.type === "SEND_MESSAGE" && event.outboxMessageId === outboxMessageId,
+    );
+    if (job === undefined) throw new Error("the send was not queued");
+    return job;
+  };
+
+  return {
+    tenantId,
+    inObject,
+    jobOf,
+    writeDraft: () => write(false),
+    writeAndSend: () => write(true),
+    send: (id: string) => api("POST", `/outbox/${id}/send`),
+    mail: (id: string) => api<OutboxMail>("GET", `/outbox/${id}`),
+    deliver: async (job: QueueEnvelope, attempts = 1) => {
+      const batch = createMessageBatch("test-smtp", [
+        { id: crypto.randomUUID(), timestamp: new Date(), attempts, body: job },
+      ]);
+      await inObject(() => {});
+      await worker.queue(batch, env);
+      const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
+      return explicitAcks.length === 1 ? "Acked" : "Retried";
+    },
+    remember: () => inObject((_, state) => remember(state)),
+    restore: async (moment: string) => {
+      const restored = await restoreMail(env, tenantId, moment);
+      if (!restored.ok) throw new Error(restored.message);
+      return restored;
+    },
+  };
+};
+
+const everyTick = (tenantId: string) =>
+  env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId)).schedulerTick(
+    tenantId,
+    Date.now() + 60 * 60_000,
+    "tick",
+  );
+
+it("does not send again what waited at that moment and went out since", async () => {
+  const owner = await person("waited");
+  const id = await owner.writeAndSend();
+  const moment = await owner.remember();
+  const job = owner.jobOf(id);
+  expect(await owner.deliver(job)).toBe("Acked");
+  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(1);
+
+  expect(await owner.restore(moment)).toMatchObject({ stoppedMails: 1 });
+
+  const stopped = await owner.mail(id);
+  expect(stopped).toMatchObject(MAY_HAVE_BEEN_SENT);
+  expect(stopped.sentAt).toBeUndefined();
+  await everyTick(owner.tenantId);
+  await owner.inObject((_, { storage }) => storage.setAlarm(Date.now()));
+  for (let attempt = 1; attempt <= attemptsOn("smtp"); attempt += 1) {
+    expect(await owner.deliver(job, attempt)).toBe("Acked");
+  }
+  expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
+  expect(await mailsSent()).toBe(1);
+});
+
+it.each(["draft", "queued", "sending"] as const)(
+  "drops a job from before the restore for a mail that comes back as %s, also before anybody checked it",
+  async (status) => {
+    const owner = await person(`job-${status}`);
+    const id = await owner.writeDraft();
+    await owner.inObject(({ outboxMessage }) =>
+      outboxMessage.update(deriveAccountConfigId(owner.tenantId), id, { status }),
+    );
+    const moment = await owner.remember();
+    await owner.inObject(({ outboxMessage }) =>
+      outboxMessage.update(deriveAccountConfigId(owner.tenantId), id, { status: "draft" }),
+    );
+    await owner.send(id);
+    const job = owner.jobOf(id);
+    expect(await owner.deliver(job)).toBe("Acked");
+    expect(await mailsSent()).toBe(1);
+
+    // The object goes back by itself: armed, and the operator's call never came further.
+    const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+    await stub.armRestore(owner.tenantId, { kind: "Bookmark", bookmark: moment });
+    await stub.restart().catch(() => {});
+
+    expect(await owner.deliver(job, 2)).toBe("Acked");
+    expect(await mailsSent()).toBe(1);
+    expect(await owner.mail(id)).toMatchObject(
+      status === "draft" ? { status: "draft" } : MAY_HAVE_BEEN_SENT,
+    );
+  },
+);
+
+it("does not send again when the restart cuts off a send that the server took", async () => {
+  const owner = await person("cut-off");
+  await mailServer("POST", "/reset");
+  const id = await owner.writeDraft();
+  const moment = await owner.remember();
+  await owner.send(id);
+  const job = owner.jobOf(id);
+  const cutOff = owner.deliver(job);
+  await vi.waitFor(async () => expect(await mailsSent()).toBe(1));
+
+  await owner.restore(moment);
+
+  expect(await cutOff).toBe("Retried");
+  await mailServer("POST", "/answer");
+  expect(await owner.deliver(job, 2)).toBe("Acked");
+  expect(await mailsSent()).toBe(1);
+  expect(await owner.mail(id)).toMatchObject({ status: "draft" });
+});
+
+it("sends what the person sends after the restore, and drops it once that is undone", async () => {
+  const owner = await person("undone");
+  const waited = await owner.writeAndSend();
+  const moment = await owner.remember();
+  await owner.deliver(owner.jobOf(waited));
+  const { undoBookmark } = await owner.restore(moment);
+
+  await owner.send(waited);
+  const again = owner.jobOf(waited);
+  expect(await owner.deliver(again)).toBe("Acked");
+  expect(await owner.mail(waited)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(2);
+  const later = await owner.writeAndSend();
+
+  expect(await owner.restore(undoBookmark)).toMatchObject({ stoppedMails: 0 });
+
+  expect(await owner.mail(waited)).toMatchObject({ status: "sent" });
+  await expect(owner.mail(later)).rejects.toThrow("not_found");
+  for (const job of [again, owner.jobOf(later)]) expect(await owner.deliver(job)).toBe("Acked");
+  expect(await mailsSent()).toBe(2);
+});
+
+it("leaves a mail alone while a restore is armed but has not happened", async () => {
+  const owner = await person("armed");
+  const id = await owner.writeAndSend();
+  const moment = await owner.remember();
+  await env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId)).armRestore(owner.tenantId, {
+    kind: "Bookmark",
+    bookmark: moment,
+  });
+
+  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+
+  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(1);
+});
+
+it("goes back to a time and says so", async () => {
+  const owner = await person("to-a-time");
+  const before = await owner.writeDraft();
+  await owner.remember();
+  const moment = new Date().toISOString();
+  const after = await owner.writeDraft();
+
+  const restored = await owner.restore(moment);
+
+  expect(restored).toMatchObject({ stoppedMails: 0, migrationsRunAgain: [] });
+  expect(await owner.mail(before)).toMatchObject({ status: "draft" });
+  await expect(owner.mail(after)).rejects.toThrow("not_found");
+});
+
+it("sets the alarm, and says that nothing was put back when the object did not go back", async () => {
+  const owner = await person("not-back");
+  const moment = await owner.remember();
+  const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+  const { attempt } = await stub.armRestore(owner.tenantId, { kind: "Bookmark", bookmark: moment });
+
+  const setAlarm = vi.fn(async () => {});
+  await owner.inObject((_, { storage }) => {
+    Object.defineProperty(storage, "setAlarm", { value: setAlarm });
+  });
+
+  expect(await stub.checkRestore(owner.tenantId, attempt, Date.now())).toEqual({ putBack: false });
+  expect(setAlarm).toHaveBeenCalledOnce();
+});
+
+it("refuses a moment that is no UTC time in the last 30 days", async () => {
+  const day = 24 * 60 * 60_000;
+  for (const moment of [
+    "yesterday",
+    "2026-12-01T10:00:00",
+    "2026-13-01T10:00:00Z",
+    new Date(Date.now() + day).toISOString(),
+    new Date(Date.now() - 31 * day).toISOString(),
+  ]) {
+    expect(await restoreMail(env, "nobody", moment)).toMatchObject({ ok: false });
+  }
+});

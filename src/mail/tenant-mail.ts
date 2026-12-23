@@ -59,7 +59,7 @@ import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
 import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
-import { type ConsumeReport, withLogContext } from "../log";
+import { type ConsumeReport, log, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
@@ -75,6 +75,16 @@ import {
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
 import { metered, meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
+import {
+  armRestore,
+  checkRestore,
+  isFromBeforeRestore,
+  lastRestoreOf,
+  type PreparedRestore,
+  type RestoreCheck,
+  type RestorePoint,
+  stopWaitingMails,
+} from "./restore";
 import { schedulerTick } from "./scheduler-tick";
 import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
 import { workersSmtpSocket } from "./smtp-connect";
@@ -500,6 +510,36 @@ export class TenantMail extends DurableObject<Env> {
     });
   }
 
+  /** Arms a restore. It happens when this object next starts, also if nobody restarts it. */
+  armRestore(tenantId: string, point: RestorePoint): Promise<PreparedRestore> {
+    return armRestore(this.ctx.storage, this.env.MAIL, tenantId, point);
+  }
+
+  /** Breaks this very call and every other one that runs. */
+  restart(): void {
+    this.ctx.abort("restarted to put the mail database back");
+  }
+
+  async checkRestore(tenantId: string, attempt: string, startedAt: number): Promise<RestoreCheck> {
+    await this.stopWaitingMails(tenantId);
+    return checkRestore(this.ctx.storage, attempt, startedAt);
+  }
+
+  /** Runs one SELECT for the operator's count. A statement that writes is rolled back. */
+  readRows(query: string, params: readonly string[]): Record<string, SqlStorageValue>[] {
+    const { storage } = this.ctx;
+    return storage.transactionSync(() => {
+      const cursor = storage.sql.exec(query, ...params);
+      const rows = cursor.toArray();
+      if (cursor.rowsWritten > 0) throw new Error("a count may not write");
+      return rows;
+    });
+  }
+
+  private stopWaitingMails(tenantId: string): Promise<void> {
+    return stopWaitingMails(this.ctx.storage, this.db, this.env.MAIL, tenantId);
+  }
+
   private async dispatch(
     family: QueueFamily,
     envelope: QueueEnvelope,
@@ -518,6 +558,11 @@ export class TenantMail extends DurableObject<Env> {
       case "mutation":
         return consumeMutation(event, composed.process, attempts);
       case "smtp":
+        await this.stopWaitingMails(tenantId);
+        if (isFromBeforeRestore(this.ctx.storage, envelope)) {
+          log.info("send from before a restore dropped", { event: "mail.restore" });
+          return;
+        }
         return consumeSmtp(event, composed.send, attempts);
     }
   }
@@ -584,7 +629,9 @@ export class TenantMail extends DurableObject<Env> {
           this.env,
           tenantId,
         ),
-        smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", this.env, tenantId),
+        smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", this.env, tenantId, () =>
+          lastRestoreOf(this.ctx.storage),
+        ),
         body: queueProducer<"Standard", EventOn<"body">>("Standard", this.env, tenantId),
       },
     });
