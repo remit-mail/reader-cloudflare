@@ -3,6 +3,7 @@ import { env as testEnv } from "cloudflare:workers";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { afterEach, expect, it, vi } from "vitest";
 import { verifyAccessIdentity } from "../../src/access";
+import { d1Queries, openAppDb, withD1Meter } from "../../src/db/client";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 
@@ -25,12 +26,17 @@ const tenantIdOf = async (): Promise<string> => {
   return verified.identity.tenantId;
 };
 
-// The test config holds the master key as a plain variable, not in a Secrets Store.
-const giveMasterKey = async (): Promise<void> => {
+// The test config names no public origin, and holds the master key as a plain
+// variable instead of in a Secrets Store.
+const giveObjectItsEnv = async (): Promise<void> => {
   const stub = TENANT_MAIL.get(TENANT_MAIL.idFromName(await tenantIdOf()));
   await runInDurableObject(stub, (object) => {
     const held = object as unknown as { env: Env };
-    held.env = { ...held.env, MASTER_KEY: { get: async () => String(MASTER_KEY) } };
+    held.env = {
+      ...held.env,
+      PUBLIC_ORIGIN: ORIGIN,
+      MASTER_KEY: { get: async () => String(MASTER_KEY) },
+    };
   });
 };
 
@@ -78,7 +84,7 @@ const callTool = (name: string, args: Record<string, unknown>) =>
   });
 
 it("leaves one line for a request that goes well, with what the tenant object took", async () => {
-  await giveMasterKey();
+  await giveObjectItsEnv();
   const { response, lines } = await get("/api/config");
   expect(response.status).toBe(200);
   expect(response.headers.has("x-remit-tenant-work")).toBe(false);
@@ -105,7 +111,7 @@ it("leaves one line for a request that goes well, with what the tenant object to
 });
 
 it("keeps the reason and the status of a refused request", async () => {
-  await giveMasterKey();
+  await giveObjectItsEnv();
   const { lines } = await get("/api/threads?limit=many");
   expect(lines).toHaveLength(3);
   expect(lines).toContainEqual(expect.objectContaining({ event: "http.response", status: 400 }));
@@ -117,18 +123,21 @@ it("keeps the reason and the status of a refused request", async () => {
   );
 });
 
-it("counts the requests inside an MCP call, and logs only the ones refused", async () => {
-  await giveMasterKey();
-  const created = await callTool("create_calendar", { name: "Home" });
-  const calendarId = /calendarId\W+([\w-]+)/.exec(await created.response.text())?.[1];
-  const feed = await callTool("get_calendar_feed", { calendarId });
-  expect(feed.lines).toEqual([]);
-  const work = JSON.parse(feed.response.headers.get("x-remit-tenant-work") ?? "");
-  expect(work.tenantD1Queries, await feed.response.text()).toBeGreaterThan(0);
+it("keeps the status of a request refused inside an MCP call that answers 200", async () => {
+  await giveObjectItsEnv();
+  const { response, lines } = await callTool("get_calendar", { calendarId: "0".repeat(25) });
+  expect(response.status).toBe(200);
+  expect(lines).toEqual([
+    expect.objectContaining({ message: "Request completed", method: "GET", statusCode: 404 }),
+  ]);
+});
 
-  const refused = await callTool("get_calendar", { calendarId: "no-such-calendar" });
-  expect(refused.response.status).toBe(200);
-  expect(refused.lines).toContainEqual(
-    expect.objectContaining({ message: "Request completed", statusCode: 404 }),
-  );
+it("counts D1 statements of a metered call inside another on the outer one", async () => {
+  const count = () => withD1Meter(async () => openAppDb(DB).run("SELECT 1"));
+  const queries = await withD1Meter(async () => {
+    await count();
+    await count();
+    return d1Queries();
+  });
+  expect(queries).toBe(2);
 });
