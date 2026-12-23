@@ -1,20 +1,8 @@
-import {
-  createExecutionContext,
-  createMessageBatch,
-  getQueueResult,
-  runInDurableObject,
-} from "cloudflare:test";
-import { env as testEnv } from "cloudflare:workers";
-import type { UserIdentity } from "@remit/backend/serve";
-import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { expect, inject, it, vi } from "vitest";
-import type { Env } from "../../src/env";
-import worker from "../../src/index";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
-import type { TenantMail } from "../../src/mail/tenant-mail";
 import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
+import { personWith } from "../fixtures/person";
 
-const env = testEnv as unknown as Env;
 const { smtpPort, control } = inject("mailServers").sendOnce;
 
 const LAST = attemptsOn("smtp");
@@ -32,50 +20,18 @@ const tookTheMail = () =>
 
 /** Someone who just pressed Send, and the job that did it. */
 const sender = async (tenantId: string) => {
-  const jobs: QueueEnvelope[] = [];
-  const queue = { send: async (job: QueueEnvelope) => void jobs.push(job) };
-  const queued = (type: string) => jobs.filter((job) => job.event.type === type);
-
+  const person = await personWith(tenantId);
+  const queued = (type: string) => person.jobs.filter((job) => job.event.type === type);
   const inObject = <T>(
     work: (mail: TenantRepositories, state: DurableObjectState) => T | Promise<T>,
-  ): Promise<T> =>
-    // A stopped object breaks its stub, so each call takes a new one.
-    runInDurableObject(
-      env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId)),
-      (object: TenantMail, state) => {
-        const inside = object as unknown as { env: object; mail: TenantRepositories };
-        Object.assign(inside.env, { SYNC: queue, SMTP_QUEUE: queue, MUTATION_QUEUE: queue });
-        return work(inside.mail, state);
-      },
-    );
-
-  const identity: UserIdentity = {
-    kind: "user",
-    accountConfigId: deriveAccountConfigId(tenantId),
-    sub: tenantId,
-    email: `${tenantId}@remit.test`,
-  };
+  ): Promise<T> => person.inObject(({ mail }, state) => work(mail, state));
   const api = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
-    const response = await env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId)).api(
-      new Request(`http://localhost/api${path}`, {
-        method,
-        headers: { "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
-      identity,
-      false,
-      tenantId,
-      "send-once",
-      "Host",
-    );
+    const response = await person.api(method, path, body);
     if (!response.ok) throw new Error(`${method} ${path}: ${await response.text()}`);
     return response.json();
   };
 
-  const bindQueues = () => inObject(() => {});
-
   await mailServer("POST", "/reset");
-  await bindQueues();
   const connect = (email: string) =>
     api<{ accountId: string }>("POST", "/accounts", {
       email,
@@ -91,7 +47,7 @@ const sender = async (tenantId: string) => {
       smtpTls: false,
       smtpStartTls: false,
     });
-  const { accountId } = await connect(identity.email);
+  const { accountId } = await connect(`${tenantId}@remit.test`);
   const { outboxMessageId } = await api<{ outboxMessageId: string }>("POST", "/outbox", {
     accountId,
     toAddresses: ["recipient@remit.test"],
@@ -106,25 +62,14 @@ const sender = async (tenantId: string) => {
   };
   const ownJob = lastSend();
 
-  const deliver = async (name: "test-smtp" | "test-dlq", attempts: number, job: QueueEnvelope) => {
-    const batch = createMessageBatch(name, [
-      { id: `${tenantId}-${name}-${attempts}`, timestamp: new Date(), attempts, body: job },
-    ]);
-    // A stopped object comes back without them.
-    await bindQueues();
-    await worker.queue(batch, env);
-    const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
-    return explicitAcks.length === 1 ? "Acked" : "Retried";
-  };
-
   return {
     accountId,
     api,
     connect,
     inObject,
     lastSend,
-    delivery: (attempts: number, job = ownJob) => deliver("test-smtp", attempts, job),
-    deadLetter: (job = ownJob) => deliver("test-dlq", 1, job),
+    delivery: (attempts: number, job = ownJob) => person.deliver(job, attempts),
+    deadLetter: (job = ownJob) => person.deliver(job, 1, "dlq"),
     stop: () => inObject((_, state) => state.abort()).catch(() => {}),
     outbox: () => api<{ status: string; lastError?: string }>("GET", `/outbox/${outboxMessageId}`),
     copiesForSent: () => queued("APPEND_SENT_MESSAGE").length,
