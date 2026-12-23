@@ -44,7 +44,12 @@ import {
   type McpPrincipal,
   mcpDepsOf,
 } from "@remit/mcp-server/app";
-import { handleSendMessage, type SendMessageContext } from "@remit/smtp-worker/process";
+import {
+  handleDeadSendMessage,
+  handleSendMessage,
+  type SendMessageContext,
+  type SendMessageEvent,
+} from "@remit/smtp-worker/process";
 import type { StorageService } from "@remit/storage-service";
 import { type DrizzleSqliteDODatabase, drizzle } from "drizzle-orm/durable-sqlite";
 import migrations from "../../migrations/mail/migrations";
@@ -477,6 +482,17 @@ export class TenantMail extends DurableObject<Env> {
       mailboxId,
       MailboxSyncStatus.failed,
       "the create was cut off before its result was saved",
+    );
+  }
+
+  /** Settles the mail of a send job the queue gave up on. It never sends. */
+  async settleDeadSend(
+    tenantId: string,
+    event: SendMessageEvent,
+    correlationId: string,
+  ): Promise<void> {
+    return withLogContext({ correlationId, tenantId }, async () =>
+      handleDeadSendMessage(event, (await this.compose(tenantId)).send),
     );
   }
 
