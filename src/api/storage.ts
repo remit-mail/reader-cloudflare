@@ -99,19 +99,19 @@ const listFolders = async (bucket: R2Bucket, prefix: string): Promise<string[]> 
 };
 
 export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
-  const referenceOf = (key: string, content: Uint8Array): StorageReference => ({
+  const referenceOf = (key: string, content: Buffer): StorageReference => ({
     uri: buildStorageUri(StorageType.S3, STORAGE_URI_BUCKET_LABEL, key),
     storageType: StorageType.S3,
     storageLocation: STORAGE_URI_BUCKET_LABEL,
     storageKey: key,
     sizeBytes: content.byteLength,
-    checksumSha256: computeChecksum(Buffer.from(content)),
+    checksumSha256: computeChecksum(content),
     contentEncoding: ContentEncoding.None,
   });
 
   const put = async (
     key: string,
-    content: Uint8Array,
+    content: Buffer,
     options: R2PutOptions = {},
   ): Promise<StorageReference> => {
     await bucket.put(key, content, options);
