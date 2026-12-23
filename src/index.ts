@@ -14,6 +14,7 @@ import {
   LOGIN_MAIL_PATH,
   MICROSOFT_OAUTH_CALLBACK,
 } from "./api/paths";
+import { needsRecordedTenant } from "./api/serve";
 import { serveClientError } from "./client-error";
 import { commit } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
@@ -69,7 +70,7 @@ import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
 import { tenantOfFeedToken } from "./tenant-directory";
-import { enrolTenant } from "./tenant-email";
+import { enrolTenant, recordIdentity, tenantOf } from "./tenant-email";
 
 export { TenantMail as TenantMailV3 } from "./mail/tenant-mail";
 export { OperatorSettings } from "./operator-settings";
@@ -216,12 +217,11 @@ const serveApi: Serve<Tenant> = async (request, env, tenant) => {
   );
 };
 
-const admitted = async <Caller>(
+const admitted = async (
   request: Request,
   env: Env,
   path: string,
-  callerOf: (identity: VerifiedIdentity) => Promise<Caller>,
-  serve: Serve<Caller>,
+  answer: (identity: VerifiedIdentity) => Promise<Response>,
 ): Promise<Response> => {
   if (crossOriginWrite(request)) {
     log.warn("cross-origin write refused", { path });
@@ -232,22 +232,48 @@ const admitted = async <Caller>(
     log.warn("access denied", { path, reason: result.reason });
     return unauthorized(result.reason);
   }
-  const { tenantId } = result.identity;
-  const caller = await callerOf(result.identity);
   // A client error beacon logs no identity, so its lines carry no tenant.
-  if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId });
-  const { success } = await env.TENANT_RATE_LIMIT.limit({ key: tenantId });
+  if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId: result.identity.tenantId });
+  return answer(result.identity);
+};
+
+const limited = async <Caller extends VerifiedIdentity | Tenant>(
+  request: Request,
+  env: Env,
+  caller: Caller,
+  serve: Serve<Caller>,
+): Promise<Response> => {
+  const { success } = await env.TENANT_RATE_LIMIT.limit({ key: caller.tenantId });
   if (!success) return rateLimited(RATE_LIMIT_PERIOD_SECONDS);
   return serve(request, env, caller);
 };
 
+// Records who asks beside the work and answers when both are done, so the
+// work must not depend on that record.
 const authenticated = (
   request: Request,
   env: Env,
   path: string,
   serve: Serve<Tenant>,
 ): Promise<Response> =>
-  admitted(request, env, path, (identity) => enrolTenant(env.DB, identity), serve);
+  admitted(request, env, path, async (identity) => {
+    const recorded = recordIdentity(env.DB, identity);
+    const answered = limited(request, env, tenantOf(identity), serve);
+    await Promise.allSettled([recorded, answered]);
+    await recorded;
+    return answered;
+  });
+
+// For work that reads the record of who asks: it starts once that is written.
+const recordedFirst = (
+  request: Request,
+  env: Env,
+  path: string,
+  serve: Serve<Tenant>,
+): Promise<Response> =>
+  admitted(request, env, path, async (identity) =>
+    limited(request, env, await enrolTenant(env.DB, identity), serve),
+  );
 
 // For a route that touches no storage: it does not record who asks, and its
 // handler gets no Tenant to open a mail object with.
@@ -256,7 +282,8 @@ const verifiedOnly = (
   env: Env,
   path: string,
   serve: Serve<VerifiedIdentity>,
-): Promise<Response> => admitted(request, env, path, async (identity) => identity, serve);
+): Promise<Response> =>
+  admitted(request, env, path, (identity) => limited(request, env, identity, serve));
 
 const servePublic = (request: Request, env: Env, tenantId: string): Promise<Response> => {
   annotateLog({ tenantId });
@@ -304,7 +331,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);
   if (isMcpPagePath(url.pathname)) {
-    return authenticated(request, env, url.pathname, serveMcpPage);
+    return recordedFirst(request, env, url.pathname, serveMcpPage);
   }
   if (url.pathname === "/api/session") {
     const response = await verifiedOnly(
@@ -338,7 +365,8 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     return verifiedOnly(request, env, url.pathname, serveClientError);
   }
   if (url.pathname.startsWith("/api/")) {
-    return authenticated(request, env, url.pathname, serveApi);
+    const serving = needsRecordedTenant(url.pathname) ? recordedFirst : authenticated;
+    return serving(request, env, url.pathname, serveApi);
   }
   if (isContentPath(url.pathname)) {
     return authenticated(request, env, url.pathname, async (request, env, tenant) =>

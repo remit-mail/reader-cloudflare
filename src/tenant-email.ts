@@ -34,19 +34,31 @@ export const recordTenantEmail = async (
   ]);
 };
 
+export const tenantOf = ({ claimedEmail, ...identity }: VerifiedIdentity): Tenant => ({
+  ...identity,
+  email: claimedEmail ?? identity.tenantId,
+});
+
 /**
- * Records a verified person in the tenant directory and returns their tenant.
- * A service token, or a person whose assertion names no email, is not recorded:
- * their `email` falls back to the tenant id, which must never reach the directory.
+ * Records a verified person in the tenant directory. A service token, or a
+ * person whose assertion names no email, is not recorded: their `email` falls
+ * back to the tenant id, which must never reach the directory.
  */
+export const recordIdentity = async (
+  binding: D1Database,
+  { claimedEmail, service, tenantId }: VerifiedIdentity,
+): Promise<void> => {
+  if (service || claimedEmail === undefined) return;
+  await recordTenantEmail(binding, tenantId, claimedEmail);
+};
+
+/** Records who asks and returns their tenant, for work that reads that record. */
 export const enrolTenant = async (
   binding: D1Database,
-  { claimedEmail, ...identity }: VerifiedIdentity,
+  identity: VerifiedIdentity,
 ): Promise<Tenant> => {
-  if (!identity.service && claimedEmail !== undefined) {
-    await recordTenantEmail(binding, identity.tenantId, claimedEmail);
-  }
-  return { ...identity, email: claimedEmail ?? identity.tenantId };
+  await recordIdentity(binding, identity);
+  return tenantOf(identity);
 };
 
 export const emailOfTenant = async (
