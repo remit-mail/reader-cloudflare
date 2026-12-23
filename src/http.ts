@@ -10,6 +10,37 @@ export const withPartition = (response: Response, partitionKey: string): Respons
   return copy;
 };
 
+interface TenantWork {
+  readonly tenantMs: number;
+  readonly tenantD1Queries: number;
+}
+
+const TENANT_MS_HEADER = "x-remit-tenant-ms";
+const TENANT_D1_QUERIES_HEADER = "x-remit-tenant-d1-queries";
+
+// TenantMail tells the Worker in two headers what its part of a request took, for
+// the `http.response` line. A tenant object that still runs the release before
+// this one sends none.
+export const withTenantWork = (response: Response, work: TenantWork): Response => {
+  const copy = new Response(response.body, response);
+  copy.headers.set(TENANT_MS_HEADER, String(work.tenantMs));
+  copy.headers.set(TENANT_D1_QUERIES_HEADER, String(work.tenantD1Queries));
+  return copy;
+};
+
+export const tenantWorkOf = ({ headers }: Response): TenantWork | undefined =>
+  headers.has(TENANT_MS_HEADER)
+    ? {
+        tenantMs: Number(headers.get(TENANT_MS_HEADER)),
+        tenantD1Queries: Number(headers.get(TENANT_D1_QUERIES_HEADER)),
+      }
+    : undefined;
+
+export const dropTenantWork = (headers: Headers): void => {
+  headers.delete(TENANT_MS_HEADER);
+  headers.delete(TENANT_D1_QUERIES_HEADER);
+};
+
 export const apiError = (
   status: number,
   code: string,
