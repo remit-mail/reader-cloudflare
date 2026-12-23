@@ -629,6 +629,7 @@ export class TenantMail extends DurableObject<Env> {
       case "mutation":
         return consumeMutation(event, composed.process, attempts);
       case "smtp":
+        // Reader's send worker before remit-mail/reader#1823 also sends a draft that came back.
         if (this.isFromBeforeRestore(envelope.restore)) return;
         return consumeSmtp(event, composed.send, attempts);
     }
