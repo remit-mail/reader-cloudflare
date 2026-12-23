@@ -68,8 +68,10 @@ afterEach(() => {
 
 describe("external image proxy", () => {
   it("refuses missing or malformed URLs with 400", async () => {
+    const lines = logged();
     for (const url of ["", "not a URL"])
       expect((await serveImageProxy(request(url), "tenant")).status).toBe(400);
+    expect(refusals(lines())).toMatchObject([{ reason: "Hostname" }, { reason: "Hostname" }]);
   });
   it.each(FORBIDDEN)("refuses with 403 before fetching (%s): %s", async (_reason, url) => {
     const fetch = network();
@@ -128,6 +130,7 @@ describe("external image proxy", () => {
     expect(cancelled).toHaveBeenCalledOnce();
   });
   it("follows 20 redirects and refuses the next", async () => {
+    const lines = logged();
     const chain = (length: number) =>
       network((url) => {
         const step = Number(new URL(url).pathname.slice(1));
@@ -140,14 +143,17 @@ describe("external image proxy", () => {
     const refused = await serveImageProxy(request("https://images.example.org/0"), "tenant");
     expect(refused.status).toBe(403);
     expect(fetch).toHaveBeenCalledTimes(21);
+    expect(refusals(lines())).toMatchObject([{ reason: "TooManyRedirects" }]);
   });
   it("refuses a redirect without a usable Location with 502", async () => {
+    const lines = logged();
     for (const location of [undefined, "https://"]) {
       const fetch = network(() => redirect(location));
       const response = await serveImageProxy(request("https://images.example.org/a"), "tenant");
       expect(response.status).toBe(502);
       expect(fetch).toHaveBeenCalledTimes(1);
     }
+    expect(refusals(lines())).toMatchObject([{ reason: "Upstream" }, { reason: "Upstream" }]);
   });
   it("starts again at the first address when a redirect target fails", async () => {
     vi.useFakeTimers();
@@ -161,70 +167,96 @@ describe("external image proxy", () => {
     expect(await (await pending).text()).toBe("image bytes");
     expect(asked(fetch).map((url) => new URL(url).pathname)).toEqual(["/a", "/b", "/a", "/b"]);
   });
-  it("logs one reason for each refusal, with nothing of the address", async () => {
-    vi.useFakeTimers();
-    const address = "https://images.example.org/private?tracking=secret";
-    const oversize = () =>
-      new Response(new Uint8Array(IMAGE_MAX_BYTES + 1), {
-        headers: { "Content-Type": "image/png" },
-      });
-    const cases: [string, string, () => Response][] = [
-      ...FORBIDDEN.map(([reason, url]): [string, string, () => Response] => [reason, url, image]),
-      ["Hostname", "not a URL", image],
-      ["Hostname", address, () => redirect("http://127.0.0.1/private?tracking=secret")],
-      ["TooManyRedirects", address, () => redirect(address)],
-      ["Upstream", address, () => new Response(null, { status: 404 })],
-      ["Upstream", address, () => new Response(null, { status: 503 })],
-      ["MediaType", address, () => image({ "Content-Type": "text/html" })],
-      ["TooLarge", address, () => image({ "Content-Length": String(IMAGE_MAX_BYTES + 1) })],
-      ["TooLarge", address, oversize],
-    ];
-    for (const [reason, url, upstream] of cases) {
-      const lines = logged();
-      network(upstream);
-      const pending = worker
-        .fetch(new Request("http://localhost/api/image-proxy", { method: "POST", body: url }), env)
-        .then((response) => response.arrayBuffer().catch(() => undefined));
-      await vi.runAllTimersAsync();
-      await pending;
-      expect(refusals(lines())).toEqual([
-        {
-          level: "warn",
-          message: "external image refused",
-          time: expect.any(String),
-          correlationId: lines()[0]?.correlationId,
-          tenantId: expect.any(String),
-          route: "image-proxy",
-          event: "image.refused",
-          reason,
-        },
-      ]);
-      vi.restoreAllMocks();
-    }
-  });
-  it("logs no refusal when the client stops reading", async () => {
+  it("logs a refusal with its request and nothing of the address", async () => {
     const lines = logged();
-    network(() => new Response(new ReadableStream(), { headers: { "Content-Type": "image/png" } }));
+    network(
+      () =>
+        new Response(new Uint8Array(IMAGE_MAX_BYTES + 1), {
+          headers: { "Content-Type": "image/png" },
+        }),
+    );
+    const response = await worker.fetch(
+      new Request("http://localhost/api/image-proxy", {
+        method: "POST",
+        body: "https://images.example.org/private?tracking=secret",
+      }),
+      env,
+    );
+    await expect(response.arrayBuffer()).rejects.toThrow("Image stream refused");
+    expect(refusals(lines())).toEqual([
+      {
+        level: "warn",
+        message: "external image refused",
+        time: expect.any(String),
+        correlationId: response.headers.get("x-correlation-id"),
+        tenantId: expect.any(String),
+        route: "image-proxy",
+        event: "image.refused",
+        reason: "TooLarge",
+      },
+    ]);
+  });
+  it("cancels a pending upstream read without a refusal when the client stops reading", async () => {
+    const lines = logged();
+    const pulled = Promise.withResolvers<void>();
+    const cancelled = vi.fn();
+    network(
+      () =>
+        new Response(
+          new ReadableStream(
+            {
+              pull() {
+                pulled.resolve();
+                return new Promise(() => undefined);
+              },
+              cancel: cancelled,
+            },
+            { highWaterMark: 0 },
+          ),
+          { headers: { "Content-Type": "image/png" } },
+        ),
+    );
     const response = await serveImageProxy(request("https://images.example.org/a"), "tenant");
-    await response.body?.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    const reader = response.body?.getReader();
+    const read = reader?.read();
+    await pulled.promise;
+    await reader?.cancel();
+    expect(await read).toMatchObject({ done: true });
+    expect(cancelled).toHaveBeenCalledOnce();
     expect(refusals(lines())).toEqual([]);
   });
+  it("refuses any other status with 502", async () => {
+    const lines = logged();
+    network(() => new Response(null, { status: 404 }));
+    expect((await serveImageProxy(request("https://images.example.org/a"), "tenant")).status).toBe(
+      502,
+    );
+    expect(refusals(lines())).toMatchObject([{ reason: "Upstream" }]);
+  });
   it("refuses HTML, missing MIME and SVG with 415", async () => {
+    const lines = logged();
     for (const mime of ["text/html", "", "image/svg+xml; charset=utf-8"]) {
       network(() => image({ "Content-Type": mime }));
       expect(
         (await serveImageProxy(request("https://images.example.org/a"), "tenant")).status,
       ).toBe(415);
     }
+    expect(refusals(lines())).toMatchObject([
+      { reason: "MediaType" },
+      { reason: "MediaType" },
+      { reason: "MediaType" },
+    ]);
   });
   it("refuses advertised oversize responses with 413", async () => {
+    const lines = logged();
     network(() => image({ "Content-Length": String(IMAGE_MAX_BYTES + 1) }));
     expect((await serveImageProxy(request("https://images.example.org/a"), "tenant")).status).toBe(
       413,
     );
+    expect(refusals(lines())).toMatchObject([{ reason: "TooLarge" }]);
   });
   it("terminates an oversize stream even with a lying Content-Length", async () => {
+    const lines = logged();
     const cancelled = vi.fn();
     network(
       () =>
@@ -242,6 +274,7 @@ describe("external image proxy", () => {
     const response = await serveImageProxy(request("https://images.example.org/a"), "tenant");
     await expect(response.arrayBuffer()).rejects.toThrow("Image stream refused");
     expect(cancelled).toHaveBeenCalled();
+    expect(refusals(lines())).toMatchObject([{ reason: "TooLarge" }]);
   });
   it("returns good images with tenant provenance and only safe response headers", async () => {
     const fetch = network(() =>
@@ -279,6 +312,7 @@ describe("external image proxy", () => {
     expect(await response.text()).toBe("image bytes");
   });
   it("terminates an image body that stalls after response headers", async () => {
+    const lines = logged();
     vi.useFakeTimers();
     const cancelled = vi.fn();
     network(
@@ -293,6 +327,7 @@ describe("external image proxy", () => {
     await vi.advanceTimersByTimeAsync(15_000);
     await assertion;
     expect(cancelled).toHaveBeenCalledOnce();
+    expect(refusals(lines())).toMatchObject([{ reason: "Upstream" }]);
   });
 
   it("logs host only and suppresses upstream errors containing a full URL", async () => {
@@ -352,6 +387,7 @@ describe("external image proxy", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
   it("backs off exponentially and stops after ten transient upstream failures", async () => {
+    const lines = logged();
     vi.useFakeTimers();
     const fetch = network(() => new Response(null, { status: 503 }));
     const pending = serveImageProxy(request("https://images.example.org/a"), "tenant");
@@ -370,6 +406,7 @@ describe("external image proxy", () => {
     const response = await pending;
     expect(response.status).toBe(502);
     expect(fetch).toHaveBeenCalledTimes(10);
+    expect(refusals(lines())).toMatchObject([{ reason: "Upstream" }]);
   });
   it("times out stalled upstream requests and gives up after ten attempts", async () => {
     vi.useFakeTimers();

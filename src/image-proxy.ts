@@ -102,27 +102,29 @@ const limitedBody = (
     clearTimeout(timer);
     abort.signal.removeEventListener("abort", cancelUpstream);
   };
+  const fail = async (
+    controller: ReadableStreamDefaultController<Uint8Array>,
+    reason: ImageRefusalReason,
+  ) => {
+    logRefusal(reason);
+    cleanup();
+    abort.abort();
+    await reader.cancel().catch(() => undefined);
+    controller.error(new Error("Image stream refused or interrupted"));
+  };
   return new ReadableStream({
     async pull(controller) {
-      try {
-        if (abort.signal.aborted) throw new Error("Image deadline exceeded");
-        const chunk = await reader.read();
-        if (abort.signal.aborted) throw new Error("Image deadline exceeded");
-        if (chunk.done) {
-          cleanup();
-          controller.close();
-          return;
-        }
-        bytes += chunk.value.byteLength;
-        if (bytes > IMAGE_MAX_BYTES) throw new Refusal("TooLarge", 413, "Image exceeds size limit");
-        controller.enqueue(chunk.value);
-      } catch (error) {
-        if (!cancelled) logRefusal(error instanceof Refusal ? error.reason : "Upstream");
+      const chunk = await reader.read().catch(() => undefined);
+      if (cancelled) return;
+      if (!chunk || abort.signal.aborted) return fail(controller, "Upstream");
+      if (chunk.done) {
         cleanup();
-        abort.abort();
-        await reader.cancel().catch(() => undefined);
-        controller.error(new Error("Image stream refused or interrupted"));
+        controller.close();
+        return;
       }
+      bytes += chunk.value.byteLength;
+      if (bytes > IMAGE_MAX_BYTES) return fail(controller, "TooLarge");
+      controller.enqueue(chunk.value);
     },
     async cancel() {
       cancelled = true;
