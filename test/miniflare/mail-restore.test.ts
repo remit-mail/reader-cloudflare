@@ -24,6 +24,8 @@ const mailServer = async (method: "GET" | "POST", path = "/"): Promise<{ mails: 
 
 const mailsSent = async (): Promise<number> => (await mailServer("GET")).mails;
 
+const DEAD_LETTERS = "test-dlq";
+
 /** What the app shows as "May have been sent". */
 const MAY_HAVE_BEEN_SENT = {
   status: "unfiled",
@@ -116,8 +118,8 @@ const person = async (tenantId: string) => {
     writeAndSend: () => write(true),
     send: (id: string) => api("POST", `/outbox/${id}/send`),
     mail: (id: string) => api<OutboxMail>("GET", `/outbox/${id}`),
-    deliver: async (job: QueueEnvelope, attempts = 1) => {
-      const batch = createMessageBatch("test-smtp", [
+    deliver: async (job: QueueEnvelope, attempts = 1, name = "test-smtp") => {
+      const batch = createMessageBatch(name, [
         { id: crypto.randomUUID(), timestamp: new Date(), attempts, body: job },
       ]);
       await inObject(() => {});
@@ -193,6 +195,33 @@ it.each(["draft", "queued", "sending"] as const)(
     );
   },
 );
+
+it("never says that a mail was not sent because its job from before the restore was given up", async () => {
+  const owner = await person("given-up");
+  const id = await owner.writeAndSend();
+  const moment = await owner.remember();
+  const job = owner.jobOf(id);
+  await owner.deliver(job);
+  const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+  const { attempt } = await stub().armRestore(owner.tenantId, {
+    kind: "Bookmark",
+    bookmark: moment,
+  });
+  await stub()
+    .restart()
+    .catch(() => {});
+
+  expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
+  await stub().checkRestore(owner.tenantId, attempt, Date.now());
+
+  expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
+  // Sent again by the person: the old job must not settle that send either.
+  await owner.send(id);
+  expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
+  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(2);
+});
 
 it("does not send again when the restart cuts off a send that the server took", async () => {
   const owner = await person("cut-off");

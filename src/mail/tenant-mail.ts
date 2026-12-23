@@ -78,7 +78,6 @@ import { processContext, sendContext } from "./process-context";
 import {
   armRestore,
   checkRestore,
-  isFromBeforeRestore,
   lastRestoreOf,
   type PreparedRestore,
   type RestoreCheck,
@@ -540,6 +539,15 @@ export class TenantMail extends DurableObject<Env> {
     return stopWaitingMails(this.ctx.storage, this.db, this.env.MAIL, tenantId);
   }
 
+  // Everything that acts on a send job asks this first. The mail of a job from
+  // before a restore may have gone out already, and the database forgot it.
+  private async isFromBeforeRestore({ tenantId, restore }: QueueEnvelope): Promise<boolean> {
+    await this.stopWaitingMails(tenantId);
+    if (restore === lastRestoreOf(this.ctx.storage)) return false;
+    log.info("send from before a restore dropped", { event: "mail.restore" });
+    return true;
+  }
+
   private async dispatch(
     family: QueueFamily,
     envelope: QueueEnvelope,
@@ -558,11 +566,7 @@ export class TenantMail extends DurableObject<Env> {
       case "mutation":
         return consumeMutation(event, composed.process, attempts);
       case "smtp":
-        await this.stopWaitingMails(tenantId);
-        if (isFromBeforeRestore(this.ctx.storage, envelope)) {
-          log.info("send from before a restore dropped", { event: "mail.restore" });
-          return;
-        }
+        if (await this.isFromBeforeRestore(envelope)) return;
         return consumeSmtp(event, composed.send, attempts);
     }
   }

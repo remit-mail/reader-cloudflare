@@ -3,7 +3,6 @@ import { OutboxMessageStatus } from "@remit/domain-enums";
 import { outboxMessages } from "@remit/drizzle-sqlite-schema";
 import { inArray, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
-import type { QueueEnvelope } from "../queue/routing";
 
 export type RestorePoint =
   | { readonly kind: "Time"; readonly at: number }
@@ -92,12 +91,6 @@ export const stopWaitingMails = async (
     storage.kv.put<Restored>(RESTORED_KEY, { attempt: marker, stoppedMails: stopped.length });
   });
 };
-
-/** Whether a job that sends a mail was queued before the last restore. */
-export const isFromBeforeRestore = (
-  storage: DurableObjectStorage,
-  { restore }: QueueEnvelope,
-): boolean => restore !== lastRestoreOf(storage);
 
 export const checkRestore = async (
   storage: DurableObjectStorage,
