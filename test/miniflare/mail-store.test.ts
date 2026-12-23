@@ -106,3 +106,18 @@ it("splits the calls of writers whose texts together exceed one call", async () 
     ),
   ).toEqual({ indexed: ids.length, shortest: 524_288 });
 }, 60_000);
+
+it("reads more rows at once than one call may carry", async () => {
+  const { mail } = open("large-read");
+  await mail.db.run(sql`
+    with recursive n(i) as (select 0 union all select i + 1 from n where i < 79)
+    insert into message_search_text (message_id, text, created_at, updated_at)
+    select i, replace(hex(zeroblob(131072)), '0', 'я '), 0, 0 from n`);
+
+  const rows = await mail.db.all<{ id: string; text: string }>(
+    sql`select message_id as id, text from message_search_text order by cast(message_id as integer)`,
+  );
+
+  expect(rows.map(({ id }) => id)).toEqual(Array.from({ length: 80 }, (_, i) => String(i)));
+  expect(new Set(rows.map(({ text }) => text.length))).toEqual(new Set([524_288]));
+}, 60_000);

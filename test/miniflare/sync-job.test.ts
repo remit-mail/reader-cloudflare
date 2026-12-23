@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { sql } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { commit } from "../../src/commit";
@@ -8,6 +9,7 @@ import { consumeBatch } from "../../src/queue/consume";
 import { envelopeOf } from "../../src/queue/routing";
 import {
   type MailCall,
+  type MailJob,
   type MailSqlStub,
   mailCaller,
   newMailJob,
@@ -92,26 +94,53 @@ it("sends a job back that was refused halfway, although its handler hid the erro
   expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 200 });
 });
 
+// Runs the jobs up to the point where each asks for its unit in the same turn.
+const runTogether = (
+  jobs: readonly MailJob[],
+  call: MailCall,
+  handle: () => Promise<unknown>,
+): Promise<PromiseSettledResult<void>[]> => {
+  let started = 0;
+  const allStarted = Promise.withResolvers<void>();
+  return Promise.allSettled(
+    jobs.map((job) =>
+      runOverMail(job, call, async () => {
+        started += 1;
+        if (started === jobs.length) allStarted.resolve();
+        await allStarted.promise;
+        await handle();
+      }),
+    ),
+  );
+};
+
 it("counts a shared call for each of its jobs", async () => {
   const jobs = [newMailJob(), newMailJob()];
   const call = vi.fn(mailCaller(storage, tenantObject, commit));
   const { db } = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);
 
-  let started = 0;
-  const bothStarted = Promise.withResolvers<void>();
-
-  await Promise.all(
-    jobs.map((job) =>
-      runOverMail(job, call, async () => {
-        started += 1;
-        if (started === jobs.length) bothStarted.resolve();
-        await bothStarted.promise;
-        await db.get("SELECT 1");
-      }),
-    ),
-  );
+  await runTogether(jobs, call, () => db.get("SELECT 1"));
 
   // One empty call for each job, and one for the two reads.
   expect(call).toHaveBeenCalledTimes(3);
   expect(jobs.map(({ mailCalls }) => mailCalls)).toEqual([2, 2]);
+});
+
+// Each write fills a call. The first one commits, so its job must not run again because
+// the call after it breaks.
+it("fails only the job whose unit was in the broken call", async () => {
+  const jobs = [newMailJob(), newMailJob()];
+  let writes = 0;
+  const call: MailCall = async (units) => {
+    if (units.length > 0) writes += 1;
+    if (writes === 2) throw new Error("the connection was lost");
+    return units.map(() => ({ state: "Done", results: [null] }));
+  };
+  const { db } = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);
+
+  const outcomes = await runTogether(jobs, call, () =>
+    db.run(sql`select ${"x".repeat(7 * 1024 * 1024)}`),
+  );
+
+  expect(outcomes.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
 });

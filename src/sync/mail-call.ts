@@ -46,14 +46,13 @@ export const mailCaller =
   };
 
 // Every job that shares the call counts it, and is marked when the call breaks.
-export const callFor = async (
+export const callFor = async <Answer>(
   jobs: Iterable<MailJob>,
-  call: MailCall,
-  units: MailUnit[],
-): Promise<MailUnitResult[]> => {
+  call: () => Promise<Answer>,
+): Promise<Answer> => {
   const started = Date.now();
   try {
-    return await call(units);
+    return await call();
   } catch (error) {
     for (const job of jobs) job.broken ??= { error };
     throw error;
@@ -73,7 +72,7 @@ export const runOverMail = async (
   call: MailCall,
   handle: () => Promise<void>,
 ): Promise<void> => {
-  await callFor([job], call, []);
+  await callFor([job], () => call([]));
   await running.run(job, handle).catch((error: unknown) => {
     if (job.broken === null) throw error;
   });
