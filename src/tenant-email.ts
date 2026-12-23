@@ -1,4 +1,5 @@
 import { and, eq, ne, notExists, sql } from "drizzle-orm";
+import type { Tenant, VerifiedIdentity } from "./access";
 import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { tenantEmails, tenantKeys } from "./db/schema";
@@ -31,6 +32,21 @@ export const recordTenantEmail = async (
         setWhere: sql`${tenantEmails.email} <> excluded.email`,
       }),
   ]);
+};
+
+/**
+ * Records a verified person in the tenant directory and returns their tenant.
+ * A service token, or a person whose assertion names no email, is not recorded:
+ * their `email` falls back to the tenant id, which must never reach the directory.
+ */
+export const enrolTenant = async (
+  binding: D1Database,
+  { claimedEmail, ...identity }: VerifiedIdentity,
+): Promise<Tenant> => {
+  if (!identity.service && claimedEmail !== undefined) {
+    await recordTenantEmail(binding, identity.tenantId, claimedEmail);
+  }
+  return { ...identity, email: claimedEmail ?? identity.tenantId };
 };
 
 export const emailOfTenant = async (

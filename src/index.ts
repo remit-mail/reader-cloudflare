@@ -1,5 +1,11 @@
 import { api } from "@remit/backend/api";
-import { identityOf, isOperator, requireTenant, type Tenant } from "./access";
+import {
+  identityOf,
+  isOperator,
+  type Tenant,
+  type VerifiedIdentity,
+  verifyAccessIdentity,
+} from "./access";
 import { RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
 import {
   API_ROOT,
@@ -9,6 +15,7 @@ import {
   MICROSOFT_OAUTH_CALLBACK,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
+import { commit } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
@@ -62,6 +69,7 @@ import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
 import { tenantOfFeedToken } from "./tenant-directory";
+import { enrolTenant } from "./tenant-email";
 
 export { TenantMail as TenantMailV3 } from "./mail/tenant-mail";
 export { OperatorSettings } from "./operator-settings";
@@ -69,6 +77,8 @@ export { OperatorSettings } from "./operator-settings";
 installRemitLogger();
 
 const CORRELATION_HEADER = "x-correlation-id";
+// An open tab whose own build differs from this one moves to the new release.
+const BUILD_HEADER = "x-remit-build";
 const INBOUND_CORRELATION = /^[A-Za-z0-9._:-]{1,128}$/;
 
 const correlationIdOf = (request: Request): string => {
@@ -178,7 +188,7 @@ const failed =
     return response;
   };
 
-type Serve = (request: Request, env: Env, tenant: Tenant) => Promise<Response>;
+type Serve<Caller> = (request: Request, env: Env, caller: Caller) => Promise<Response>;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -194,7 +204,7 @@ const crossOriginWrite = (request: Request): boolean => {
   return origin !== new URL(request.url).origin;
 };
 
-const serveApi: Serve = async (request, env, tenant) => {
+const serveApi: Serve<Tenant> = async (request, env, tenant) => {
   const refused = refusedApiBody(request);
   if (refused !== undefined) return refused;
   return tenantMail(env, tenant.tenantId).api(
@@ -206,32 +216,47 @@ const serveApi: Serve = async (request, env, tenant) => {
   );
 };
 
-const READ_ONLY_AUTH_PATHS = new Set(["/api/session", IMAGE_PROXY_PATH, CLIENT_ERROR_PATH]);
-
-const authenticated = async (
+const admitted = async <Caller>(
   request: Request,
   env: Env,
   path: string,
-  serve: Serve,
+  callerOf: (identity: VerifiedIdentity) => Promise<Caller>,
+  serve: Serve<Caller>,
 ): Promise<Response> => {
   if (crossOriginWrite(request)) {
     log.warn("cross-origin write refused", { path });
     return apiError(403, "CrossOriginRefused", "Writes must come from this origin");
   }
-  const result = await requireTenant(request, env, {
-    recordEmail: !READ_ONLY_AUTH_PATHS.has(path),
-  });
+  const result = await verifyAccessIdentity(request, env);
   if (!result.ok) {
     log.warn("access denied", { path, reason: result.reason });
     return unauthorized(result.reason);
   }
-  const { tenantId } = result.tenant;
+  const { tenantId } = result.identity;
+  const caller = await callerOf(result.identity);
   // A client error beacon logs no identity, so its lines carry no tenant.
   if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId });
   const { success } = await env.TENANT_RATE_LIMIT.limit({ key: tenantId });
   if (!success) return rateLimited(RATE_LIMIT_PERIOD_SECONDS);
-  return serve(request, env, result.tenant);
+  return serve(request, env, caller);
 };
+
+const authenticated = (
+  request: Request,
+  env: Env,
+  path: string,
+  serve: Serve<Tenant>,
+): Promise<Response> =>
+  admitted(request, env, path, (identity) => enrolTenant(env.DB, identity), serve);
+
+// For a route that touches no storage: it does not record who asks, and its
+// handler gets no Tenant to open a mail object with.
+const verifiedOnly = (
+  request: Request,
+  env: Env,
+  path: string,
+  serve: Serve<VerifiedIdentity>,
+): Promise<Response> => admitted(request, env, path, async (identity) => identity, serve);
 
 const servePublic = (request: Request, env: Env, tenantId: string): Promise<Response> => {
   annotateLog({ tenantId });
@@ -282,11 +307,11 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     return authenticated(request, env, url.pathname, serveMcpPage);
   }
   if (url.pathname === "/api/session") {
-    const response = await authenticated(
+    const response = await verifiedOnly(
       request,
       env,
       url.pathname,
-      async (_request, _env, tenant) => {
+      async (_request, _env, identity) => {
         if (request.method !== "GET") {
           return apiError(405, "MethodNotAllowed", "Read the session with GET", {
             Allow: "GET",
@@ -294,10 +319,10 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
         }
         return withPartition(
           Response.json({
-            partitionKey: tenant.accountConfigId,
-            expiresAt: tenant.expiresAt,
+            partitionKey: identity.accountConfigId,
+            expiresAt: identity.expiresAt,
           }),
-          tenant.accountConfigId,
+          identity.accountConfigId,
         );
       },
     );
@@ -305,12 +330,12 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     return response;
   }
   if (url.pathname === IMAGE_PROXY_PATH) {
-    return authenticated(request, env, url.pathname, async (request, _env, tenant) =>
-      serveImageProxy(request, tenant.accountConfigId),
+    return verifiedOnly(request, env, url.pathname, async (request, _env, identity) =>
+      serveImageProxy(request, identity.accountConfigId),
     );
   }
   if (url.pathname === CLIENT_ERROR_PATH) {
-    return authenticated(request, env, url.pathname, serveClientError);
+    return verifiedOnly(request, env, url.pathname, serveClientError);
   }
   if (url.pathname.startsWith("/api/")) {
     return authenticated(request, env, url.pathname, serveApi);
@@ -361,6 +386,7 @@ const statusClassOf = (status: number): string => `${Math.floor(status / 100)}xx
 const tagged = (response: Response, correlationId: string): Response => {
   const copy = new Response(response.body, response);
   copy.headers.set(CORRELATION_HEADER, correlationId);
+  copy.headers.set(BUILD_HEADER, commit);
   return copy;
 };
 
