@@ -1,11 +1,12 @@
 import { env as testEnv } from "cloudflare:workers";
+import { dropSettingsOfGoneFolders } from "@remit/drizzle-service";
 import { expect, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import type { StepCount } from "../../src/operator-settings-contract";
 import appCleanUp from "../../src/removed-mailboxes/20261223100000_empty_removed_mailboxes/migration.sql";
 import mailCleanUp from "../../src/removed-mailboxes/20261223133812_drop_rows_without_owner/migration.sql";
 import { countRemovedMailboxes } from "../../src/removed-mailboxes/count";
-import { person } from "../fixtures/person";
+import { person } from "../fixtures/mailbox-owner";
 
 const env = testEnv as unknown as Env;
 
@@ -51,9 +52,13 @@ it("counts the rows that the clean-up then touches, whose they are, and who is m
     }
     touched.push(changes);
   }
-  // The clean-up deletes these from code that is not here yet: the setting of the
-  // folder of `both` that is gone, and the one that `never` was given above.
-  touched.push(2);
+  const settings = async () =>
+    Number(await env.DB.prepare("SELECT count(*) AS n FROM account_setting").first("n"));
+  const before = await settings();
+  for (const owner of people) {
+    await owner.inObject(({ stores }) => dropSettingsOfGoneFolders(stores, owner.accountConfigId));
+  }
+  touched.push(before - (await settings()));
 
   const { steps } = count;
   expect(steps.map((step) => step.touched)).toEqual(touched);

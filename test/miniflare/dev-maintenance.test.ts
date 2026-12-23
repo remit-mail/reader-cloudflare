@@ -2,7 +2,7 @@ import { env as testEnv } from "cloudflare:workers";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
-import { person } from "../fixtures/person";
+import { person } from "../fixtures/mailbox-owner";
 import { remember } from "../fixtures/point-in-time";
 
 const TEAM = "team.example.com";

@@ -52,7 +52,12 @@ const person = async (tenantId: string) => {
   ): Promise<T> =>
     runInDurableObject(stub(), (object: TenantMail, state) => {
       const inside = object as unknown as { env: object; mail: TenantRepositories };
-      Object.assign(inside.env, { SYNC: queue, SMTP_QUEUE: queue, MUTATION_QUEUE: queue });
+      Object.assign(inside.env, {
+        SYNC: queue,
+        SMTP_QUEUE: queue,
+        MUTATION_QUEUE: queue,
+        FANOUT_QUEUE: queue,
+      });
       return work(inside.mail, state, inside.env);
     });
   const identity: UserIdentity = {
@@ -120,6 +125,7 @@ const person = async (tenantId: string) => {
   return {
     tenantId,
     accountId,
+    jobs,
     api,
     connect,
     inObject,
@@ -530,25 +536,27 @@ it("keeps the file of a draft that only the undo brings back, for as long as the
   expect(await files()).toBe(0);
 });
 
-it("never sends a moved draft without its file when its first account came back without files", async () => {
+it("hides a moved draft when its first account is removed since, and the undo brings it back whole", async () => {
   const owner = await mover("first-removed");
   await owner.attach();
   const moment = await owner.remember();
   const moved = await owner.move();
-  // What the clean-up of a removed account leaves in storage: nothing.
-  const { objects } = await env.MAIL.list({ prefix: owner.filesOf(owner.id, owner.accountId) });
-  await env.MAIL.delete(objects.map(({ key }) => key));
+  await owner.api("DELETE", `/accounts/${owner.accountId}`);
+  // The first job of the clean-up queues the next, so the list grows while this runs.
+  for (const job of owner.jobs) {
+    if (!job.event.type.endsWith("AccountDataPurge")) continue;
+    expect(await owner.deliver(job, 1, "test-fanout")).toBe("Acked");
+  }
+  expect(
+    (await env.MAIL.list({ prefix: owner.filesOf(owner.id, owner.accountId) })).objects,
+  ).toEqual([]);
 
   const { undoBookmark } = await owner.restore(moment);
-  await owner.send(owner.id);
-  expect(await owner.deliver(owner.jobOf(owner.id), attemptsOn("smtp"))).toBe("Acked");
-  expect(await owner.mail(owner.id)).toMatchObject({
-    status: "failed",
-    lastError: expect.stringContaining("a.txt"),
-  });
-  expect(await mailsSent()).toBe(0);
+  expect(await owner.api("GET", "/outbox")).toMatchObject({ items: [] });
+  await expect(owner.send(owner.id)).rejects.toThrow("not_found");
 
   await owner.restore(undoBookmark);
+  expect(await owner.api("GET", "/outbox")).toMatchObject({ items: [{ outboxMessageId: moved }] });
   expect(await owner.files(moved)).toEqual([FILE]);
 });
 
