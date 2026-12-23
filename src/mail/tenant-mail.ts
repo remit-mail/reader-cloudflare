@@ -66,6 +66,7 @@ import { queueProducer } from "../queue/producer";
 import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { attemptsOn } from "../queue/routing";
 import { purgeContext } from "./account-purge";
+import { dropGoneFolderSettings, resumeGoneFolderSettings } from "./gone-folder-settings";
 import {
   connectImap,
   loadWorkersTransport,
@@ -243,9 +244,11 @@ export class TenantMail extends DurableObject<Env> {
   private async prepare(): Promise<void> {
     await migrateDurableObject(this.db, migrations);
     await resumeSearchFill(this.ctx.storage);
+    await resumeGoneFolderSettings(this.ctx.storage);
   }
 
-  override alarm(): Promise<void> {
+  override async alarm(): Promise<void> {
+    await dropGoneFolderSettings(this.ctx, this.stores);
     return runSearchFill(
       this.ctx,
       this.env.FANOUT_QUEUE,
