@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { Readable } from "node:stream";
 import { ContentEncoding, StorageType } from "@remit/domain-enums";
 import {
+  type BodyPartWithin,
   buildBodyPartKey,
   buildDeduplicatedKey,
   buildExportArchiveKey,
@@ -117,10 +118,19 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
     return referenceOf(key, content);
   };
 
-  const read = async (key: string): Promise<Buffer | null> => {
+  const readWithin = async (key: string, maxBytes: number): Promise<BodyPartWithin> => {
     const object = await bucket.get(key);
-    if (object === null) return null;
-    return Buffer.from(await object.arrayBuffer());
+    if (object === null) return { state: "Missing" };
+    if (object.size > maxBytes) {
+      await object.body.cancel();
+      return { state: "TooLarge" };
+    }
+    return { state: "Stored", content: Buffer.from(await object.arrayBuffer()) };
+  };
+
+  const read = async (key: string): Promise<Buffer | null> => {
+    const stored = await readWithin(key, Number.POSITIVE_INFINITY);
+    return stored.state === "Stored" ? stored.content : null;
   };
 
   const readExisting = async (key: string): Promise<Buffer> => {
@@ -160,17 +170,8 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
       null,
     retrieveBodyPart: (accountConfigId, accountId, messageId, partPath) =>
       read(buildBodyPartKey(accountConfigId, accountId, messageId, partPath)),
-    retrieveBodyPartWithin: async (accountConfigId, accountId, messageId, partPath, maxBytes) => {
-      const object = await bucket.get(
-        buildBodyPartKey(accountConfigId, accountId, messageId, partPath),
-      );
-      if (object === null) return { state: "Missing" };
-      if (object.size > maxBytes) {
-        await object.body.cancel();
-        return { state: "TooLarge" };
-      }
-      return { state: "Stored", content: Buffer.from(await object.arrayBuffer()) };
-    },
+    retrieveBodyPartWithin: (accountConfigId, accountId, messageId, partPath, maxBytes) =>
+      readWithin(buildBodyPartKey(accountConfigId, accountId, messageId, partPath), maxBytes),
     storeOutboxAttachment: ({
       accountConfigId,
       accountId,
