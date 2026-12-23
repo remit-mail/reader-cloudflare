@@ -26,6 +26,8 @@ import {
   quotaExceeded,
   rateLimited,
   refusedApiBody,
+  TENANT_WORK_HEADER,
+  tenantWorkOf,
   unauthorized,
   withPartition,
 } from "./http";
@@ -387,6 +389,7 @@ const tagged = (response: Response, correlationId: string): Response => {
   const copy = new Response(response.body, response);
   copy.headers.set(CORRELATION_HEADER, correlationId);
   copy.headers.set(BUILD_HEADER, commit);
+  copy.headers.delete(TENANT_WORK_HEADER);
   return copy;
 };
 
@@ -398,7 +401,6 @@ export default {
         const url = new URL(request.url);
         const path = loggedPath(url.pathname);
         annotateLog({ route: await routeOf(request.method, url) });
-        log.info("request", { method: request.method, path });
         const started = Date.now();
         const response = await Promise.resolve()
           .then(() => route(request, env, url))
@@ -411,6 +413,7 @@ export default {
           statusClass: statusClassOf(response.status),
           durationMs: Date.now() - started,
           d1Queries: d1Queries(),
+          ...tenantWorkOf(response),
         });
         return tagged(response, correlationId);
       }),

@@ -54,7 +54,8 @@ import { d1Queries, openAppStore, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
-import { type ConsumeReport, log, withLogContext } from "../log";
+import { tenantWorkOf, withTenantWork } from "../http";
+import { type ConsumeReport, withLogContext } from "../log";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
 import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
@@ -196,13 +197,11 @@ const served = (serve: () => Promise<Response>): Promise<Response> =>
   withD1Meter(async () => {
     const started = Date.now();
     const response = await serve();
-    log.info("tenant api served", {
-      event: "tenant.api",
-      status: response.status,
-      durationMs: Date.now() - started,
-      d1Queries: d1Queries(),
+    return withTenantWork(response, {
+      tenantMs: Date.now() - started,
+      // An operator's request for a person passes through that person's object too.
+      tenantD1Queries: d1Queries() + (tenantWorkOf(response).tenantD1Queries ?? 0),
     });
-    return response;
   });
 
 export class TenantMail extends DurableObject<Env> {

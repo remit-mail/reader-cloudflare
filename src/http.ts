@@ -10,6 +10,25 @@ export const withPartition = (response: Response, partitionKey: string): Respons
   return copy;
 };
 
+interface TenantWork {
+  readonly tenantMs: number;
+  readonly tenantD1Queries: number;
+}
+
+// TenantMail tells the Worker in a header what its part of a request took, for
+// the `http.response` line. A header may be absent, so the Worker also serves a
+// tenant object that still runs the release before this one.
+export const TENANT_WORK_HEADER = "x-remit-tenant-work";
+
+export const withTenantWork = (response: Response, work: TenantWork): Response => {
+  const copy = new Response(response.body, response);
+  copy.headers.set(TENANT_WORK_HEADER, JSON.stringify(work));
+  return copy;
+};
+
+export const tenantWorkOf = (response: Response): Partial<TenantWork> =>
+  JSON.parse(response.headers.get(TENANT_WORK_HEADER) ?? "{}");
+
 export const apiError = (
   status: number,
   code: string,

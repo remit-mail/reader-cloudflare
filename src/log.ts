@@ -48,12 +48,21 @@ export const currentCorrelationId = (): string => {
   return typeof correlationId === "string" ? correlationId : crypto.randomUUID();
 };
 
+// Reader writes these for every API request, and `http.response` says the same.
+// A refused request keeps its completion line: one made inside an MCP call has
+// no `http.response` of its own.
+const repeatsHttpResponse = (level: Level, message: string, fields: Fields): boolean => {
+  if (level === "debug") return message === "Request received" || message === "response";
+  return level === "info" && message === "Request completed" && Number(fields.statusCode) < 400;
+};
+
 const remitLogger = (bindings: Fields): Logger => {
   let own: Fields = { ...bindings };
   const at =
     (level: Level) =>
     (first: LogBindings | string, second?: LogBindings | string): void => {
       const [fields, message] = normalizeLogArguments(first, second);
+      if (repeatsHttpResponse(level, message, fields)) return;
       write(level, message, { ...own, ...logContext(), ...fields });
     };
   return {
