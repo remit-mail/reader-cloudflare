@@ -71,6 +71,8 @@ describe("installation asset responses", () => {
     const expected = [
       "/api/feeds/calendar/*",
       "/api/accounts/oauth/microsoft/callback",
+      "/api/accounts/oauth/google/callback",
+      "/api/calendar-notifications/google",
       "/.well-known/oauth-authorization-server",
       "/.well-known/oauth-protected-resource",
       "/.well-known/oauth-protected-resource/mcp",

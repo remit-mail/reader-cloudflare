@@ -283,6 +283,29 @@ describe("offline host contract", () => {
     expect(descendant.headers.has("Clear-Site-Data")).toBe(false);
   });
 
+  // Access lets everyone through to these paths and all below them.
+  it.each([
+    "/api/accounts/oauth/google/callback",
+    "/api/accounts/oauth/google/callback/x",
+    "/api/calendar-notifications/google",
+    "/api/calendar-notifications/google/x",
+  ])("refuses a call to %s without a login and touches no storage", async (path) => {
+    const forbidden = vi.fn(() => {
+      throw new Error("a refused call must not touch storage");
+    });
+    const env = {
+      ...workerEnv(),
+      DB: { batch: forbidden, prepare: forbidden } as unknown as D1Database,
+      TENANT_MAIL: { get: forbidden, idFromName: forbidden } as unknown as Env["TENANT_MAIL"],
+    };
+    for (const method of ["GET", "POST"]) {
+      const response = await get(path, env, undefined, { method });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ code: "Unauthorized" });
+    }
+    expect(forbidden).not.toHaveBeenCalled();
+  });
+
   it("does not label the SPA shell with data provenance", async () => {
     const response = await get("/", workerEnv());
     expect(response.status).toBe(200);
