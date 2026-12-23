@@ -1,29 +1,18 @@
-import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
+import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { expect, it } from "vitest";
 import type { Env } from "../../src/env";
-import worker from "../../src/index";
-import { FAMILY_OF, type QueueEnvelope } from "../../src/queue/routing";
 import { personWith } from "../fixtures/person";
-import { folderIn } from "../fixtures/tenant-mail";
+import { folderIn, syncFolder } from "../fixtures/tenant-mail";
 
 const env = testEnv as unknown as Env;
-
-const deliver = async (job: QueueEnvelope) => {
-  const batch = createMessageBatch(`test-${FAMILY_OF[job.event.type]}`, [
-    { id: "job", timestamp: new Date(), attempts: 1, body: job },
-  ]);
-  await worker.queue(batch, env);
-  const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
-  return explicitAcks.length === 1 ? "Acked" : "Retried";
-};
 
 type Query = (sql: string) => Promise<Record<string, unknown>[]>;
 
 /** Every row of every table that holds the text, as `table: row`. */
 const rowsWith = async (query: Query, text: string): Promise<string[]> => {
   const tables = await query(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'thread_message_fts%'",
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'thread_message_fts_%'",
   );
   const found: string[] = [];
   for (const { name } of tables) {
@@ -36,7 +25,7 @@ const rowsWith = async (query: Query, text: string): Promise<string[]> => {
 };
 
 it("keeps nothing of a removed mailbox in D1, the mail object and R2, and drops its late jobs", async () => {
-  const { accountConfigId, api, inObject, jobs } = await personWith("removed-account");
+  const { accountConfigId, api, deliver, inObject, jobs } = await personWith("removed-account");
   const inApp: Query = async (sql) => (await env.DB.prepare(sql).all()).results;
   const inMail: Query = (sql) =>
     inObject(async (_, { storage }) => storage.sql.exec(sql).toArray());
@@ -61,7 +50,14 @@ it("keeps nothing of a removed mailbox in D1, the mail object and R2, and drops 
     const { accountId } = await response.json<{ accountId: string }>();
     const file = `accounts/${accountConfigId}/${accountId}/file`;
     await env.MAIL.put(file, "content");
-    const folderId = await inObject(async ({ mail }) => {
+    const server = new FakeImapServer();
+    server.addFolder("Projects");
+    server.deliver(
+      "Projects",
+      eml({ From: "friend@remit.test", Subject: `Mail of ${email}`, "Message-ID": `<1.${email}>` }),
+    );
+    const { folderId, messageId } = await inObject(async (stores) => {
+      const { mail } = stores;
       const mailboxId = await folderIn(mail, accountId, "Projects");
       await mail.mailboxSpecialUse.create(mailboxId, "Archive");
       for (const name of [
@@ -74,7 +70,16 @@ it("keeps nothing of a removed mailbox in D1, the mail object and R2, and drops 
           value: { kind: "String", value: email },
         });
       }
-      return mailboxId;
+      const { syncedMessageIds } = await syncFolder(
+        stores,
+        server,
+        mailboxId,
+        accountId,
+        accountConfigId,
+      );
+      const [messageId = ""] = syncedMessageIds;
+      expect(messageId).not.toBe("");
+      return { folderId: mailboxId, messageId };
     });
     const sent = await api("POST", "/outbox", {
       accountId,
@@ -84,12 +89,15 @@ it("keeps nothing of a removed mailbox in D1, the mail object and R2, and drops 
       sendImmediately: true,
     });
     expect(sent.ok).toBe(true);
-    return { accountId, email, file, folderId };
+    return { accountId, email, file, folderId, messageId };
   };
-  const heldOf = async ({ accountId, email, folderId }: Awaited<ReturnType<typeof connect>>) => {
+  const heldOf = async (mailbox: Awaited<ReturnType<typeof connect>>) => {
+    const { accountId, email, folderId, messageId } = mailbox;
     const rows = [];
     for (const query of [inApp, inMail]) {
-      for (const text of [accountId, folderId, email]) rows.push(...(await rowsWith(query, text)));
+      for (const text of [accountId, folderId, messageId, email]) {
+        rows.push(...(await rowsWith(query, text)));
+      }
     }
     return rows;
   };
@@ -122,9 +130,14 @@ it("keeps nothing of a removed mailbox in D1, the mail object and R2, and drops 
     oauth_refresh_token_hash: null,
   });
 
-  for (let job = jobs.shift(); job !== undefined; job = jobs.shift()) {
-    expect(await deliver(job)).toBe("Acked");
-  }
+  for (const job of jobs.splice(0)) expect(await deliver(job)).toBe("Acked");
+  const cleanUp = jobs.splice(0);
+  expect(cleanUp.map(({ event }) => event)).toMatchObject([
+    { type: "FinalizeAccountDataPurge", kind: "subtrees" },
+    { type: "FinalizeAccountDataPurge", kind: "container" },
+  ]);
+  // The queue keeps no order: the job that deletes the account can run before the mail's.
+  for (const job of cleanUp.reverse()) expect(await deliver(job)).toBe("Acked");
   expect(await heldOf(removed)).toEqual([]);
   expect(await env.MAIL.head(removed.file)).toBeNull();
   expect(await heldOf(kept)).toEqual(heldOfKept);
