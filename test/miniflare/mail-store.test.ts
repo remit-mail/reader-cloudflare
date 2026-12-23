@@ -58,21 +58,17 @@ it("reads back JSON, boolean and empty columns", async () => {
 });
 
 it("leaves nothing behind when a batch fails", async () => {
-  const { envelope } = open("batch");
-  const reference = (referenceOrder: number, messageIdValue: string) => ({
-    referenceType: "references" as const,
-    referenceOrder,
-    messageIdValue,
-  });
-  await envelope.createEnvelope({ envelopeId: "a", messageId: "a", dateValue: 1, dateRaw: "" });
-  await envelope.replaceMessageReferences("a", [reference(0, "first")]);
+  const { mail, message: messages } = open("batch");
+  await messages.create(message("a", 1));
 
   await expect(
-    envelope.replaceMessageReferences("a", [reference(0, "second"), reference(0, "third")]),
-  ).rejects.toThrow("UNIQUE constraint failed");
+    mail.batch([
+      mail.db.run(sql`delete from message`),
+      mail.db.run(sql`insert into message default values`),
+    ]),
+  ).rejects.toThrow("NOT NULL constraint failed");
 
-  const { messageReference } = await envelope.getMessageData("a");
-  expect(messageReference.map((row) => row.messageIdValue)).toEqual(["first"]);
+  expect(await messages.get("a")).toMatchObject({ messageId: "a" });
 });
 
 it("sends ten reads started together in one call", async () => {
