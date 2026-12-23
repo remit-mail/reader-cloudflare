@@ -44,8 +44,18 @@ const adminRequired: Handler = async () => ({
   },
 });
 
+// Off until the next reader version, as is the assistant's tool in src/build/message-draft-off.ts.
+const messageDraftOff: Handler = async () => ({
+  statusCode: 501,
+  body: {
+    code: "not_implemented",
+    message: "This server does not make a draft from a message yet.",
+  },
+});
+
 const hostHandlers: Handlers = {
   ...handlers,
+  MessageOperations_createMessageDraft: messageDraftOff,
   PeopleOperations_invitePerson: adminRequired,
   PeopleOperations_revokeInvite: adminRequired,
   PeopleOperations_createStepUp: adminRequired,

@@ -661,6 +661,7 @@ test.describe("reader on a local Worker", () => {
     expect((await saved).ok()).toBe(true);
 
     // The reload opens the draft the server holds, with both people still on it.
+    await expect(page).toHaveURL(/\/compose\/[^/?]+/);
     await page.reload();
     await page.getByRole("button", { name: `Remove ${REMOVED_CC}` }).click();
     await page.getByRole("button", { name: `Remove ${REMOVED_BCC}` }).click();
