@@ -70,7 +70,8 @@ Both start on `/admin`. Each needs a fresh passkey or code and leaves a line in 
 **Put mail back** (`mail.restore`) puts one person's mail database back to a UTC time in the last 30 days.
 
 - `mail restore armed` holds `moment`, `bookmark`, `undoBookmark` and the `tenantId`. It is written before the restart, so the way back is in the log even when the page never got its answer.
-- `mail restore checked` holds `putBack`, `stoppedMails` and `migrationsRunAgain`. With `putBack` false the restore did not finish and can still happen by itself; `mail restore check failed` just before it says why nobody could tell.
+- `mail restore checked` holds `putBack`, `stoppedMails` and `migrationsRunAgain`. With `putBack` false the mail was not put back yet, and it can still go back by itself.
+- `mail restore check failed` comes instead of it when the check itself failed. The mail may be back already, so ask the person to look before you start again. It holds `undoBookmark` and the reason.
 - `send from before a restore dropped` is one queue job that was not sent, because its mail may have gone out already.
 
 Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a few days only, and the undo works for 30 days, so write the bookmark down.

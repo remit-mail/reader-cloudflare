@@ -589,6 +589,7 @@ export class TenantMail extends DurableObject<Env> {
 
   // Everything that acts on a send job composes first and then asks this. The mail
   // of a job from before a restore may have gone out already, and the database forgot it.
+  // Its last try or its dead letter would also fail a mail that the person sent again since.
   private isFromBeforeRestore(restore: string | undefined): boolean {
     if (restore === lastRestoreOf(this.ctx.storage)) return false;
     log.info("send from before a restore dropped", { event: "mail.restore" });
@@ -613,7 +614,6 @@ export class TenantMail extends DurableObject<Env> {
       case "mutation":
         return consumeMutation(event, composed.process, attempts);
       case "smtp":
-        // Reader's send worker before remit-mail/reader#1823 also sends a draft that came back.
         if (this.isFromBeforeRestore(envelope.restore)) return;
         return consumeSmtp(event, composed.send, attempts);
     }

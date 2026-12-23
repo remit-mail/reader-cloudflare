@@ -226,6 +226,25 @@ it("never says that a mail was not sent because its job from before the restore 
   expect(await mailsSent()).toBe(2);
 });
 
+it("does not let the last try of an old job fail a mail that the person sent again", async () => {
+  const owner = await person("last-try");
+  const id = await owner.writeAndSend();
+  const moment = await owner.remember();
+  const old = owner.jobOf(id);
+  expect(await owner.deliver(old)).toBe("Acked");
+  await owner.restore(moment);
+  await owner.send(id);
+
+  await mailServer("POST", "/refuse");
+  expect(await owner.deliver(old, attemptsOn("smtp"))).toBe("Acked");
+  await mailServer("POST", "/reset");
+  await mailServer("POST", "/answer");
+  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+
+  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(1);
+});
+
 it("does not send again when the restart cuts off a send that the server took", async () => {
   const owner = await person("cut-off");
   await mailServer("POST", "/reset");
@@ -352,14 +371,19 @@ it("gives the undo bookmark when a restore did not finish, because it can still 
   expect(unfinished).toMatchObject({
     ok: false,
     armed: true,
-    message: expect.stringMatching(/can still happen by itself[\s\S]*\d{8}-0{8}-0{8}-0{32}/),
+    message: expect.stringMatching(/can still go back by itself[\s\S]*\d{8}-0{8}-0{8}-0{32}/),
   });
   const unknown = await restoreMail(
     withStub({ checkRestore: () => Promise.reject(new Error("R2 is down")) }),
     owner.tenantId,
     moment,
   );
-  expect(unknown).toMatchObject({ ok: false, armed: true });
+  expect(unknown).toMatchObject({
+    ok: false,
+    armed: true,
+    message: expect.stringMatching(/may be back already[\s\S]*\d{8}-0{8}-0{8}-0{32}/),
+  });
+  expect(unknown).not.toMatchObject({ message: expect.stringContaining("right away") });
 
   const after = await owner.writeDraft();
   await stub.restart().catch(() => {});
