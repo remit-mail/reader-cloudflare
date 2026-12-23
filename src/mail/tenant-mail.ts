@@ -51,12 +51,12 @@ import { API_ROOT } from "../api/paths";
 import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
 import { bootstrapTenant, tenantSecrets } from "../crypto/envelope";
-import { d1Queries, openAppStore, withD1Meter } from "../db/client";
+import { d1Queries, openAppStore, tally, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
-import { CONNECTING_IP_HEADER } from "../http";
-import { type ConsumeReport, log, withLogContext } from "../log";
+import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
+import { type ConsumeReport, withLogContext } from "../log";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
 import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
@@ -198,13 +198,10 @@ const served = (serve: () => Promise<Response>): Promise<Response> =>
   withD1Meter(async () => {
     const started = Date.now();
     const response = await serve();
-    log.info("tenant api served", {
-      event: "tenant.api",
-      status: response.status,
-      durationMs: Date.now() - started,
-      d1Queries: d1Queries(),
+    return withTenantWork(response, {
+      tenantMs: Date.now() - started,
+      tenantD1Queries: d1Queries(),
     });
-    return response;
   });
 
 export class TenantMail extends DurableObject<Env> {
@@ -289,7 +286,8 @@ export class TenantMail extends DurableObject<Env> {
             route.email,
           );
         }
-        return this.env.TENANT_MAIL.get(this.env.TENANT_MAIL.idFromName(route.tenantId)).personApi(
+        const person = this.env.TENANT_MAIL.get(this.env.TENANT_MAIL.idFromName(route.tenantId));
+        const response = await person.personApi(
           route.request,
           identity,
           operator,
@@ -297,6 +295,8 @@ export class TenantMail extends DurableObject<Env> {
           correlationId,
           route.email,
         );
+        tally(tenantWorkOf(response)?.tenantD1Queries ?? 0);
+        return response;
       }),
     );
   }
