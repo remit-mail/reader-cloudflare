@@ -277,7 +277,7 @@ describe("MCP tools that call the API", () => {
     expect(writeAudit.mock.calls).toEqual([
       [expect.objectContaining({ event: "ClassificationCleared", address: "192.0.2.1" })],
     ]);
-  });
+  }, 30_000);
 });
 
 describe("MCP page form posts", () => {

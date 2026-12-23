@@ -4,13 +4,9 @@ import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { personSettingsRoute, serveUserRequest } from "../../src/api/serve";
 import type { Env } from "../../src/env";
-import { TenantMail as TenantMailObject } from "../../src/mail/tenant-mail";
+import { TenantMail as DeployedTenantMail } from "../../src/mail/tenant-mail";
 import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
-import type {
-  LoginOperatorService,
-  OperatorAuditRecord,
-  PersonEmail,
-} from "../../src/operator-audit-contract";
+import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
 import { classificationDefaultStore } from "../../src/operator-settings";
 
 interface TestEnv {
@@ -48,9 +44,7 @@ const LOGIN_PEOPLE = new Map([
 
 const OPERATORS = new Set(["operator@remit.test", "other-operator@remit.test"]);
 
-export const login: LoginOperatorService = {
-  isDisabled: async () => false,
-  isOperator: async (email) => OPERATORS.has(email),
+export const login = {
   personEmail: async (callerEmail: string, userId: string): Promise<PersonEmail> => {
     const email = LOGIN_PEOPLE.get(userId);
     if (email === undefined || (email !== callerEmail && OPERATORS.has(email))) {
@@ -66,6 +60,17 @@ export const login: LoginOperatorService = {
   },
 };
 
+/** The deployed class, with the bindings the test config cannot declare. */
+export class TenantMail extends DeployedTenantMail {
+  constructor(ctx: DurableObjectState, env: Env & TestEnv) {
+    super(ctx, {
+      ...env,
+      MASTER_KEY: workerEnv(env).MASTER_KEY,
+      LOGIN_OPERATOR: login as unknown as Env["LOGIN_OPERATOR"],
+    });
+  }
+}
+
 const settingsClient = (accountConfigIds: string[]) => ({
   accountSetting: { get: async () => undefined, getMany: async () => [] },
   accountConfig: { get: async () => ({ createdAt: 0 }) },
@@ -78,18 +83,6 @@ const settingsClient = (accountConfigIds: string[]) => ({
   getClassificationDefault: async () => ({ state: "None" }),
   spam: { spamPipeline: [] },
 });
-
-// The test config holds no origin and no login Worker, and the master key as a plain variable.
-export class TenantMail extends TenantMailObject {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, {
-      ...env,
-      PUBLIC_ORIGIN: "http://example.test",
-      MASTER_KEY: { get: async () => String(env.MASTER_KEY) },
-      LOGIN_OPERATOR: login,
-    });
-  }
-}
 
 export class DefaultTenant extends DurableObject<TestEnv> {
   async fetch(request: Request): Promise<Response> {
