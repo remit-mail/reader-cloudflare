@@ -39,6 +39,7 @@ import {
   type McpPrincipal,
   mcpDepsOf,
 } from "@remit/mcp-server/app";
+import { handleSendMessage } from "@remit/smtp-worker/process";
 import type { StorageService } from "@remit/storage-service";
 import { type DrizzleSqliteDODatabase, drizzle } from "drizzle-orm/durable-sqlite";
 import migrations from "../../migrations/mail/migrations";
@@ -411,12 +412,13 @@ export class TenantMail extends DurableObject<Env> {
       readPool,
       this.spamPipeline,
     );
+    const send = sendContext(this.env, tenantId, this.mail, client);
     this.composed = {
       tenantId,
       client,
       jobs: {
         process: processContext(this.env, tenantId, client, jobPool),
-        send: sendContext(this.env, tenantId, this.mail, client),
+        send: (event, attempts) => handleSendMessage(event, send, attempts),
       },
       purge: purgeContext(this.env, tenantId, client, this.stores, () => this.wipe()),
     };

@@ -1,5 +1,5 @@
 import { type ProcessContext, processEvent } from "@remit/imap-worker/process";
-import { handleSendMessage, type SendMessageContext } from "@remit/smtp-worker/process";
+import type { SendMessageEvent } from "@remit/smtp-worker/process";
 import { d1Queries, withD1Meter } from "../db/client";
 import { errorKindOf, messageOf } from "../error-kind";
 import { type ConsumeReport, type MailCost, withLogContext } from "../log";
@@ -18,9 +18,11 @@ export class UnservedEventError extends Error {
   }
 }
 
+export type SendMail = (event: SendMessageEvent, attempts: number) => Promise<void>;
+
 export interface MailJobContexts {
   readonly process: ProcessContext;
-  readonly send: SendMessageContext;
+  readonly send: SendMail;
 }
 
 const consumeSync = (
@@ -73,14 +75,10 @@ const consumeMutation = (
   }
 };
 
-const consumeSmtp = (
-  event: ReaderEvent,
-  context: SendMessageContext,
-  attempts: number,
-): Promise<void> => {
+const consumeSmtp = (event: ReaderEvent, send: SendMail, attempts: number): Promise<void> => {
   switch (event.type) {
     case "SEND_MESSAGE":
-      return handleSendMessage(event, context, attempts);
+      return send(event, attempts);
     default:
       throw new UnservedEventError("smtp", event.type);
   }

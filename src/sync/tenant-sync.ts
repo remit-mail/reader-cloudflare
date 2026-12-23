@@ -15,17 +15,20 @@ import { processContext, sendContext } from "../mail/process-context";
 import { tenantClient } from "../mail/remit-client";
 import type { JobFamily, QueueEnvelope } from "../queue/routing";
 import { tenantMail } from "../stubs";
-import { type MailCall, mailCaller, newMailJob, runOverMail } from "./mail-call";
+import { landingCaller, type MailCall, mailCaller, newMailJob, runOverMail } from "./mail-call";
 import { openMailStore } from "./mail-store";
+import { sendOnce } from "./send-once";
 
 interface Composed {
   readonly tenantId: string;
   readonly call: MailCall;
+  readonly sendCall: MailCall;
   readonly jobs: MailJobContexts;
 }
 
-// Runs one tenant's mail jobs over one connection per account. It stores nothing:
-// the mail rows live in the tenant object, and its locks end with this instance.
+// Runs one tenant's mail jobs over one connection per account. The mail rows live in the
+// tenant object, and its locks end with this instance. It stores one thing: the outcome of
+// a send, until the tenant object has it.
 export class TenantSync extends DurableObject<SyncEnv> {
   private readonly spamPipeline: SpamPipeline;
   private composed: Composed | null = null;
@@ -38,8 +41,10 @@ export class TenantSync extends DurableObject<SyncEnv> {
   async run(family: JobFamily, envelope: QueueEnvelope, attempt: number): Promise<ConsumeReport> {
     const job = newMailJob();
     return reportedJob(family, envelope, attempt, job, async () => {
-      const { call, jobs } = await this.compose(envelope.tenantId);
-      await runOverMail(job, call, () => runMailJob(family, envelope.event, jobs, attempt));
+      const { call, sendCall, jobs } = await this.compose(envelope.tenantId);
+      await runOverMail(job, family === "smtp" ? sendCall : call, () =>
+        runMailJob(family, envelope.event, jobs, attempt),
+      );
     });
   }
 
@@ -55,12 +60,18 @@ export class TenantSync extends DurableObject<SyncEnv> {
   private composeFor(tenantId: string, transport: WorkersTransport): Composed {
     const { ctx, env } = this;
     const call = mailCaller(ctx.storage, () => tenantMail(env, tenantId), commit);
+    const sendCall = landingCaller(call);
     const mail = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);
+    const sendMail = openMailStore(sendCall, CLOUDFLARE_SQLITE_LIMITS);
     const app = openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS);
     const storage = r2Storage(env.MAIL, env.PUBLIC_ORIGIN);
     const repositories: TenantRepositories = {
       ...composeSqliteRepositories({ app, mail, search: mail }, { storage }),
       mailboxLock: new MemoryMailboxLock(),
+    };
+    const sendRepositories: TenantRepositories = {
+      ...composeSqliteRepositories({ app, mail: sendMail, search: sendMail }, { storage }),
+      mailboxLock: repositories.mailboxLock,
     };
     const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
     const client = tenantClient(
@@ -75,9 +86,10 @@ export class TenantSync extends DurableObject<SyncEnv> {
     return {
       tenantId,
       call,
+      sendCall,
       jobs: {
         process: processContext(env, tenantId, client, pool),
-        send: sendContext(env, tenantId, repositories, client),
+        send: sendOnce(ctx.storage, sendContext(env, tenantId, sendRepositories, client)),
       },
     };
   }

@@ -8,6 +8,7 @@ import { reportedJob } from "../../src/mail/mail-jobs";
 import { consumeBatch } from "../../src/queue/consume";
 import { envelopeOf } from "../../src/queue/routing";
 import {
+  landingCaller,
   type MailCall,
   type MailJob,
   type MailSqlStub,
@@ -143,4 +144,12 @@ it("fails only the job whose unit was in the broken call", async () => {
   );
 
   expect(outcomes.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
+});
+
+it("never makes a call of a send again against another release", async () => {
+  const call = vi.fn(mailCaller(storage, () => refusing, commit));
+
+  await expect(landingCaller(call)([])).rejects.toMatchObject({ name: "OtherReleaseError" });
+
+  expect(call).toHaveBeenCalledOnce();
 });
