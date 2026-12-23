@@ -48,19 +48,14 @@ import migrations from "../../migrations/mail/migrations";
 import { apiConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { API_ROOT } from "../api/paths";
-import {
-  ANONYMOUS,
-  CONNECTING_IP_HEADER,
-  personSettingsRoute,
-  serveRequest,
-  serveUserRequest,
-} from "../api/serve";
+import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
 import { bootstrapTenant, tenantSecrets } from "../crypto/envelope";
 import { d1Queries, openAppStore, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
+import { CONNECTING_IP_HEADER } from "../http";
 import { type ConsumeReport, log, withLogContext } from "../log";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";

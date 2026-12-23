@@ -6,10 +6,10 @@ import {
   mcpDatabase,
 } from "@remit/mcp-server/app";
 import { verifyAccessIdentity } from "../access";
-import { CONNECTING_IP_HEADER } from "../api/serve";
 import { openAppDb } from "../db/client";
 import { mcpAccount, mcpUser } from "../db/schema";
 import type { Env } from "../env";
+import { CONNECTING_IP_HEADER } from "../http";
 import { log } from "../log";
 import { enrolTenant, isTenantDisabled, isTenantOperator } from "../tenant-email";
 

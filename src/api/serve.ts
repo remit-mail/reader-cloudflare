@@ -7,7 +7,7 @@ import {
   type UserIdentity,
 } from "@remit/backend/serve";
 import { refuseQuota } from "../error-kind";
-import { withPartition } from "../http";
+import { CONNECTING_IP_HEADER, withPartition } from "../http";
 import type {
   LoginOperatorService,
   OperatorAuditEvent,
@@ -62,9 +62,6 @@ const servedApi = (): ReturnType<typeof serveApi<QueueName>> => {
 };
 
 export const ANONYMOUS: HandlerIdentity = { kind: "anonymous" };
-
-// Cloudflare sets this header itself, over any value the caller sends.
-export const CONNECTING_IP_HEADER = "cf-connecting-ip";
 
 const clientIpOf = (request: Request): string =>
   request.headers.get(CONNECTING_IP_HEADER) ?? "unknown";
