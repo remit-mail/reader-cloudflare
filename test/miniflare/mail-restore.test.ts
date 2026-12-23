@@ -17,7 +17,7 @@ import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
 import { remember } from "../fixtures/point-in-time";
 
 const env = testEnv as unknown as Env;
-const { smtpPort, control } = inject("mailServer");
+const { smtpPort, control } = inject("mailServers").mailRestore;
 
 const mailServer = async (method: "GET" | "POST", path = "/"): Promise<{ mails: number }> =>
   (await fetch(`${control}${path}`, { method })).json();
@@ -261,6 +261,24 @@ it("sends what the person sends after the restore, and drops it once that is und
   expect(await owner.mail(waited)).toMatchObject({ status: "sent" });
   await expect(owner.mail(later)).rejects.toThrow("not_found");
   for (const job of [again, owner.jobOf(later)]) expect(await owner.deliver(job)).toBe("Acked");
+  expect(await mailsSent()).toBe(2);
+});
+
+it("sends what the person sends after the database went back, also before anybody checked it", async () => {
+  const owner = await person("unchecked");
+  const draft = await owner.writeDraft();
+  const moment = await owner.remember();
+  const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+  await stub.armRestore(owner.tenantId, { kind: "Bookmark", bookmark: moment });
+  await stub.restart().catch(() => {});
+
+  await owner.send(draft);
+  const written = await owner.writeAndSend();
+
+  for (const id of [draft, written]) {
+    expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+    expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+  }
   expect(await mailsSent()).toBe(2);
 });
 

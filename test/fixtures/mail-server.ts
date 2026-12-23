@@ -3,9 +3,15 @@ import { createServer as createControl } from "node:http";
 import { type AddressInfo, createServer, type Server } from "node:net";
 import type { TestProject } from "vitest/node";
 
+interface MailServer {
+  readonly smtpPort: number;
+  readonly control: string;
+}
+
 declare module "vitest" {
   interface ProvidedContext {
-    mailServer: { smtpPort: number; control: string };
+    // One for each test file, because files run side by side and share no count.
+    mailServers: { sendOnce: MailServer; mailRestore: MailServer };
   }
 }
 
@@ -32,7 +38,7 @@ const portOf = async (server: Pick<Server, "listen" | "address" | "once">): Prom
  * A mail server that counts the connections and the whole mails it took. It holds
  * back its answer to a mail until `POST /answer`; `POST /reset` starts a new count.
  */
-export default async ({ provide }: TestProject): Promise<() => void> => {
+const startMailServer = async (): Promise<MailServer & { close: () => void }> => {
   let current = run();
 
   const smtp = createServer((socket) => {
@@ -67,12 +73,22 @@ export default async ({ provide }: TestProject): Promise<() => void> => {
     response.end(JSON.stringify({ connections, mails }));
   });
 
-  provide("mailServer", {
+  return {
     smtpPort: await portOf(smtp),
     control: `http://127.0.0.1:${await portOf(control)}`,
-  });
+    close: () => {
+      smtp.close();
+      control.close();
+    },
+  };
+};
+
+export default async ({ provide }: TestProject): Promise<() => void> => {
+  const { close: closeSendOnce, ...sendOnce } = await startMailServer();
+  const { close: closeMailRestore, ...mailRestore } = await startMailServer();
+  provide("mailServers", { sendOnce, mailRestore });
   return () => {
-    smtp.close();
-    control.close();
+    closeSendOnce();
+    closeMailRestore();
   };
 };

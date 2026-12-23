@@ -585,6 +585,20 @@ export class TenantMail extends DurableObject<Env> {
     return stopWaitingMails(this.ctx.storage, this.db, this.env.MAIL, tenantId);
   }
 
+  // A send recorded before the check would pass for a mail that waited at the
+  // moment the database went back to, and would stop although it never went out.
+  private checkBeforeSends(tenantId: string, { outboxQueue }: RemitClient): void {
+    const checked =
+      <Args extends unknown[], Sent>(send: (...args: Args) => Promise<Sent>) =>
+      async (...args: Args): Promise<Sent> => {
+        await this.stopWaitingMails(tenantId);
+        return send(...args);
+      };
+    outboxQueue.send = checked(outboxQueue.send);
+    outboxQueue.createAndSend = checked(outboxQueue.createAndSend);
+    outboxQueue.createAndSendScheduled = checked(outboxQueue.createAndSendScheduled);
+  }
+
   // Everything that acts on a send job asks this first. The mail of a job from
   // before a restore may have gone out already, and the database forgot it.
   private async isFromBeforeRestore({
@@ -647,6 +661,7 @@ export class TenantMail extends DurableObject<Env> {
     }
     const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
     const client = this.clientOf(tenantId, transport, pool);
+    this.checkBeforeSends(tenantId, client);
     this.composed = {
       tenantId,
       client,

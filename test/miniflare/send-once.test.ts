@@ -15,7 +15,7 @@ import type { TenantMail } from "../../src/mail/tenant-mail";
 import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
 
 const env = testEnv as unknown as Env;
-const { smtpPort, control } = inject("mailServer");
+const { smtpPort, control } = inject("mailServers").sendOnce;
 
 const LAST = attemptsOn("smtp");
 const MAY_HAVE_ARRIVED = expect.stringContaining("may already have been delivered");
