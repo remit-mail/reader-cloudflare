@@ -4,9 +4,6 @@ import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MCP_OPERATOR_SCOPE, MCP_SCOPES } from "@remit/mcp-server/app";
 import { describe, expect, it, vi } from "vitest";
-// The first call to a tenant object imports this, and vitest loads it file by file:
-// seconds on a busy machine. Loaded here, it stays out of the time of a test.
-import "imapflow";
 import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
