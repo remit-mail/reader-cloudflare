@@ -7,8 +7,11 @@ import { serveShell } from "../src/shell";
 it("lets the web client look up mail server settings, and nothing else outside", async () => {
   const lookup = mock.method(globalThis, "fetch", async () => new Response(null, { status: 404 }));
   await discoverSettings("someone@provider.test");
-  const url = String(lookup.mock.calls[0]?.arguments[0]);
   lookup.mock.restore();
+  assert.equal(
+    lookup.mock.calls[0]?.arguments[0],
+    "https://autoconfig.thunderbird.net/v1.1/provider.test",
+  );
 
   const shell = await serveShell(new Request("https://app.remit.test/"), {
     ASSETS: {
@@ -20,6 +23,5 @@ it("lets the web client look up mail server settings, and nothing else outside",
     .get("Content-Security-Policy")
     ?.split("; ")
     .find((directive) => directive.startsWith("connect-src "));
-  assert.equal(connectSrc, `connect-src 'self' ${url.slice(0, -"provider.test".length)}`);
-  assert.ok(url.endsWith("/provider.test"));
+  assert.equal(connectSrc, "connect-src 'self' https://autoconfig.thunderbird.net/v1.1/");
 });
