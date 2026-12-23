@@ -27,6 +27,7 @@ import {
   WEEKLY_SUMMARY,
 } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
+import { checkCalendarRefresh } from "./smoke-calendar.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -357,5 +358,7 @@ await succeeds(
     query: { calendarId: calendar.calendarId, scope: "All" },
   }),
 );
+
+await checkCalendarRefresh(target.appUrl);
 
 console.log(`smoke:dev passed in ${Date.now() - started}ms`);
