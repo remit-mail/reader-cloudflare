@@ -58,6 +58,7 @@ import { type ConsumeReport, log, withLogContext } from "../log";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
 import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
+import { attemptsOn } from "../queue/routing";
 import { purgeContext } from "./account-purge";
 import {
   connectImap,
@@ -121,7 +122,7 @@ const consumeSync = (
   switch (event.type) {
     case "SYNC_MAILBOXES":
     case "SYNC_MESSAGES":
-      return processEvent(event, context, attempts);
+      return processEvent(event, context, attempts, async () => attemptsOn("sync"));
     default:
       throw new UnservedEventError("sync", event.type);
   }
@@ -134,7 +135,7 @@ const consumeBody = (
 ): Promise<void> => {
   switch (event.type) {
     case "SYNC_MESSAGE_BODY":
-      return processEvent(event, context, attempts);
+      return processEvent(event, context, attempts, async () => attemptsOn("body"));
     default:
       throw new UnservedEventError("body", event.type);
   }
@@ -157,7 +158,7 @@ const consumeMutation = (
     case "EMPTY_TRASH":
     case "APPEND_SENT_MESSAGE":
     case "DELETE_ACCOUNT_OBJECTS":
-      return processEvent(event, context, attempts);
+      return processEvent(event, context, attempts, async () => attemptsOn("mutation"));
     default:
       throw new UnservedEventError("mutation", event.type);
   }
