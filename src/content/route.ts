@@ -61,6 +61,7 @@ export const serveContent = async (
   request: Request,
   env: Env,
   tenant: Tenant,
+  recorded?: Promise<void>,
 ): Promise<Response> => {
   const { pathname } = new URL(request.url);
   const exporting = isExportPath(pathname);
@@ -90,6 +91,10 @@ export const serveContent = async (
   const bodyPart = BODY_PART_KEY.exec(key);
   if (bodyPart === null || bodyPart[1] !== tenant.accountConfigId) return notFound("Content");
   const part = await env.MAIL.get(key);
-  if (part === null) return missed(env, tenant, bodyPart);
+  if (part === null) {
+    // The tenant object may delete the marker of a stored body, which is a write.
+    await recorded;
+    return missed(env, tenant, bodyPart);
+  }
   return served(part);
 };

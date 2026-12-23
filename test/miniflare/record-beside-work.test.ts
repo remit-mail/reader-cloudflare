@@ -65,6 +65,8 @@ const traced = async (env: Env, request: Request, record: "Written" | "Fails") =
         const tenant = tenants.get(id);
         return {
           api: (...call: Parameters<typeof tenant.api>) => work(async () => tenant.api(...call)),
+          bodyReadMiss: (...call: Parameters<typeof tenant.bodyReadMiss>) =>
+            work(async () => tenant.bodyReadMiss(...call)),
         };
       },
     },
@@ -88,6 +90,21 @@ it("reads the text of an email beside the record of who asks and answers after b
   expect(steps).toEqual(["work starts", "work ends", "recorded", "answered"]);
   expect(await response.text()).toBe("text");
   expect(await emailOfTenant(db, tenantId)).toBe(email);
+});
+
+it("asks the tenant object for a missing part only once who asks is recorded", async () => {
+  const { env, accountConfigId } = await newcomer("first-miss@remit.test");
+  const path = `/content/accounts/${accountConfigId}/account/messages/missing/parts/1`;
+  const read = () => new Request(`${ORIGIN}${path}`);
+  const lookup = ["work starts", "work ends"];
+
+  const refused = await traced(env, read(), "Fails");
+  expect(refused.steps).toEqual(["work starts", "record fails", "work ends", "answered"]);
+  expect(refused.response.status).toBe(500);
+
+  const { steps, response } = await traced(env, read(), "Written");
+  expect(steps).toEqual([...lookup, "recorded", ...lookup, "answered"]);
+  expect(response.status).toBe(404);
 });
 
 it("never sends a write to the tenant object when the record of who asks fails", async () => {

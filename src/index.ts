@@ -259,17 +259,17 @@ const authenticated = (
     limited(request, env, path, await enrolTenant(env.DB, identity), serve),
   );
 
-// Records who asks beside the read and answers when both are done. Only for a
-// read: a write would stay done when the record fails, and a retry repeats it.
+// Records who asks beside the read and answers when both are done. A write would
+// stay done when the record fails, so the work awaits `recorded` before it makes one.
 const authenticatedRead = (
   request: Request,
   env: Env,
   path: string,
-  serve: Serve<Tenant>,
+  serveBeside: (recorded: Promise<void>) => Serve<Tenant>,
 ): Promise<Response> =>
   admitted(request, env, path, async (identity) => {
     const recorded = recordIdentity(env.DB, identity);
-    const answered = limited(request, env, path, tenantOf(identity), serve);
+    const answered = limited(request, env, path, tenantOf(identity), serveBeside(recorded));
     await Promise.allSettled([recorded, answered]);
     await recorded;
     return answered;
@@ -284,6 +284,11 @@ const verifiedOnly = (
   serve: Serve<VerifiedIdentity>,
 ): Promise<Response> =>
   admitted(request, env, path, (identity) => limited(request, env, path, identity, serve));
+
+const contentBeside =
+  (recorded?: Promise<void>): Serve<Tenant> =>
+  async (request, env, tenant) =>
+    withPartition(await serveContent(request, env, tenant, recorded), tenant.accountConfigId);
 
 const servePublic = (request: Request, env: Env, tenantId: string): Promise<Response> => {
   annotateLog({ tenantId });
@@ -368,10 +373,9 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     return authenticated(request, env, url.pathname, serveApi);
   }
   if (isContentPath(url.pathname)) {
-    const serving = request.method === "GET" ? authenticatedRead : authenticated;
-    return serving(request, env, url.pathname, async (request, env, tenant) =>
-      withPartition(await serveContent(request, env, tenant), tenant.accountConfigId),
-    );
+    return request.method === "GET"
+      ? authenticatedRead(request, env, url.pathname, contentBeside)
+      : authenticated(request, env, url.pathname, contentBeside());
   }
   if (isExportPath(url.pathname)) {
     return authenticated(request, env, url.pathname, serveContent);
