@@ -37,8 +37,8 @@ export const CONSUMER_SETTINGS = {
 // the sync and send jobs of its tenant.
 export const TEXT_MEMORY_BYTES = 12 * 1024 * 1024;
 
-// The mail object reads a person's calendar feeds one after another, beside the sync and send jobs,
-// and refuses a larger feed.
+// A refresh reads a person's calendar feeds one after another, beside the sync and send jobs. A
+// calendar that is being added is read at once, beside a refresh. A larger feed is refused.
 export const CALENDAR_READS_AT_ONCE = 1;
 export const CALENDAR_FEED_MAX_BYTES = 2 * 1024 * 1024;
 
