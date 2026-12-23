@@ -47,6 +47,7 @@ import { type DrizzleSqliteDODatabase, drizzle } from "drizzle-orm/durable-sqlit
 import migrations from "../../migrations/mail/migrations";
 import { apiConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
+import { API_ROOT } from "../api/paths";
 import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
 import { bootstrapTenant, tenantSecrets } from "../crypto/envelope";
@@ -582,7 +583,7 @@ export class TenantMail extends DurableObject<Env> {
       email,
     };
     return createClient({
-      baseUrl: this.env.PUBLIC_ORIGIN,
+      baseUrl: `${this.env.PUBLIC_ORIGIN}${API_ROOT}`,
       fetch: (request, init) =>
         this.serveApi(
           "Mcp",
