@@ -21,6 +21,10 @@
     "enabled": true,
     "logs": {
       "invocation_logs": false
+    },
+    // A trace holds the full address of every fetch.
+    "traces": {
+      "enabled": false
     }
   },
   "triggers": {
