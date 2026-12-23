@@ -11,6 +11,8 @@ export const THEME_SCRIPT_HASH = "'sha256-Km+swaBadD0MH9a8JN8+9+J1ctb41813uvOazM
 // allow-same-origin srcdoc, so it inherits this policy: mail HTML needs inline
 // styles, and its images come through the image proxy or as data: and blob:
 // URLs. Sign-out posts to /signout, which redirects to the login Worker.
+// Adding an account looks up the mail server settings of the address's domain
+// in Mozilla's database, straight from the browser.
 const shellCsp = (origin: string, loginOrigin: string): string =>
   [
     "default-src 'self'",
@@ -18,7 +20,7 @@ const shellCsp = (origin: string, loginOrigin: string): string =>
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self'",
+    "connect-src 'self' https://autoconfig.thunderbird.net/v1.1/",
     "worker-src 'self'",
     "manifest-src 'self'",
     "frame-src 'self'",
