@@ -1,14 +1,17 @@
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   AuthCard,
-  Banner,
-  type BannerTone,
   Button,
   Card,
   FieldLabel,
+  Field as FormField,
   Input,
   type InputProps,
   PasswordInput,
 } from "@remit/ui/auth";
+import { TriangleAlert } from "@remit/ui/icons";
 import { type ReactNode, useState } from "react";
 import { reportUrl } from "./api";
 
@@ -95,20 +98,29 @@ export const Notice = ({
   children,
   report,
 }: {
-  tone?: BannerTone;
+  tone?: "info" | "success" | "warning" | "danger";
   title: string;
   children?: ReactNode;
   report?: string;
 }) => (
-  <Banner tone={tone} variant="soft">
-    <p className="font-medium">{title}</p>
-    {children ? <p>{children}</p> : null}
-    {report === undefined ? null : (
-      <p className="pt-1">
-        <ReportLink detail={report} />
-      </p>
-    )}
-  </Banner>
+  <Alert
+    variant={tone === "danger" ? "destructive" : "default"}
+    role={tone === "info" || tone === "success" ? "status" : "alert"}
+    className={tone === "warning" ? "*:[svg]:text-warning" : undefined}
+  >
+    {tone === "warning" ? <TriangleAlert aria-hidden="true" /> : null}
+    <AlertTitle>{title}</AlertTitle>
+    {children || report !== undefined ? (
+      <AlertDescription>
+        {children ? <p>{children}</p> : null}
+        {report === undefined ? null : (
+          <p>
+            <ReportLink detail={report} />
+          </p>
+        )}
+      </AlertDescription>
+    ) : null}
+  </Alert>
 );
 
 export const Failure = ({ message }: { message: string | null }) =>
@@ -118,13 +130,13 @@ type FieldProps = { id: string; label: string; error?: string | null };
 
 const fieldError = (id: string, error: string | null | undefined) =>
   error ? (
-    <p id={`${id}-error`} className="pt-1 text-xs text-destructive">
+    <p id={`${id}-error`} className="text-xs text-destructive">
       {error}
     </p>
   ) : null;
 
 export const Field = ({ id, label, error, ...input }: FieldProps & InputProps) => (
-  <div>
+  <FormField>
     <FieldLabel htmlFor={id}>{label}</FieldLabel>
     <Input
       id={id}
@@ -134,7 +146,7 @@ export const Field = ({ id, label, error, ...input }: FieldProps & InputProps) =
       {...input}
     />
     {fieldError(id, error)}
-  </div>
+  </FormField>
 );
 
 export const PasswordField = ({
@@ -144,7 +156,7 @@ export const PasswordField = ({
   hint,
   ...input
 }: FieldProps & { hint?: string } & Omit<InputProps, "type" | "trailing" | "variant">) => (
-  <div>
+  <FormField>
     <FieldLabel htmlFor={id}>{label}</FieldLabel>
     <PasswordInput
       id={id}
@@ -155,11 +167,11 @@ export const PasswordField = ({
     />
     {fieldError(id, error)}
     {hint && !error ? (
-      <p id={`${id}-hint`} className="pt-1 text-xs text-faint">
+      <p id={`${id}-hint`} className="text-xs text-faint">
         {hint}
       </p>
     ) : null}
-  </div>
+  </FormField>
 );
 
 export const NEW_PASSWORD_HINT =
