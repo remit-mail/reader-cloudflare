@@ -52,14 +52,14 @@ Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dash
 | `attempt`                     | number         | `queue.consume`, `queue.dlq`                               | Delivery attempt of the queue message                                                                                                                |
 | `outcome`                     | string         | `queue.consume`                                            | `Acked`, `Retried`, or `Unreachable` when the call to TenantMail itself failed                                                                       |
 | `d1Queries`                   | number         | `http.response`, `queue.consume` `Acked` and `Retried`     | D1 statements prepared; on `http.response` only the Worker's own, so a request took `d1Queries` plus `tenantD1Queries`                               |
-| `tenantMs`, `tenantD1Queries` | number         | `http.response` of an API, feed or MCP request             | Wall time inside TenantMail, and the D1 statements it prepared, with those of the requests inside an MCP call                                        |
+| `tenantMs`, `tenantD1Queries` | number         | `http.response` of a request that TenantMail answered      | Wall time inside TenantMail, and the D1 statements it prepared, with those of the requests inside an MCP call                                        |
 | `poolWaitMs`                  | number         | `queue.consume` `Acked` and `Retried`                      | Time the delivery waited for the account's pooled IMAP connection                                                                                    |
 | `operation`                   | string         | `imap.failure`                                             | Reader's failure counter, such as `FLAG_PUSH_EXHAUSTED`                                                                                              |
 | `failureKind`, `count`        | string, number | `imap.failure`, `smtp.failure`                             | Reader's mail failure kind, and how many on `imap.failure`                                                                                           |
 | `indexed`                     | number         | `search index filled`, `search.wait`                       | Messages in the new search index so far; the fill of a tenant is done at `search index filled`                                                       |
 | `reason`                      | string         | `image.refused`                                            | Why the image proxy refused an image; the values are in `docs/external-image-proxy.md`                                                               |
 
-`tenantMs` and `tenantD1Queries` come with TenantMail's answer to an API, calendar feed or MCP request. A request that the Worker refused or on which TenantMail threw has neither. Nor has a content read, even one that asked TenantMail for a missing part.
+`tenantMs` and `tenantD1Queries` come with TenantMail's answer to an API, calendar feed, Microsoft OAuth callback or MCP request. A request that the Worker refused or on which TenantMail threw has neither. Nor has a content read, even one that asked TenantMail for a missing part.
 
 The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` on the invocation.
 
