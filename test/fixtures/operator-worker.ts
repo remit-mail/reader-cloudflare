@@ -36,6 +36,7 @@ const mcpEnv = (env: TestEnv): Env => {
 };
 
 const LOGIN_PEOPLE = new Map([
+  ["login-id-of-the-owner", "owner@remit.test"],
   ["login-id-of-the-operator", "operator@remit.test"],
   ["login-id-of-another-operator", "other-operator@remit.test"],
   ["login-id-of-a-person", "person@remit.test"],
@@ -43,7 +44,7 @@ const LOGIN_PEOPLE = new Map([
 
 const OPERATORS = new Set(["operator@remit.test", "other-operator@remit.test"]);
 
-const login = {
+export const login = {
   personEmail: async (callerEmail: string, userId: string): Promise<PersonEmail> => {
     const email = LOGIN_PEOPLE.get(userId);
     if (email === undefined || (email !== callerEmail && OPERATORS.has(email))) {

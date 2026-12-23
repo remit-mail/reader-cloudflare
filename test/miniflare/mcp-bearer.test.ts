@@ -3,7 +3,7 @@ import { env as testEnv } from "cloudflare:workers";
 import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MCP_OPERATOR_SCOPE, MCP_SCOPES } from "@remit/mcp-server/app";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
@@ -14,6 +14,7 @@ import { verifyMcpBearer } from "../../src/mcp/verify";
 import { OperatorSettings } from "../../src/operator-settings";
 import { tenantOfFeedToken } from "../../src/tenant-directory";
 import { enrolTenant, tenantOfEmail } from "../../src/tenant-email";
+import { login } from "../fixtures/operator-worker";
 
 const ORIGIN = "http://localhost";
 const OWNER = "owner@remit.test";
@@ -217,47 +218,44 @@ describe("MCP connector token", () => {
   });
 });
 
+const toolCall = (
+  name: string,
+  args: Record<string, unknown>,
+  headers: Record<string, string>,
+): Request =>
+  new Request(`${ORIGIN}/mcp`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      ...headers,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+
 describe("MCP tools that call the API", () => {
   it("reach it from the calendar tools and the operator tools", async () => {
-    const { TENANT_MAIL, MASTER_KEY } = testEnv as unknown as Env;
-    const env: Env = {
-      ...workerEnv(),
-      TENANT_MAIL,
-      // The test config holds the master key as a plain variable.
-      MASTER_KEY: { get: async () => String(MASTER_KEY) },
-    };
+    const { TENANT_MAIL } = testEnv as unknown as Env;
+    const env: Env = { ...workerEnv(), TENANT_MAIL };
     env.LOGIN_OPERATOR.isOperator = async () => true;
-    env.LOGIN_OPERATOR.personEmail = async () => ({ ok: true, email: OWNER });
     const { auth, bearer } = await issueBearer(env, [...MCP_SCOPES, MCP_OPERATOR_SCOPE]);
     const verified = await verifyMcpBearer(bearer, auth, env);
     if (!verified.ok) throw new Error(verified.reason);
     const { tenantId, accountConfigId } = verified.tenant;
     await runInDurableObject(TENANT_MAIL.get(TENANT_MAIL.idFromName(tenantId)), async (object) => {
-      const held = object as unknown as { env: Env; mail: TenantRepositories };
-      held.env = { ...held.env, ...env };
+      const { mail } = object as unknown as { mail: TenantRepositories };
       // Connecting the first mailbox creates this row, which person settings need.
-      await ensureAccountConfig(held.mail.accountConfig, accountConfigId);
+      await ensureAccountConfig(mail.accountConfig, accountConfigId);
     });
 
     const callTool = async (name: string, args: Record<string, unknown> = {}) => {
       const { result } = (await json(
-        await worker.fetch(
-          new Request(`${ORIGIN}/mcp`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${bearer}`,
-              "content-type": "application/json",
-              accept: "application/json, text/event-stream",
-            },
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              id: 1,
-              method: "tools/call",
-              params: { name, arguments: args },
-            }),
-          }),
-          env,
-        ),
+        await worker.fetch(toolCall(name, args, { authorization: `Bearer ${bearer}` }), env),
       )) as { result: { isError?: boolean; content: { text: string }[] } };
       const text = result.content[0]?.text ?? "";
       expect(result.isError, `${name}: ${text}`).toBeFalsy();
@@ -272,9 +270,31 @@ describe("MCP tools that call the API", () => {
       expect.objectContaining({ calendarId, displayName: "Work" }),
     );
     expect(await callTool("get_classification_default")).toMatchObject({ source: "Config" });
-    expect(await callTool("get_tenant_settings", { userId: "login-id" })).toHaveProperty(
-      "classification",
+    expect(
+      await callTool("get_tenant_settings", { userId: "login-id-of-the-owner" }),
+    ).toHaveProperty("classification");
+  });
+
+  it("record an operator's write under the address Cloudflare gave", async () => {
+    const { TENANT_MAIL } = testEnv as unknown as Env;
+    const writeAudit = vi.spyOn(login, "writeAudit");
+    await TENANT_MAIL.get(TENANT_MAIL.idFromName("operator")).mcp(
+      toolCall(
+        "clear_classification_default",
+        {},
+        {
+          "cf-connecting-ip": "192.0.2.1",
+          "x-remit-client-ip": "198.51.100.1",
+        },
+      ),
+      { userId: "operator", scopes: [MCP_OPERATOR_SCOPE] },
+      "operator@remit.test",
+      true,
+      "operator-write",
     );
+    expect(writeAudit.mock.calls).toEqual([
+      [expect.objectContaining({ event: "ClassificationCleared", address: "192.0.2.1" })],
+    ]);
   });
 });
 
