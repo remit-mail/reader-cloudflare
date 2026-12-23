@@ -29,7 +29,7 @@ const isNotFound = (error: unknown): boolean =>
 // Reader sends a row it finds at `sending` again, and only a call to the tenant object ends
 // that status. So this object first notes the outcome in its own storage, and keeps the note
 // until the job is done. A try that finds a note never sends: it writes the outcome, and
-// queues the copy for Sent again, which files one copy however often it is queued.
+// queues the copy for Sent, because the first try may have ended before it did.
 export const sendOnce =
   ({ kv }: Pick<DurableObjectStorage, "kv">, context: SendMessageContext): SendMail =>
   async (event, attempt) => {
