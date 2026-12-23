@@ -8,7 +8,7 @@ import {
 import { createClient } from "@remit/api-http-client/client/index.js";
 import type { UpdateUserSettingsInput, UserSettingsResponse } from "@remit/api-openapi-types";
 import type { RemitClient } from "@remit/backend/client";
-import { createRemitClient } from "@remit/backend/create-remit-client";
+import { createRemitClient, type RemitClientDeps } from "@remit/backend/create-remit-client";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
 import {
   clearClassificationProviderFor,
@@ -17,7 +17,7 @@ import {
   updateUserSettingsFor,
   userSettingsDepsOf,
 } from "@remit/backend/user-settings-operations";
-import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
+import { type QueueMessage, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MailboxSyncStatus } from "@remit/domain-enums";
 import {
@@ -59,11 +59,17 @@ import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
 import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
-import { type ConsumeReport, withLogContext } from "../log";
+import { type ConsumeReport, log, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
-import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
+import type {
+  CalendarRefresh,
+  EventOn,
+  QueueEnvelope,
+  QueueFamily,
+  ReaderEvent,
+} from "../queue/routing";
 import { attemptsOn } from "../queue/routing";
 import { purgeContext } from "./account-purge";
 import {
@@ -107,7 +113,6 @@ const consumeFanout = (event: ReaderEvent, composed: Composed): Promise<void> =>
     case "OrganizeJob":
     case "SenderCategoryBackApply":
     case "SenderNeverSpamBackApply":
-    case "CalendarRefresh":
       return processAccountFanoutEvent(event, { client: composed.client });
     case "AccountExport":
       return processAccountExportEvent(event, { client: composed.client });
@@ -219,6 +224,7 @@ export class TenantMail extends DurableObject<Env> {
   private readonly spamPipeline: SpamPipeline;
   private readonly linkedAttachments: OutboxAttachmentService;
   private composed: Composed | null = null;
+  private calendarRefresh: Promise<void> = Promise.resolve();
   private bootstrapped: Promise<void> | null = null;
   private workersTransport: Promise<WorkersTransport> | null = null;
 
@@ -575,11 +581,7 @@ export class TenantMail extends DurableObject<Env> {
       spamPipeline: this.spamPipeline,
       queues: {
         sync: queueProducer<"Fifo", EventOn<"sync">>("Fifo", this.env, tenantId),
-        accountFanout: queueProducer<"Standard", EventOn<"accountFanout">>(
-          "Standard",
-          this.env,
-          tenantId,
-        ),
+        accountFanout: this.accountFanout(tenantId),
         messageManagement: queueProducer<"Standard", EventOn<"messageManagement">>(
           "Standard",
           this.env,
@@ -589,6 +591,49 @@ export class TenantMail extends DurableObject<Env> {
         body: queueProducer<"Standard", EventOn<"body">>("Standard", this.env, tenantId),
       },
     });
+  }
+
+  private accountFanout(tenantId: string): RemitClientDeps["queues"]["accountFanout"] {
+    const queue = queueProducer<"Standard", Exclude<EventOn<"accountFanout">, CalendarRefresh>>(
+      "Standard",
+      this.env,
+      tenantId,
+    );
+    const send = async ({ body }: QueueMessage<EventOn<"accountFanout">>): Promise<void> => {
+      if (body.type === "CalendarRefresh") this.refreshCalendars(tenantId, body);
+      else await queue.send({ body });
+    };
+    return {
+      kind: "Standard",
+      send,
+      sendBatch: async (messages) => {
+        for (const message of messages) await send(message);
+        return { refused: new Set<number>() };
+      },
+    };
+  }
+
+  // A feed can hang for 30 s, and on a queue everybody behind it would wait. Reader skips a calendar
+  // that was read since the person looked, so of looks that pile up only the first reads again.
+  private refreshCalendars(tenantId: string, event: CalendarRefresh): void {
+    this.calendarRefresh = this.calendarRefresh
+      .then(async () => {
+        const { client } = await this.compose(tenantId);
+        await processAccountFanoutEvent(event, { client });
+      })
+      .catch((error: unknown) => {
+        const faults: unknown[] = error instanceof AggregateError ? error.errors : [error];
+        for (const fault of faults) {
+          // The kind of the cause and not its text: a parser quotes the feed, and a feed can hold its own address.
+          const cause = fault instanceof Error ? (fault.cause ?? fault) : fault;
+          log.error("calendar refresh failed", {
+            event: "calendar.refresh",
+            errorKind: errorKindOf(cause),
+            error: messageOf(fault),
+          });
+        }
+      });
+    this.ctx.waitUntil(this.calendarRefresh);
   }
 
   private clientFor(client: RemitClient, operatorEmail: string): RemitClient {
