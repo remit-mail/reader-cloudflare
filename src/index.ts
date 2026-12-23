@@ -166,7 +166,33 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
         }
       : { ...seen, type: "Unreadable", reason: parsed.reason },
   );
-  if (parsed.ok) await parkDeadLetter(env.DB, message.id, message.attempts, parsed.envelope);
+  if (parsed.ok) {
+    const { envelope } = parsed;
+    const { tenantId, event } = envelope;
+    // The last delivery of a folder create can die before it writes its outcome,
+    // and nothing after the dead letter would settle the folder. One store being
+    // down must not keep the other from its write.
+    const results = await Promise.allSettled([
+      event.type === "MAILBOX_CREATE" &&
+        tenantMail(env, tenantId).failFolderCreate(event.accountId, event.mailboxId),
+      parkDeadLetter(env.DB, message.id, message.attempts, envelope),
+    ]);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure !== undefined) {
+      log.error("dead letter failed", {
+        ...seen,
+        event: "queue.dlq.failed",
+        type: event.type,
+        tenantId,
+        correlationId: envelope.correlationId,
+        errorKind: errorKindOf(failure.reason),
+        error: messageOf(failure.reason),
+      });
+      // Nothing is behind this queue, so its four tries span about 19 minutes.
+      message.retry({ delaySeconds: 10 ** message.attempts });
+      return;
+    }
+  }
   message.ack();
 };
 
