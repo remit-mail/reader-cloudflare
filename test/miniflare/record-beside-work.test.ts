@@ -9,8 +9,7 @@ const ORIGIN = "http://localhost";
 const { DB: db, MAIL: mail, TENANT_MAIL: tenants } = testEnv as unknown as Env;
 
 /** Someone the directory does not hold yet. */
-const newcomer = async () => {
-  const email = `newcomer-${crypto.randomUUID()}@remit.test`;
+const newcomer = async (email: string) => {
   const env = {
     DB: db,
     MAIL: mail,
@@ -21,7 +20,7 @@ const newcomer = async () => {
   } as unknown as Env;
   const verified = await verifyAccessIdentity(new Request(ORIGIN), env);
   if (!verified.ok) throw new Error(verified.reason);
-  return { env, email, ...verified.identity };
+  return { env, ...verified.identity };
 };
 
 /**
@@ -75,7 +74,8 @@ const traced = async (env: Env, request: Request, record: "Written" | "Fails") =
 };
 
 it("reads the text of an email beside the record of who asks and answers after both", async () => {
-  const { env, email, tenantId, accountConfigId } = await newcomer();
+  const email = "first-read@remit.test";
+  const { env, tenantId, accountConfigId } = await newcomer(email);
   const key = `accounts/${accountConfigId}/account/messages/message/parts/1`;
   await mail.put(key, "text", { httpMetadata: { contentType: "text/plain" } });
   const read = () => new Request(`${ORIGIN}/content/${key}`);
@@ -91,7 +91,7 @@ it("reads the text of an email beside the record of who asks and answers after b
 });
 
 it("never sends a write to the tenant object when the record of who asks fails", async () => {
-  const { env } = await newcomer();
+  const { env } = await newcomer("first-write@remit.test");
   const body = JSON.stringify({ displayName: "Refused", urlSegment: "refused" });
   const create = new Request(`${ORIGIN}/api/calendars`, {
     method: "POST",
