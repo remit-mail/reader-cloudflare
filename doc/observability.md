@@ -30,7 +30,7 @@ Account `<account-id>`, Worker `reader-cloudflare`, the default `project` in `de
 
 ## Log fields
 
-Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dashboard carry an `event`. The Worker and TenantMail record a request on one line, `http.response`. Reader adds `Request received`, `response` and `Request completed` to a request that TenantMail serves.
+Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dashboard carry an `event`. A request leaves one line, `http.response`, next to its warnings and errors. An MCP request can hold several API calls, so reader also writes `Request received`, `response` and `Request completed` for each of them.
 
 | Field                         | Type           | On                                                         | Meaning                                                                                                                                              |
 | ----------------------------- | -------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,12 +52,14 @@ Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dash
 | `attempt`                     | number         | `queue.consume`, `queue.dlq`                               | Delivery attempt of the queue message                                                                                                                |
 | `outcome`                     | string         | `queue.consume`                                            | `Acked`, `Retried`, or `Unreachable` when the call to TenantMail itself failed                                                                       |
 | `d1Queries`                   | number         | `http.response`, `queue.consume` `Acked` and `Retried`     | D1 statements prepared; on `http.response` only the Worker's own, so a request took `d1Queries` plus `tenantD1Queries`                               |
-| `tenantMs`, `tenantD1Queries` | number         | `http.response` of a request that reached TenantMail       | Wall time inside TenantMail, and the D1 statements it prepared, with those of the requests inside an MCP call                                        |
+| `tenantMs`, `tenantD1Queries` | number         | `http.response` of an API, feed or MCP request             | Wall time inside TenantMail, and the D1 statements it prepared, with those of the requests inside an MCP call                                        |
 | `poolWaitMs`                  | number         | `queue.consume` `Acked` and `Retried`                      | Time the delivery waited for the account's pooled IMAP connection                                                                                    |
 | `operation`                   | string         | `imap.failure`                                             | Reader's failure counter, such as `FLAG_PUSH_EXHAUSTED`                                                                                              |
 | `failureKind`, `count`        | string, number | `imap.failure`, `smtp.failure`                             | Reader's mail failure kind, and how many on `imap.failure`                                                                                           |
 | `indexed`                     | number         | `search index filled`, `search.wait`                       | Messages in the new search index so far; the fill of a tenant is done at `search index filled`                                                       |
 | `reason`                      | string         | `image.refused`                                            | Why the image proxy refused an image; the values are in `docs/external-image-proxy.md`                                                               |
+
+`tenantMs` and `tenantD1Queries` come with TenantMail's answer, so a request on which TenantMail threw has neither. A content read has neither as well, also when it asked TenantMail for a missing part.
 
 The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` on the invocation.
 

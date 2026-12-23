@@ -241,6 +241,7 @@ const serveApi: Serve<Tenant> = async (request, env, tenant) => {
     isOperator(tenant, env),
     tenant.tenantId,
     currentCorrelationId(),
+    "Host",
   );
 };
 
