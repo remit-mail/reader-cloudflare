@@ -1,5 +1,9 @@
 import type { UserSettingsResponse } from "@remit/api-openapi-types";
-import type { ClassificationView } from "../../../src/operator-settings-contract";
+import {
+  type ClassificationView,
+  GOOGLE_CLIENT_ID_PATTERN,
+  type GoogleClientView,
+} from "../../../src/operator-settings-contract";
 
 const RAW = Symbol("raw");
 
@@ -105,18 +109,18 @@ const userRow = (user: AdminUser, operator: boolean): Html => html`<tr>
   </td>
 </tr>`;
 
-export type ClassificationRead =
-  | { readonly ok: true; readonly view: ClassificationView }
+export type Loaded<View> =
+  | { readonly ok: true; readonly view: View }
   | { readonly ok: false; readonly message: string };
 
 const DEFAULT_DAILY_LIMIT = 500;
 
-const classificationFailure = (message: string): Html => {
-  const report = `${ISSUES_URL}?${new URLSearchParams({ title: "remit admin classifier default did not load", body: message }).toString()}`;
+const loadFailure = (heading: string, name: string, message: string): Html => {
+  const report = `${ISSUES_URL}?${new URLSearchParams({ title: `remit admin ${name} did not load`, body: message }).toString()}`;
   return html`<section class="card">
-    <h2>Classifier default</h2>
+    <h2>${heading}</h2>
     <div class="banner danger" role="alert">
-      <p>The classifier default did not load: ${message}</p>
+      <p>The ${name} did not load: ${message}</p>
       <a href="${report}" target="_blank" rel="noreferrer">Report an issue</a>
     </div>
   </section>`;
@@ -153,6 +157,30 @@ const classificationSection = (operatorEmail: string, view: ClassificationView):
       configured &&
       actionForm("ClearClassification", operatorEmail, "Use deployment classifier default", true)
     }
+  </section>`;
+};
+
+const googleClientSection = (operatorEmail: string, view: GoogleClientView): Html => {
+  const configured = view.state === "Configured" ? view : null;
+  const summary = configured
+    ? `Set by ${configured.updatedBy} at ${when(configured.updatedAt)}.`
+    : "No Google client is set.";
+  return html`<section class="card">
+    <h2>Google client</h2>
+    <p class="muted">${summary}</p>
+    <form method="post" action="/app/admin/action" class="admin-action stacked" data-action="SetGoogleClient" data-target="${operatorEmail}">
+      <label for="google-client-id">Client ID</label>
+      <input id="google-client-id" name="clientId" type="text" required pattern="${GOOGLE_CLIENT_ID_PATTERN}" title="It ends in .apps.googleusercontent.com" autocomplete="off" autocapitalize="off" spellcheck="false" value="${configured?.clientId ?? ""}" />
+      <label for="google-client-secret">Client secret</label>
+      <input id="google-client-secret" name="clientSecret" type="password" ${configured === null && html`required`} autocomplete="new-password" placeholder="${configured ? "set, leave empty to keep it" : ""}" />
+      <label for="google-client-services">People can connect</label>
+      <select id="google-client-services" name="services" required>
+        <option value="Calendar">Calendar only</option>
+        <option value="Calendar,Mail" ${configured?.services.length === 2 && html`selected`}>Calendar and mail</option>
+      </select>
+      <button type="submit" class="button primary">Save Google client</button>
+    </form>
+    ${configured && actionForm("ClearGoogleClient", operatorEmail, "Remove Google client", true)}
   </section>`;
 };
 
@@ -224,7 +252,8 @@ const mailSection = (
 export const adminPage = (
   operatorEmail: string,
   users: readonly AdminUser[],
-  classification: ClassificationRead,
+  classification: Loaded<ClassificationView>,
+  googleClient: Loaded<GoogleClientView>,
   tenants: readonly AdminTenant[],
   restorable: readonly string[],
   isOperator: (email: string) => boolean,
@@ -259,7 +288,12 @@ export const adminPage = (
     ${
       classification.ok
         ? classificationSection(operatorEmail, classification.view)
-        : classificationFailure(classification.message)
+        : loadFailure("Classifier default", "classifier default", classification.message)
+    }
+    ${
+      googleClient.ok
+        ? googleClientSection(operatorEmail, googleClient.view)
+        : loadFailure("Google client", "Google client", googleClient.message)
     }
     <section class="card">
       <h2>Tenant classifiers</h2>

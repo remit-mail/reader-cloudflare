@@ -10,6 +10,7 @@ import {
   classificationWrites,
   createUser,
   fromAddress,
+  googleClients,
   mailDeps,
   mailRestores,
   mailsTo,
@@ -501,6 +502,70 @@ describe("admin step-up", () => {
     expect(message).toContain("Stop here");
     expect(message).toContain("People: 3, counted: 2, missing: 1.");
     expect(message).toContain("app: empty accounts: 4");
+  });
+
+  it("takes the Google client only on a fresh proof, and never shows or logs its secret", async () => {
+    const written = (["log", "info", "warn", "error"] as const).map((level) =>
+      vi.spyOn(console, level),
+    );
+    const googleClient = {
+      clientId: "example.apps.googleusercontent.com",
+      clientSecret: "the-secret-of-the-google-client",
+      services: ["Calendar", "Mail"],
+    };
+    const save = async (at: number, body: object, proof?: string) => {
+      vi.setSystemTime(at * STEP_MS + 10_000);
+      const adminChallengeId = await openTotpChallenge(operator, "SetGoogleClient", OPERATOR);
+      return call("/app/admin/action", {
+        cookie: operator.cookie,
+        body: {
+          adminChallengeId,
+          action: "SetGoogleClient",
+          targetEmail: OPERATOR,
+          totpCode: proof ?? (await totpCode(at)),
+          googleClient: body,
+        },
+      });
+    };
+    const audited = (event: string, outcome: string) =>
+      count(
+        "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND event = ? AND outcome = ? AND at >= ?",
+        OPERATOR,
+        event,
+        outcome,
+        step * STEP_MS,
+      );
+    try {
+      expect((await challenge(operator, "SetGoogleClient", alice)).status).toBe(403);
+      const wrong = (await totpCode(step)) === "000000" ? "111111" : "000000";
+      expect((await save(step, googleClient, wrong)).status).toBe(403);
+      expect(googleClients).toEqual([]);
+
+      const refused = await save(step, { ...googleClient, clientSecret: "" });
+      expect(refused.status).toBe(400);
+      const saved = await save(step + 1, googleClient);
+      expect(saved.status).toBe(200);
+      expect(googleClients).toEqual([googleClient]);
+      expect(await audited("GoogleClientSet", "Succeeded")).toBe(1);
+
+      const page = await (await call("/admin", { cookie: operator.cookie })).text();
+      expect(page).toContain(googleClient.clientId);
+      const audit = await (await call("/admin/audit?days=1", { cookie: operator.cookie })).text();
+      const lines = JSON.stringify(written.map((spy) => spy.mock.calls));
+      for (const seen of [await refused.text(), await saved.text(), page, audit, lines]) {
+        expect(seen).not.toContain(googleClient.clientSecret);
+      }
+
+      vi.setSystemTime((step + 2) * STEP_MS + 10_000);
+      const id = await openTotpChallenge(operator, "ClearGoogleClient", OPERATOR);
+      const code = await totpCode(step + 2);
+      expect((await act(operator, id, "ClearGoogleClient", OPERATOR, code)).status).toBe(200);
+      expect(googleClients).toEqual([]);
+      expect(await audited("GoogleClientCleared", "Succeeded")).toBe(1);
+    } finally {
+      googleClients.splice(0);
+      for (const spy of written) spy.mockRestore();
+    }
   });
 
   it("revokes a pending invite so it neither redeems nor renews", async () => {

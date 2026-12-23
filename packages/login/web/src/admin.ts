@@ -85,8 +85,18 @@ const proofFor = async (
   return code ? { totpCode: code.trim() } : null;
 };
 
+const googleClientOf = (form: HTMLFormElement): Record<string, unknown> => {
+  const data = new FormData(form);
+  return {
+    clientId: String(data.get("clientId")).trim(),
+    clientSecret: String(data.get("clientSecret")).trim(),
+    services: String(data.get("services")).split(","),
+  };
+};
+
 const settingsOf = (form: HTMLFormElement): Record<string, unknown> => {
   if (form.dataset.action === "RestoreMail") return { moment: new FormData(form).get("moment") };
+  if (form.dataset.action === "SetGoogleClient") return { googleClient: googleClientOf(form) };
   if (
     form.dataset.action !== "SetClassification" &&
     form.dataset.action !== "SetTenantClassification"
@@ -130,12 +140,15 @@ const runAction = async (form: HTMLFormElement): Promise<void> => {
     ...proof,
     ...settingsOf(form),
   });
-  remember({
-    tone: done.status === 200 ? "ok" : "danger",
-    message: messageOf(done.body, done.status),
-  });
-  // The browser would scroll back down to the form, past the answer, which shows once.
-  history.scrollRestoration = "manual";
+  if (done.status !== 200) {
+    // No reload: what was filled in stays, because Google shows a client secret only once.
+    showFlash({ tone: "danger", message: messageOf(done.body, done.status) });
+    return;
+  }
+  const answer = done.body.message;
+  if (typeof answer === "string") remember({ tone: "ok", message: answer });
+  // The browser scrolls back down to the form. An answer shows once, at the top, so stay there.
+  history.scrollRestoration = typeof answer === "string" ? "manual" : "auto";
   window.location.reload();
 };
 
