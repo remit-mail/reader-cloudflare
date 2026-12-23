@@ -4,11 +4,10 @@ import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { personSettingsRoute, serveUserRequest } from "../../src/api/serve";
 import type { Env } from "../../src/env";
+import { TenantMail as ProductionTenantMail } from "../../src/mail/tenant-mail";
 import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
 import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
 import { classificationDefaultStore } from "../../src/operator-settings";
-
-export { TenantMail } from "../../src/mail/tenant-mail";
 
 interface TestEnv {
   readonly DB: D1Database;
@@ -59,6 +58,18 @@ const login = {
     }
   },
 };
+
+/** The production object, on the bindings a local Worker cannot declare. */
+export class TenantMail extends ProductionTenantMail {
+  constructor(ctx: DurableObjectState, env: TestEnv) {
+    super(ctx, {
+      ...env,
+      ...workerEnv(env),
+      PUBLIC_ORIGIN: "http://localhost",
+      LOGIN_OPERATOR: login,
+    } as unknown as Env);
+  }
+}
 
 const settingsClient = (accountConfigIds: string[]) => ({
   accountSetting: { get: async () => undefined, getMany: async () => [] },
