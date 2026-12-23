@@ -26,6 +26,9 @@ const mailsSent = async (): Promise<number> => (await mailServer("GET")).mails;
 
 const DEAD_LETTERS = "test-dlq";
 
+const outboxRows = ({ sql }: DurableObjectStorage): number =>
+  Number(sql.exec("SELECT count(*) AS n FROM outbox_message").one().n);
+
 /** What the app shows as "May have been sent". */
 const MAY_HAVE_BEEN_SENT = {
   status: "unfiled",
@@ -44,12 +47,12 @@ const person = async (tenantId: string) => {
   const queue = { send: async (job: QueueEnvelope) => void jobs.push(job) };
   const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
   const inObject = <T>(
-    work: (mail: TenantRepositories, state: DurableObjectState) => T | Promise<T>,
+    work: (mail: TenantRepositories, state: DurableObjectState, env: object) => T | Promise<T>,
   ): Promise<T> =>
     runInDurableObject(stub(), (object: TenantMail, state) => {
       const inside = object as unknown as { env: object; mail: TenantRepositories };
       Object.assign(inside.env, { SYNC: queue, SMTP_QUEUE: queue, MUTATION_QUEUE: queue });
-      return work(inside.mail, state);
+      return work(inside.mail, state, inside.env);
     });
   const identity: UserIdentity = {
     kind: "user",
@@ -280,6 +283,88 @@ it("sends what the person sends after the database went back, also before anybod
     expect(await owner.mail(id)).toMatchObject({ status: "sent" });
   }
   expect(await mailsSent()).toBe(2);
+});
+
+it.each(["test-smtp", DEAD_LETTERS])(
+  "knows that it went back, also when a second restore is armed before anybody checked the first: %s",
+  async (queue) => {
+    const owner = await person(`second-${queue}`);
+    const id = await owner.writeAndSend();
+    const moment = await owner.remember();
+    const job = owner.jobOf(id);
+    expect(await owner.deliver(job)).toBe("Acked");
+    const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+    await stub().armRestore(owner.tenantId, { kind: "Bookmark", bookmark: moment });
+    await stub()
+      .restart()
+      .catch(() => {});
+
+    await stub().armRestore(owner.tenantId, { kind: "Bookmark", bookmark: moment });
+
+    expect(await owner.deliver(job, 1, queue)).toBe("Acked");
+    expect(await mailsSent()).toBe(1);
+    expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
+  },
+);
+
+it("stores nothing when it cannot check at its start, and does not ask again once it has", async () => {
+  const owner = await person("no-answer");
+  const bucket = env.MAIL;
+  const down = { get: () => Promise.reject(new Error("R2 is down")) };
+  const answers = (mail: object) =>
+    owner.inObject((_, __, inside) => void Object.assign(inside, { MAIL: mail }));
+  await env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId))
+    .restart()
+    .catch(() => {});
+
+  await answers(down);
+  await expect(owner.writeAndSend()).rejects.toThrow();
+  expect(await owner.inObject((_, { storage }) => outboxRows(storage))).toBe(0);
+
+  await answers(bucket);
+  await owner.writeDraft();
+  await answers(down);
+  const id = await owner.writeAndSend();
+  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+});
+
+it("gives the undo bookmark when a restore did not finish, because it can still happen", async () => {
+  const owner = await person("unfinished");
+  const before = await owner.writeDraft();
+  const moment = await owner.remember();
+  const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+  const withStub = (calls: object) =>
+    ({
+      TENANT_MAIL: {
+        idFromName: () => owner.tenantId,
+        get: () => ({
+          armRestore: (...args: Parameters<typeof stub.armRestore>) => stub.armRestore(...args),
+          checkRestore: (...args: Parameters<typeof stub.checkRestore>) =>
+            stub.checkRestore(...args),
+          restart: async () => {},
+          ...calls,
+        }),
+      },
+    }) as unknown as Env;
+
+  const unfinished = await restoreMail(withStub({}), owner.tenantId, moment);
+  expect(unfinished).toMatchObject({
+    ok: false,
+    armed: true,
+    message: expect.stringMatching(/can still happen by itself[\s\S]*\d{8}-0{8}-0{8}-0{32}/),
+  });
+  const unknown = await restoreMail(
+    withStub({ checkRestore: () => Promise.reject(new Error("R2 is down")) }),
+    owner.tenantId,
+    moment,
+  );
+  expect(unknown).toMatchObject({ ok: false, armed: true });
+
+  const after = await owner.writeDraft();
+  await stub.restart().catch(() => {});
+  expect(await owner.mail(before)).toMatchObject({ status: "draft" });
+  await expect(owner.mail(after)).rejects.toThrow("not_found");
 });
 
 it("leaves a mail alone while a restore is armed but has not happened", async () => {

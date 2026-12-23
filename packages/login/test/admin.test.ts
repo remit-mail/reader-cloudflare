@@ -5,6 +5,7 @@ import { configOf } from "../src/config";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
+  CUT_OFF,
   call,
   classificationClears,
   classificationWrites,
@@ -24,6 +25,7 @@ import {
   tenantClassificationWrites,
   testEnv,
   totpCode,
+  UNFINISHED,
   uniqueEmail,
 } from "./helpers";
 
@@ -466,6 +468,8 @@ describe("admin step-up", () => {
       expect(mailRestores).toHaveLength(restores + 2);
       expect((await restore(alice, step + 3)).status).toBe(400);
       expect((await restore(bob, step + 4, moment)).status).toBe(404);
+      expect((await restore(alice, step + 5, UNFINISHED)).status).toBe(502);
+      await expect(restore(alice, step + 6, CUT_OFF)).rejects.toThrow("cut off");
       const audited = (email: string, outcome: string) =>
         count(
           "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND email = ? AND event = 'MailRestored' AND outcome = ?",
@@ -473,7 +477,8 @@ describe("admin step-up", () => {
           email,
           outcome,
         );
-      expect(await audited(alice, "Succeeded")).toBe(1);
+      // One line for each restore that was started, and one more for the moment that was refused.
+      expect(await audited(alice, "Succeeded")).toBe(4);
       expect(await audited(alice, "Refused")).toBe(1);
       expect(await audited(OTHER_OPERATOR, "Refused")).toBe(1);
     } finally {

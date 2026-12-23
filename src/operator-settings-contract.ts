@@ -41,7 +41,12 @@ export type MailRestore =
       readonly stoppedMails: number;
       readonly migrationsRunAgain: readonly string[];
     }
-  | { readonly ok: false; readonly message: string };
+  | {
+      readonly ok: false;
+      /** The restore was started and did not finish. It can still happen. */
+      readonly armed: boolean;
+      readonly message: string;
+    };
 
 export interface StepCount {
   readonly step: string;

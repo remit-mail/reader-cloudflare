@@ -1,6 +1,7 @@
 import type { Env } from "./env";
+import { errorKindOf, messageOf } from "./error-kind";
 import { log, withLogContext } from "./log";
-import type { RestorePoint } from "./mail/restore";
+import type { RestoreCheck, RestorePoint } from "./mail/restore";
 import type { MailRestore } from "./operator-settings-contract";
 import { tenantMail } from "./stubs";
 
@@ -8,7 +9,7 @@ const HISTORY_MS = 30 * 24 * 60 * 60_000;
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 const BOOKMARK = /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}$/;
 
-const refused = (message: string): MailRestore => ({ ok: false, message });
+const refused = (message: string): MailRestore => ({ ok: false, armed: false, message });
 
 const pointOf = (moment: string): RestorePoint | undefined => {
   if (BOOKMARK.test(moment)) return { kind: "Bookmark", bookmark: moment };
@@ -41,10 +42,28 @@ export const restoreMail = async (
     await tenantMail(env, tenantId)
       .restart()
       .catch(() => {});
-    const check = await tenantMail(env, tenantId).checkRestore(tenantId, attempt, startedAt);
+    const check = await tenantMail(env, tenantId)
+      .checkRestore(tenantId, attempt, startedAt)
+      .catch((error: unknown): RestoreCheck => {
+        // The restore is armed and may have happened, so the answer still has to hold the way back.
+        log.error("mail restore check failed", {
+          event: "mail.restore",
+          errorKind: errorKindOf(error),
+          error: messageOf(error),
+        });
+        return { putBack: false };
+      });
     log.info("mail restore checked", { event: "mail.restore", undoBookmark, ...check });
     if (!check.putBack) {
-      return refused("The mail was not put back. Start it again right away.");
+      return {
+        ok: false,
+        armed: true,
+        message: [
+          "The restore did not finish. It can still happen by itself, the next time this mail database starts. Start it again right away.",
+          `Keep this bookmark, also when you start it again. As the moment, it brings back the mail as it was before, within 30 days: ${undoBookmark}`,
+          "This page shows it once.",
+        ].join("\n"),
+      };
     }
     const { stoppedMails, migrationsRunAgain } = check;
     return { ok: true, bookmark, undoBookmark, stoppedMails, migrationsRunAgain };
