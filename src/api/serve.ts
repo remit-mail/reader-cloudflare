@@ -1,6 +1,7 @@
 import type { RemitClient } from "@remit/backend/client";
 import { handlers, publicHandlers } from "@remit/backend/handlers";
 import {
+  type AccessLine,
   type ApiRegistry,
   type HandlerIdentity,
   serveApi,
@@ -103,6 +104,7 @@ export const serveRequest = (
   operator: boolean,
   client: RemitClient,
   correlationId: string,
+  accessLine: AccessLine,
 ): Promise<Response> => {
   const url = new URL(request.url);
   url.pathname = url.pathname.slice(API_ROOT.length);
@@ -110,6 +112,7 @@ export const serveRequest = (
     new Request(url, request),
     {
       config: apiConfig,
+      accessLine,
       client: async () => client,
       identity: async () => identity,
       operator: async () => operator,
@@ -132,9 +135,10 @@ export const serveUserRequest = async (
   correlationId: string,
   call: OperatorCall,
   partitionKey: string,
+  accessLine: AccessLine,
 ): Promise<Response> => {
   const response = withPartition(
-    await serveRequest(request, identity, operator, client, correlationId),
+    await serveRequest(request, identity, operator, client, correlationId, accessLine),
     partitionKey,
   );
   if (!operator) return response;

@@ -9,7 +9,7 @@ import { createClient } from "@remit/api-http-client/client/index.js";
 import type { UpdateUserSettingsInput, UserSettingsResponse } from "@remit/api-openapi-types";
 import type { RemitClient } from "@remit/backend/client";
 import { createRemitClient } from "@remit/backend/create-remit-client";
-import type { UserIdentity } from "@remit/backend/serve";
+import type { AccessLine, UserIdentity } from "@remit/backend/serve";
 import {
   clearClassificationProviderFor,
   readUserSettings,
@@ -256,6 +256,7 @@ export class TenantMail extends DurableObject<Env> {
     operator: boolean,
     mailTenantId: string,
     correlationId: string,
+    accessLine: AccessLine,
   ): Promise<Response> {
     return withLogContext({ correlationId, tenantId: identity.sub }, () =>
       served(async () => {
@@ -277,6 +278,7 @@ export class TenantMail extends DurableObject<Env> {
             mailTenantId,
             correlationId,
             identity.email,
+            accessLine,
           );
         }
         if (route.tenantId === mailTenantId) {
@@ -287,6 +289,7 @@ export class TenantMail extends DurableObject<Env> {
             mailTenantId,
             correlationId,
             route.email,
+            accessLine,
           );
         }
         const person = this.env.TENANT_MAIL.get(this.env.TENANT_MAIL.idFromName(route.tenantId));
@@ -297,6 +300,7 @@ export class TenantMail extends DurableObject<Env> {
           route.tenantId,
           correlationId,
           route.email,
+          accessLine,
         );
         tally(tenantWorkOf(response)?.tenantD1Queries ?? 0);
         return response;
@@ -311,10 +315,19 @@ export class TenantMail extends DurableObject<Env> {
     mailTenantId: string,
     correlationId: string,
     personEmail: string,
+    accessLine: AccessLine,
   ): Promise<Response> {
     return withLogContext({ correlationId, tenantId: identity.sub }, () =>
       served(() =>
-        this.serveTenant(request, identity, operator, mailTenantId, correlationId, personEmail),
+        this.serveTenant(
+          request,
+          identity,
+          operator,
+          mailTenantId,
+          correlationId,
+          personEmail,
+          accessLine,
+        ),
       ),
     );
   }
@@ -326,6 +339,7 @@ export class TenantMail extends DurableObject<Env> {
     mailTenantId: string,
     correlationId: string,
     targetEmail: string,
+    accessLine: AccessLine,
   ): Promise<Response> {
     await this.bootstrap(mailTenantId);
     return serveUserRequest(
@@ -336,6 +350,7 @@ export class TenantMail extends DurableObject<Env> {
       correlationId,
       { login: this.env.LOGIN_OPERATOR, targetEmail },
       deriveAccountConfigId(mailTenantId),
+      accessLine,
     );
   }
 
@@ -417,6 +432,7 @@ export class TenantMail extends DurableObject<Env> {
           false,
           (await this.compose(tenantId)).client,
           correlationId,
+          "Host",
         ),
       ),
     );
@@ -595,6 +611,7 @@ export class TenantMail extends DurableObject<Env> {
           operator,
           userId,
           correlationId,
+          "Backend",
         ),
     });
   }
