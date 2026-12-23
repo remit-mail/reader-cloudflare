@@ -24,8 +24,12 @@ export type RestoreCheck =
 
 interface Restored {
   readonly attempt: string;
+  readonly at: number;
   readonly stoppedMails: number;
 }
+
+/** How long Cloudflare keeps the moments a database can go back to. */
+export const HISTORY_MS = 30 * 24 * 60 * 60_000;
 
 const ATTEMPT_KEY = "restoreAttempt";
 const RESTORED_KEY = "restored";
@@ -44,6 +48,15 @@ const restoredOf = ({ kv }: DurableObjectStorage): Restored | undefined =>
 /** The restore this database last went through, stamped on every job that sends a mail. */
 export const lastRestoreOf = (storage: DurableObjectStorage): string | undefined =>
   restoredOf(storage)?.attempt;
+
+/**
+ * Whether the last restore can still be undone. Until then a draft file without a
+ * row here may belong to a draft that the undo brings back.
+ */
+export const canUndoRestore = (storage: DurableObjectStorage): boolean => {
+  const restored = restoredOf(storage);
+  return restored !== undefined && Date.now() < restored.at + HISTORY_MS;
+};
 
 export const armRestore = async (
   storage: DurableObjectStorage,
@@ -88,7 +101,11 @@ export const stopWaitingMails = async (
       )
       .returning({ outboxMessageId: outboxMessages.outboxMessageId })
       .all();
-    storage.kv.put<Restored>(RESTORED_KEY, { attempt: marker, stoppedMails: stopped.length });
+    storage.kv.put<Restored>(RESTORED_KEY, {
+      attempt: marker,
+      at: Date.now(),
+      stoppedMails: stopped.length,
+    });
   });
 };
 

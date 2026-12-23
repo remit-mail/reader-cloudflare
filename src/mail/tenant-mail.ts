@@ -92,6 +92,7 @@ import { metered, meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
 import {
   armRestore,
+  canUndoRestore,
   checkRestore,
   lastRestoreOf,
   type PreparedRestore,
@@ -537,7 +538,12 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const composed = await this.compose(tenantId);
-      return schedulerTick(composed.client, composed.process, now);
+      return schedulerTick(
+        composed.client,
+        composed.process,
+        now,
+        canUndoRestore(this.ctx.storage),
+      );
     });
   }
 

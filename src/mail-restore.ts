@@ -1,11 +1,10 @@
 import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import { log, withLogContext } from "./log";
-import type { RestorePoint } from "./mail/restore";
+import { HISTORY_MS, type RestorePoint } from "./mail/restore";
 import type { MailRestore } from "./operator-settings-contract";
 import { tenantMail } from "./stubs";
 
-const HISTORY_MS = 30 * 24 * 60 * 60_000;
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 const BOOKMARK = /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}$/;
 

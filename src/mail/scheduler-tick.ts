@@ -15,6 +15,7 @@ export const schedulerTick = (
   client: RemitClient,
   context: ProcessContext,
   now: number,
+  keepsDraftFiles: boolean,
 ): Promise<SchedulerTickResult> => {
   const emit = createEmitEvent({
     queues: context.queues,
@@ -28,7 +29,7 @@ export const schedulerTick = (
     offlineIntervalMs: DEFAULT_OFFLINE_INTERVAL_MS,
     tickIntervalMs: TICK_INTERVAL_MS,
     now,
-    sweepAttachments: buildAttachmentSweep(client, context.log),
+    ...(!keepsDraftFiles && { sweepAttachments: buildAttachmentSweep(client, context.log) }),
     redriveStrandedPlacements: (account, tickNow) =>
       redriveStrandedPlacements({ client, emit, log: context.log }, account, tickNow),
   });

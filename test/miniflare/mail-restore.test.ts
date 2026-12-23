@@ -7,6 +7,7 @@ import {
 import { env as testEnv } from "cloudflare:workers";
 import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
+import { buildOutboxAttachmentPrefix, UPLOAD_ROUTE_PREFIX } from "@remit/storage-service";
 import { expect, inject, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
@@ -74,26 +75,29 @@ const person = async (tenantId: string) => {
       "mail-restore",
       "Host",
     );
-    if (!response.ok) throw new Error(`${method} ${path}: ${await response.text()}`);
-    return response.json();
+    const text = await response.text();
+    if (!response.ok) throw new Error(`${method} ${path}: ${text}`);
+    return JSON.parse(text || "null");
   };
 
   await mailServer("POST", "/reset");
   await mailServer("POST", "/answer");
-  const { accountId } = await api<{ accountId: string }>("POST", "/accounts", {
-    email: identity.email,
-    username: identity.email,
-    password: "password",
-    imapHost: "127.0.0.1",
-    imapPort: 1,
-    imapTls: false,
-    imapStartTls: false,
-    smtpEnabled: true,
-    smtpHost: "127.0.0.1",
-    smtpPort,
-    smtpTls: false,
-    smtpStartTls: false,
-  });
+  const connect = (email: string) =>
+    api<{ accountId: string }>("POST", "/accounts", {
+      email,
+      username: email,
+      password: "password",
+      imapHost: "127.0.0.1",
+      imapPort: 1,
+      imapTls: false,
+      imapStartTls: false,
+      smtpEnabled: true,
+      smtpHost: "127.0.0.1",
+      smtpPort,
+      smtpTls: false,
+      smtpStartTls: false,
+    });
+  const { accountId } = await connect(identity.email);
 
   const write = async (sendImmediately: boolean): Promise<string> => {
     const { outboxMessageId } = await api<{ outboxMessageId: string }>("POST", "/outbox", {
@@ -115,6 +119,9 @@ const person = async (tenantId: string) => {
 
   return {
     tenantId,
+    accountId,
+    api,
+    connect,
     inObject,
     jobOf,
     writeDraft: () => write(false),
@@ -433,6 +440,116 @@ it("sets the alarm, and says that nothing was put back when the object did not g
 
   expect(await stub.checkRestore(owner.tenantId, attempt, Date.now())).toEqual({ putBack: false });
   expect(setAlarm).toHaveBeenCalledOnce();
+});
+
+interface DraftWithFiles {
+  readonly outboxMessageId: string;
+  readonly attachments: readonly { readonly contentUrl: string }[];
+}
+
+const FILE = "the file of the draft";
+
+/** Someone with a draft on their first account, and a second account it can move to. */
+const mover = async (tenantId: string) => {
+  const owner = await person(tenantId);
+  const second = await owner.connect(`${tenantId}-second@remit.test`);
+  const id = await owner.writeDraft();
+  return {
+    ...owner,
+    id,
+    attach: async () => {
+      const path = `/outbox/${id}/attachments`;
+      const { outboxAttachmentId, uploadUrl } = await owner.api<{
+        outboxAttachmentId: string;
+        uploadUrl: string;
+      }>("POST", path, { filename: "a.txt", contentType: "text/plain", sizeBytes: FILE.length });
+      await env.MAIL.put(new URL(uploadUrl).pathname.replace(UPLOAD_ROUTE_PREFIX, ""), FILE);
+      await owner.api("POST", `${path}/${outboxAttachmentId}/complete`);
+    },
+    move: async () =>
+      (await owner.api<DraftWithFiles>("PATCH", `/outbox/${id}`, { accountId: second.accountId }))
+        .outboxMessageId,
+    files: async (draft: string) => {
+      const { attachments } = await owner.api<DraftWithFiles>("GET", `/outbox/${draft}`);
+      return Promise.all(
+        attachments.map(async ({ contentUrl }) => {
+          const key = new URL(contentUrl, "http://localhost").pathname.replace("/content/", "");
+          return (await env.MAIL.get(key))?.text();
+        }),
+      );
+    },
+    filesOf: (draft: string, accountId = second.accountId) =>
+      buildOutboxAttachmentPrefix(deriveAccountConfigId(tenantId), accountId, draft),
+    sweep: async () => {
+      await owner.inObject(() => {});
+      expect(await everyTick(tenantId)).toMatchObject({ sweepFailed: 0 });
+    },
+  };
+};
+
+it("puts a draft that moved to another account back with its file, and so does the undo", async () => {
+  const owner = await mover("moved");
+  await owner.attach();
+  const moment = await owner.remember();
+  const moved = await owner.move();
+  await owner.sweep();
+
+  const { undoBookmark } = await owner.restore(moment);
+  await expect(owner.mail(moved)).rejects.toThrow("not_found");
+  await owner.sweep();
+  expect(await owner.files(owner.id)).toEqual([FILE]);
+
+  await owner.restore(undoBookmark);
+  await expect(owner.mail(owner.id)).rejects.toThrow("not_found");
+  await owner.sweep();
+  expect(await owner.files(moved)).toEqual([FILE]);
+  await owner.send(moved);
+  expect(await owner.deliver(owner.jobOf(moved))).toBe("Acked");
+  expect(await owner.mail(moved)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(1);
+});
+
+it("keeps the file of a draft that only the undo brings back, for as long as the undo works", async () => {
+  const owner = await mover("file-for-undo");
+  const moment = await owner.remember();
+  await owner.attach();
+  const moved = await owner.move();
+  const { undoBookmark } = await owner.restore(moment);
+  await owner.api("DELETE", `/outbox/${owner.id}`);
+  await owner.sweep();
+
+  await owner.restore(undoBookmark);
+  expect(await owner.files(moved)).toEqual([FILE]);
+
+  await owner.restore(moment);
+  const files = async () => (await env.MAIL.list({ prefix: owner.filesOf(moved) })).objects.length;
+  await owner.sweep();
+  expect(await files()).toBe(1);
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31 * 24 * 60 * 60_000 });
+  await owner.sweep().finally(() => vi.useRealTimers());
+  expect(await files()).toBe(0);
+});
+
+it("never sends a moved draft without its file when its first account came back without files", async () => {
+  const owner = await mover("first-removed");
+  await owner.attach();
+  const moment = await owner.remember();
+  const moved = await owner.move();
+  // What the clean-up of a removed account leaves in storage: nothing.
+  const { objects } = await env.MAIL.list({ prefix: owner.filesOf(owner.id, owner.accountId) });
+  await env.MAIL.delete(objects.map(({ key }) => key));
+
+  const { undoBookmark } = await owner.restore(moment);
+  await owner.send(owner.id);
+  expect(await owner.deliver(owner.jobOf(owner.id), attemptsOn("smtp"))).toBe("Acked");
+  expect(await owner.mail(owner.id)).toMatchObject({
+    status: "failed",
+    lastError: expect.stringContaining("a.txt"),
+  });
+  expect(await mailsSent()).toBe(0);
+
+  await owner.restore(undoBookmark);
+  expect(await owner.files(moved)).toEqual([FILE]);
 });
 
 it("refuses a moment that is no UTC time in the last 30 days", async () => {
