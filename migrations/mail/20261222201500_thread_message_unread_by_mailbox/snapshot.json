@@ -2,9 +2,7 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "68512427-f7f4-412a-851c-9e5a24299f03",
-  "prevIds": [
-    "fb7ffd80-007a-4ce0-907d-417fdcaeec62"
-  ],
+  "prevIds": ["fb7ffd80-007a-4ce0-907d-417fdcaeec62"],
   "ddl": [
     {
       "name": "address",
@@ -4619,284 +4617,217 @@
     {
       "table": "calendar_suggestion",
       "name": "calendar_suggestion_pk",
-      "columns": [
-        "account_config_id",
-        "suggestion_id"
-      ],
+      "columns": ["account_config_id", "suggestion_id"],
       "nameExplicit": true,
       "entityType": "pks"
     },
     {
       "table": "mailbox_lock",
       "name": "mailbox_lock_pk",
-      "columns": [
-        "mailbox_id",
-        "event_name"
-      ],
+      "columns": ["mailbox_id", "event_name"],
       "nameExplicit": true,
       "entityType": "pks"
     },
     {
       "table": "message_flag_push",
       "name": "message_flag_push_pk",
-      "columns": [
-        "message_id",
-        "flag_name"
-      ],
+      "columns": ["message_id", "flag_name"],
       "nameExplicit": true,
       "entityType": "pks"
     },
     {
       "table": "sender_signer_standing",
       "name": "sender_signer_standing_pk",
-      "columns": [
-        "account_config_id",
-        "sender_key",
-        "signer_domain"
-      ],
+      "columns": ["account_config_id", "sender_key", "signer_domain"],
       "nameExplicit": true,
       "entityType": "pks"
     },
     {
       "table": "address",
       "name": "address_pk",
-      "columns": [
-        "address_id"
-      ],
+      "columns": ["address_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "body_part_parameter",
       "name": "body_part_parameter_pk",
-      "columns": [
-        "body_part_parameter_id"
-      ],
+      "columns": ["body_part_parameter_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "body_part",
       "name": "body_part_pk",
-      "columns": [
-        "body_part_id"
-      ],
+      "columns": ["body_part_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "body_structure_refetch",
       "name": "body_structure_refetch_pk",
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "domain_registration",
       "name": "domain_registration_pk",
-      "columns": [
-        "domain_registration_id"
-      ],
+      "columns": ["domain_registration_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "envelope_address",
       "name": "envelope_address_pk",
-      "columns": [
-        "envelope_address_id"
-      ],
+      "columns": ["envelope_address_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "envelope",
       "name": "envelope_pk",
-      "columns": [
-        "envelope_id"
-      ],
+      "columns": ["envelope_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "junk_rescue",
       "name": "junk_rescue_pk",
-      "columns": [
-        "junk_rescue_id"
-      ],
+      "columns": ["junk_rescue_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "label_mailbox",
       "name": "label_mailbox_pk",
-      "columns": [
-        "label_mailbox_id"
-      ],
+      "columns": ["label_mailbox_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "mailbox_attribute_entry",
       "name": "mailbox_attribute_entry_pk",
-      "columns": [
-        "mailbox_attribute_id"
-      ],
+      "columns": ["mailbox_attribute_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "mailbox_flag",
       "name": "mailbox_flag_pk",
-      "columns": [
-        "mailbox_flag_id"
-      ],
+      "columns": ["mailbox_flag_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "mailbox_special_use_entry",
       "name": "mailbox_special_use_entry_pk",
-      "columns": [
-        "mailbox_special_use_id"
-      ],
+      "columns": ["mailbox_special_use_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "mailbox",
       "name": "mailbox_pk",
-      "columns": [
-        "mailbox_id"
-      ],
+      "columns": ["mailbox_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "message_flag",
       "name": "message_flag_pk",
-      "columns": [
-        "message_flag_id"
-      ],
+      "columns": ["message_flag_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "message_label",
       "name": "message_label_pk",
-      "columns": [
-        "message_label_id"
-      ],
+      "columns": ["message_label_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "message_placement_move",
       "name": "message_placement_move_pk",
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "message",
       "name": "message_pk",
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "message_reference",
       "name": "message_reference_pk",
-      "columns": [
-        "message_reference_id"
-      ],
+      "columns": ["message_reference_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "message_search_text",
       "name": "message_search_text_pk",
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "organize_job_request",
       "name": "organize_job_request_pk",
-      "columns": [
-        "organize_job_id"
-      ],
+      "columns": ["organize_job_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "outbox_attachment",
       "name": "outbox_attachment_pk",
-      "columns": [
-        "outbox_attachment_id"
-      ],
+      "columns": ["outbox_attachment_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "outbox_message",
       "name": "outbox_message_pk",
-      "columns": [
-        "outbox_message_id"
-      ],
+      "columns": ["outbox_message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "outbox_scheduling_part",
       "name": "outbox_scheduling_part_pk",
-      "columns": [
-        "outbox_message_id"
-      ],
+      "columns": ["outbox_message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "quarantine",
       "name": "quarantine_pk",
-      "columns": [
-        "quarantine_id"
-      ],
+      "columns": ["quarantine_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "raw_message_storage",
       "name": "raw_message_storage_pk",
-      "columns": [
-        "raw_storage_id"
-      ],
+      "columns": ["raw_storage_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_warning",
       "name": "sync_warning_pk",
-      "columns": [
-        "sync_warning_id"
-      ],
+      "columns": ["sync_warning_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "thread_message",
       "name": "thread_message_pk",
-      "columns": [
-        "thread_message_id"
-      ],
+      "columns": ["thread_message_id"],
       "nameExplicit": false,
       "entityType": "pks"
     }
