@@ -52,7 +52,7 @@ export const recordIdentity = async (
   await recordTenantEmail(binding, tenantId, claimedEmail);
 };
 
-/** Records who asks and returns their tenant, for work that reads that record. */
+/** Records a verified person first, then returns their tenant. */
 export const enrolTenant = async (
   binding: D1Database,
   identity: VerifiedIdentity,

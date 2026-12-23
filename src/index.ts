@@ -14,7 +14,6 @@ import {
   LOGIN_MAIL_PATH,
   MICROSOFT_OAUTH_CALLBACK,
 } from "./api/paths";
-import { needsRecordedTenant } from "./api/serve";
 import { serveClientError } from "./client-error";
 import { commit } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
@@ -232,25 +231,37 @@ const admitted = async (
     log.warn("access denied", { path, reason: result.reason });
     return unauthorized(result.reason);
   }
-  // A client error beacon logs no identity, so its lines carry no tenant.
-  if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId: result.identity.tenantId });
   return answer(result.identity);
 };
 
 const limited = async <Caller extends VerifiedIdentity | Tenant>(
   request: Request,
   env: Env,
+  path: string,
   caller: Caller,
   serve: Serve<Caller>,
 ): Promise<Response> => {
-  const { success } = await env.TENANT_RATE_LIMIT.limit({ key: caller.tenantId });
+  const { tenantId } = caller;
+  // A client error beacon logs no identity, so its lines carry no tenant.
+  if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId });
+  const { success } = await env.TENANT_RATE_LIMIT.limit({ key: tenantId });
   if (!success) return rateLimited(RATE_LIMIT_PERIOD_SECONDS);
   return serve(request, env, caller);
 };
 
-// Records who asks beside the work and answers when both are done, so the
-// work must not depend on that record.
 const authenticated = (
+  request: Request,
+  env: Env,
+  path: string,
+  serve: Serve<Tenant>,
+): Promise<Response> =>
+  admitted(request, env, path, async (identity) =>
+    limited(request, env, path, await enrolTenant(env.DB, identity), serve),
+  );
+
+// Records who asks beside the read and answers when both are done. Only for a
+// read: a write would stay done when the record fails, and a retry repeats it.
+const authenticatedRead = (
   request: Request,
   env: Env,
   path: string,
@@ -258,22 +269,11 @@ const authenticated = (
 ): Promise<Response> =>
   admitted(request, env, path, async (identity) => {
     const recorded = recordIdentity(env.DB, identity);
-    const answered = limited(request, env, tenantOf(identity), serve);
+    const answered = limited(request, env, path, tenantOf(identity), serve);
     await Promise.allSettled([recorded, answered]);
     await recorded;
     return answered;
   });
-
-// For work that reads the record of who asks: it starts once that is written.
-const recordedFirst = (
-  request: Request,
-  env: Env,
-  path: string,
-  serve: Serve<Tenant>,
-): Promise<Response> =>
-  admitted(request, env, path, async (identity) =>
-    limited(request, env, await enrolTenant(env.DB, identity), serve),
-  );
 
 // For a route that touches no storage: it does not record who asks, and its
 // handler gets no Tenant to open a mail object with.
@@ -283,7 +283,7 @@ const verifiedOnly = (
   path: string,
   serve: Serve<VerifiedIdentity>,
 ): Promise<Response> =>
-  admitted(request, env, path, (identity) => limited(request, env, identity, serve));
+  admitted(request, env, path, (identity) => limited(request, env, path, identity, serve));
 
 const servePublic = (request: Request, env: Env, tenantId: string): Promise<Response> => {
   annotateLog({ tenantId });
@@ -331,7 +331,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);
   if (isMcpPagePath(url.pathname)) {
-    return recordedFirst(request, env, url.pathname, serveMcpPage);
+    return authenticated(request, env, url.pathname, serveMcpPage);
   }
   if (url.pathname === "/api/session") {
     const response = await verifiedOnly(
@@ -365,11 +365,11 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     return verifiedOnly(request, env, url.pathname, serveClientError);
   }
   if (url.pathname.startsWith("/api/")) {
-    const serving = needsRecordedTenant(url.pathname) ? recordedFirst : authenticated;
-    return serving(request, env, url.pathname, serveApi);
+    return authenticated(request, env, url.pathname, serveApi);
   }
   if (isContentPath(url.pathname)) {
-    return authenticated(request, env, url.pathname, async (request, env, tenant) =>
+    const serving = request.method === "GET" ? authenticatedRead : authenticated;
+    return serving(request, env, url.pathname, async (request, env, tenant) =>
       withPartition(await serveContent(request, env, tenant), tenant.accountConfigId),
     );
   }
