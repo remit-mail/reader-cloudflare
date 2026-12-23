@@ -9,7 +9,13 @@ export type QueueName = keyof ClientQueues;
 
 export type EventOn<Q extends QueueName> = Parameters<ClientQueues[Q]["send"]>[0]["body"];
 
-export type ReaderEvent = EventOn<QueueName> | WorkerEvent | AccountFinalizeEvent;
+export type CalendarRefresh = Extract<EventOn<"accountFanout">, { type: "CalendarRefresh" }>;
+
+/** The events that go over a queue. A calendar refresh does not: the mail object runs it itself. */
+export type ReaderEvent = Exclude<
+  EventOn<QueueName> | WorkerEvent | AccountFinalizeEvent,
+  CalendarRefresh
+>;
 
 export type ReaderEventType = ReaderEvent["type"];
 
@@ -39,7 +45,6 @@ export const FAMILY_OF = {
   OrganizeJob: "fanout",
   SenderCategoryBackApply: "fanout",
   SenderNeverSpamBackApply: "fanout",
-  CalendarRefresh: "fanout",
 } as const satisfies Record<ReaderEventType, QueueFamily>;
 
 export const MAX_RETRIES = {
