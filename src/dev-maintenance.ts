@@ -1,7 +1,6 @@
 import { requireServiceTenant } from "./access";
 import { REMOVED_MAILBOX_COUNT_PATH } from "./api/paths";
 import type { Env } from "./env";
-import { messageOf } from "./error-kind";
 import { apiError, notFound, unauthorized } from "./http";
 import { log } from "./log";
 import { countRemovedMailboxes } from "./removed-mailboxes/count";
@@ -17,9 +16,5 @@ export const serveDevMaintenance = async (request: Request, env: Env): Promise<R
   if (result.tenant.tenantId !== env.AGENT_TENANT) {
     return apiError(403, "Forbidden", "Only the agent service token runs maintenance on dev");
   }
-  let stoppedBy: string | undefined;
-  const count = await countRemovedMailboxes(env, (error) => {
-    stoppedBy = messageOf(error);
-  });
-  return Response.json({ ...count, stoppedBy });
+  return Response.json(await countRemovedMailboxes(env));
 };

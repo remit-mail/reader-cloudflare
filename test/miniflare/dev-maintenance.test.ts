@@ -1,18 +1,19 @@
 import { env as testEnv } from "cloudflare:workers";
+import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
-import { person } from "../fixtures/mailbox-owner";
+import { personWith } from "../fixtures/person";
 
 const TEAM = "team.example.com";
 const AGENT = "agent.access";
 const COUNT = "/api/dev/removed-mailbox-count";
 
-const base = testEnv as unknown as Env;
+const env = testEnv as unknown as Env;
 const devEnv = {
-  DB: base.DB,
-  MAIL: base.MAIL,
-  TENANT_MAIL: base.TENANT_MAIL,
+  DB: env.DB,
+  MAIL: env.MAIL,
+  TENANT_MAIL: env.TENANT_MAIL,
   ACCESS_TEAM_DOMAIN: TEAM,
   ACCESS_AUD: "app",
   AGENT_TENANT: AGENT,
@@ -86,18 +87,26 @@ it("lets nobody but the agent token on dev count", async () => {
   expect((await count(prodEnv, await agent())).status).toBe(404);
 });
 
-it("counts, and says why it stopped", async () => {
-  const owner = person(AGENT);
-  await owner.enrol();
+it("counts, and answers with the error of a mail database that it cannot read", async () => {
+  const { inObject } = await personWith(AGENT);
+  await env.DB.prepare(
+    "INSERT INTO tenant_key (tenant_id, key_version, wrapped_key, iv) VALUES (?, 1, x'00', x'00')",
+  )
+    .bind(AGENT)
+    .run();
+  expect(await (await count(devEnv, await agent())).json()).toMatchObject({ missing: 1 });
+
+  await env.DB.prepare(
+    "INSERT INTO tenant_account_config (account_config_id, tenant_id) VALUES (?, ?)",
+  )
+    .bind(deriveAccountConfigId(AGENT), AGENT)
+    .run();
   const counted = await count(devEnv, await agent());
   expect(counted.status).toBe(200);
-  const all = await counted.json();
-  expect(all).toMatchObject({ expected: 1, counted: 1, missing: 0 });
-  expect(all).not.toHaveProperty("stoppedBy");
+  expect(await counted.json()).toMatchObject({ expected: 1, counted: 1, missing: 0 });
 
-  await owner.inObject(async (_, { sql }) => sql.exec("DROP TABLE mailbox_flag"));
-  expect(await (await count(devEnv, await agent())).json()).toMatchObject({
-    missing: 1,
-    stoppedBy: expect.stringContaining("no such table: mailbox_flag"),
-  });
+  await inObject((_, { storage }) => storage.sql.exec("DROP TABLE mailbox_flag"));
+  const failed = await count(devEnv, await agent());
+  expect(failed.status).toBe(500);
+  expect(await failed.text()).toContain("no such table: mailbox_flag");
 });

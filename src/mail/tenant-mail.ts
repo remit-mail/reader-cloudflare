@@ -80,6 +80,7 @@ import type {
   ReaderEvent,
 } from "../queue/routing";
 import { attemptsOn } from "../queue/routing";
+import { MAIL_QUERY } from "../removed-mailboxes/count";
 import { purgeContext } from "./account-purge";
 import {
   connectImap,
@@ -527,15 +528,9 @@ export class TenantMail extends DurableObject<Env> {
     });
   }
 
-  /** Runs one SELECT for the operator's count. A statement that writes is rolled back. */
-  readRows(query: string, params: readonly string[]): Record<string, SqlStorageValue>[] {
-    const { storage } = this.ctx;
-    return storage.transactionSync(() => {
-      const cursor = storage.sql.exec(query, ...params);
-      const rows = cursor.toArray();
-      if (cursor.rowsWritten > 0) throw new Error("a count may not write");
-      return rows;
-    });
+  /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
+  countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
+    return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
   }
 
   private async dispatch(

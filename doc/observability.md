@@ -65,7 +65,7 @@ The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` 
 
 ## Count of removed mailboxes
 
-**Count** on `/admin` counts what the clean-up of earlier removed mailboxes would delete. It needs a fresh passkey or code and leaves a line in the audit log there. Its log line `removed mailboxes counted` (event `removed-mailboxes.counted`) holds numbers only: `expected`, `counted` and `missing` people, `unfinished`, `mailsWithoutFolder` (stored mails whose folder is gone, which this clean-up leaves), and for each step `touched`, `existing` and `unknown`. `removed mailboxes count stopped` means that one mail database could not be read; the people after it are in `missing`. Find it with `npm run logs -- 30 "removed mailboxes counted"`.
+**Count** on `/admin` counts what the clean-up of earlier removed mailboxes would delete. It needs a fresh passkey or code and leaves a line in the audit log there. Its log line `removed mailboxes counted` (event `removed-mailboxes.counted`) holds numbers only: `expected`, `counted` and `missing` people, `unfinished`, `mailsWithoutFolder` (stored mails whose folder is gone, which this clean-up leaves), and for each step `touched`, `existing` and `unknown`. `missing` people have a `tenant_key` and no `tenant_account_config`. Find it with `npm run logs -- 30 "removed mailboxes counted"`. A database that cannot be read fails the whole count: the page says that the login site answered 500, and there is no log line and no audit line. The call that failed is in `npm run logs -- 10` with `outcome` `exception`.
 
 ## Saved queries
 
