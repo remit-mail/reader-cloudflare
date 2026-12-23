@@ -1,8 +1,7 @@
 import { z } from "zod";
 import type {
-  MailRestore,
+  ClassificationInput,
   OperatorSettingsService,
-  RemovedMailboxCount,
 } from "../../../../src/operator-settings-contract";
 import {
   type AdminUser,
@@ -14,7 +13,7 @@ import {
   toResponse,
   type UserState,
 } from "../admin-page";
-import { type AuditEntry, audit, auditRows, auditStatement } from "../audit";
+import { type AuditEntry, auditRows, auditStatement } from "../audit";
 import type { Auth } from "../auth";
 import { addressOf, clearKey, userKey } from "../backoff";
 import { isOperator, type LoginConfig, normalizeEmail } from "../config";
@@ -128,20 +127,13 @@ export const renderAdmin = async (context: AdminContext, request: Request): Prom
     context.settings.listTenantEmails(),
   ]);
   const tenantEmails = new Set(tenantEmailList.map(normalizeEmail));
-  const restorable = users.flatMap(({ userId, email }) =>
-    userId !== null &&
-    tenantEmails.has(normalizeEmail(email)) &&
-    mayRestore(context.config, session.operator, normalizeEmail(email))
-      ? [email]
-      : [],
-  );
   const tenants = users.flatMap(({ userId, email }) =>
     userId === null || !tenantEmails.has(normalizeEmail(email)) || isOperator(context.config, email)
       ? []
       : [{ userId, email }],
   );
   return toResponse(
-    adminPage(session.operator.email, users, classification, tenants, restorable, (email) =>
+    adminPage(session.operator.email, users, classification, tenants, (email) =>
       isOperator(context.config, email),
     ),
   );
@@ -196,15 +188,9 @@ const actionBody = z.object({
       enabled: z.boolean(),
     })
     .optional(),
-  moment: z.string().max(100).optional(),
 });
 
-type ActionInput = Pick<z.infer<typeof actionBody>, "classification" | "moment">;
-
 type TargetCheck = { readonly ok: true } | { readonly ok: false; readonly message: string };
-
-const mayRestore = (config: LoginConfig, operator: Operator, email: string): boolean =>
-  email === operator.email || !isOperator(config, email);
 
 const checkTarget = (
   config: LoginConfig,
@@ -220,7 +206,6 @@ const checkTarget = (
   if (!z.email().safeParse(targetEmail).success) {
     return { ok: false, message: "Enter a valid email address." };
   }
-  if (action === "RestoreMail" && mayRestore(config, operator, targetEmail)) return { ok: true };
   if (action !== "Invite" && isOperator(config, targetEmail)) {
     return {
       ok: false,
@@ -244,8 +229,6 @@ const AUDIT_EVENT: Readonly<Record<AdminAction, AuditEntry["event"]>> = {
   ClearClassification: "ClassificationCleared",
   SetTenantClassification: "ClassificationSet",
   ClearTenantClassification: "ClassificationCleared",
-  RestoreMail: "MailRestored",
-  CountRemovedMailboxes: "RemovedMailboxesCounted",
 };
 
 const refuse = async (
@@ -317,73 +300,17 @@ const userIdOf = (db: D1Database, email: string) =>
     .bind(email)
     .first<{ id: string; banned: number | null }>();
 
-const restoredMessage = (
-  email: string,
-  { undoBookmark, stoppedMails, migrationsRunAgain }: Extract<MailRestore, { ok: true }>,
-): string =>
-  [
-    `The mail of ${email} was put back.`,
-    `To undo it, use this bookmark as the moment, within 30 days: ${undoBookmark}`,
-    "Write the bookmark down now. This page shows it once.",
-    `Mails that were waiting and now say "May have been sent": ${stoppedMails}.`,
-    ...(migrationsRunAgain.length > 0
-      ? [`Migrations that ran again: ${migrationsRunAgain.join(", ")}.`]
-      : []),
-  ].join("\n");
-
-export const countMessage = ({
-  expected,
-  counted,
-  missing,
-  steps,
-  unfinished,
-  mailsWithoutFolder,
-}: RemovedMailboxCount): string => {
-  const clear =
-    missing === 0 && steps.every(({ existing, unknown }) => existing === 0 && unknown === 0);
-  return [
-    clear
-      ? "Nothing in this count belongs to a mailbox that still exists."
-      : "Stop here and write this count down. Not every number that must be 0 is 0.",
-    `People: ${expected}, counted: ${counted}, missing: ${missing}.`,
-    ...steps.map(
-      ({ step, touched, existing, unknown }) =>
-        `${step}: ${touched} (of an existing mailbox: ${existing}, can't tell: ${unknown})`,
-    ),
-    `Removed mailboxes whose folders are still stored: ${unfinished}.`,
-    `Not part of this clean-up: ${mailsWithoutFolder} stored mails have no folder any more.`,
-  ].join("\n");
-};
-
 const runAction = async (
   context: AdminContext,
   operator: Operator,
   action: AdminAction,
   targetEmail: string,
   entry: AuditEntry,
-  { classification, moment }: ActionInput,
+  classification: ClassificationInput | undefined,
 ): Promise<Outcome> => {
   const { db } = context;
   const now = Date.now();
   const audited = auditStatement(db, entry, now);
-  if (action === "RestoreMail") {
-    const target = await userIdOf(db, targetEmail);
-    if (target === null || !(await context.settings.hasTenant(targetEmail)))
-      return { ok: false, status: 404, message: `${targetEmail} has no account.` };
-    // Written first, because a restore that breaks off here can still happen later.
-    await audited.run();
-    const restored = await context.settings.restoreMail(targetEmail, moment ?? "");
-    if (!restored.ok) {
-      if (!restored.armed) await audit(db, { ...entry, outcome: "Refused" });
-      return { ok: false, status: restored.armed ? 502 : 400, message: restored.message };
-    }
-    return { ok: true, message: restoredMessage(targetEmail, restored) };
-  }
-  if (action === "CountRemovedMailboxes") {
-    const count = await context.settings.countRemovedMailboxes();
-    await audited.run();
-    return { ok: true, message: countMessage(count) };
-  }
   if (action === "ClearTenantClassification") {
     const target = await userIdOf(db, targetEmail);
     if (target === null || !(await context.settings.hasTenant(targetEmail)))
@@ -520,7 +447,7 @@ export const runAdminAction = async (
   if (!parsed.success || !isAdminAction(parsed.data.action)) {
     return json(400, { message: "Unknown admin action." });
   }
-  const { adminChallengeId, assertion, totpCode, classification, moment } = parsed.data;
+  const { adminChallengeId, assertion, totpCode, classification } = parsed.data;
   const action = parsed.data.action;
   const targetEmail = normalizeEmail(parsed.data.targetEmail);
   const address = addressOf(request);
@@ -596,7 +523,7 @@ export const runAdminAction = async (
       event: AUDIT_EVENT[action],
       outcome: "Succeeded",
     },
-    { classification, moment },
+    classification,
   );
   if (!outcome.ok) return json(outcome.status, { message: outcome.message });
   return json(200, { message: outcome.message });

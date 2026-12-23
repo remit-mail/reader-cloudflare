@@ -6,8 +6,4 @@ export const MICROSOFT_OAUTH_CALLBACK = `${API_ROOT}/accounts/oauth/microsoft/ca
 
 export const LOGIN_MAIL_PATH = `${API_ROOT}/dev/login-mail`;
 
-export const MAIL_RESTORE_PATH = `${API_ROOT}/dev/mail-restore`;
-
-export const REMOVED_MAILBOX_COUNT_PATH = `${API_ROOT}/dev/removed-mailbox-count`;
-
 export const CLIENT_ERROR_PATH = `${API_ROOT}/client-errors`;
