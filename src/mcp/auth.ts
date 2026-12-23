@@ -6,13 +6,12 @@ import {
   mcpDatabase,
 } from "@remit/mcp-server/app";
 import { verifyAccessIdentity } from "../access";
+import { CONNECTING_IP_HEADER } from "../api/serve";
 import { openAppDb } from "../db/client";
 import { mcpAccount, mcpUser } from "../db/schema";
 import type { Env } from "../env";
 import { log } from "../log";
 import { enrolTenant, isTenantDisabled, isTenantOperator } from "../tenant-email";
-
-const CONNECTING_IP_HEADER = "cf-connecting-ip";
 
 export const withConnectingIp = (request: Request): Request => {
   const headers = new Headers(request.headers);

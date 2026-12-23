@@ -48,7 +48,13 @@ import migrations from "../../migrations/mail/migrations";
 import { apiConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { API_ROOT } from "../api/paths";
-import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
+import {
+  ANONYMOUS,
+  CONNECTING_IP_HEADER,
+  personSettingsRoute,
+  serveRequest,
+  serveUserRequest,
+} from "../api/serve";
 import { r2Storage } from "../api/storage";
 import { bootstrapTenant, tenantSecrets } from "../crypto/envelope";
 import { d1Queries, openAppStore, withD1Meter } from "../db/client";
@@ -378,7 +384,13 @@ export class TenantMail extends DurableObject<Env> {
         return createMcpHandler(
           principal,
           mcpDeps(client, (userId, granted) =>
-            this.apiClient(userId, email, granted, correlationId),
+            this.apiClient(
+              userId,
+              email,
+              granted,
+              correlationId,
+              request.headers.get(CONNECTING_IP_HEADER),
+            ),
           ),
           operator,
         )(request);
@@ -557,6 +569,7 @@ export class TenantMail extends DurableObject<Env> {
     email: string,
     operator: boolean,
     correlationId: string,
+    connectingIp: string | null,
   ): ReturnType<typeof createClient> {
     const identity: UserIdentity = {
       kind: "user",
@@ -566,6 +579,7 @@ export class TenantMail extends DurableObject<Env> {
     };
     return createClient({
       baseUrl: `${this.env.PUBLIC_ORIGIN}${API_ROOT}`,
+      headers: { [CONNECTING_IP_HEADER]: connectingIp },
       fetch: (request, init) =>
         this.api(
           request instanceof Request ? request : new Request(request, init),

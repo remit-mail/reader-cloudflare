@@ -4,11 +4,14 @@ import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { personSettingsRoute, serveUserRequest } from "../../src/api/serve";
 import type { Env } from "../../src/env";
+import { TenantMail as TenantMailObject } from "../../src/mail/tenant-mail";
 import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
-import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
+import type {
+  LoginOperatorService,
+  OperatorAuditRecord,
+  PersonEmail,
+} from "../../src/operator-audit-contract";
 import { classificationDefaultStore } from "../../src/operator-settings";
-
-export { TenantMail } from "../../src/mail/tenant-mail";
 
 interface TestEnv {
   readonly DB: D1Database;
@@ -37,6 +40,7 @@ const mcpEnv = (env: TestEnv): Env => {
 };
 
 const LOGIN_PEOPLE = new Map([
+  ["login-id-of-the-owner", "owner@remit.test"],
   ["login-id-of-the-operator", "operator@remit.test"],
   ["login-id-of-another-operator", "other-operator@remit.test"],
   ["login-id-of-a-person", "person@remit.test"],
@@ -44,7 +48,9 @@ const LOGIN_PEOPLE = new Map([
 
 const OPERATORS = new Set(["operator@remit.test", "other-operator@remit.test"]);
 
-const login = {
+export const login: LoginOperatorService = {
+  isDisabled: async () => false,
+  isOperator: async (email) => OPERATORS.has(email),
   personEmail: async (callerEmail: string, userId: string): Promise<PersonEmail> => {
     const email = LOGIN_PEOPLE.get(userId);
     if (email === undefined || (email !== callerEmail && OPERATORS.has(email))) {
@@ -72,6 +78,18 @@ const settingsClient = (accountConfigIds: string[]) => ({
   getClassificationDefault: async () => ({ state: "None" }),
   spam: { spamPipeline: [] },
 });
+
+// The test config holds no origin and no login Worker, and the master key as a plain variable.
+export class TenantMail extends TenantMailObject {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, {
+      ...env,
+      PUBLIC_ORIGIN: "http://example.test",
+      MASTER_KEY: { get: async () => String(env.MASTER_KEY) },
+      LOGIN_OPERATOR: login,
+    });
+  }
+}
 
 export class DefaultTenant extends DurableObject<TestEnv> {
   async fetch(request: Request): Promise<Response> {

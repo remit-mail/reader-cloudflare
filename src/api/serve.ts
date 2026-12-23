@@ -63,8 +63,11 @@ const servedApi = (): ReturnType<typeof serveApi<QueueName>> => {
 
 export const ANONYMOUS: HandlerIdentity = { kind: "anonymous" };
 
+// Cloudflare sets this header itself, over any value the caller sends.
+export const CONNECTING_IP_HEADER = "cf-connecting-ip";
+
 const clientIpOf = (request: Request): string =>
-  request.headers.get("cf-connecting-ip") ?? "unknown";
+  request.headers.get(CONNECTING_IP_HEADER) ?? "unknown";
 
 const PERSON_SETTINGS = /^\/people\/([^/]+)\/settings(?:\/(classification-provider))?$/;
 
