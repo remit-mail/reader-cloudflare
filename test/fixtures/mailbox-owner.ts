@@ -56,6 +56,16 @@ export const person = (tenantId: string) => {
         }),
       ),
 
+    addMailIn: (mailboxId: string) =>
+      inObject(async (_, { sql }) => {
+        sql.exec(
+          `INSERT INTO message (message_id, mailbox_id, uid, sequence_number, rfc822_size, internal_date,
+            envelope_id, root_body_part_id, created_at, updated_at) VALUES (?, ?, 1, 1, 1, 1, '', '', 1, 1)`,
+          crypto.randomUUID(),
+          mailboxId,
+        );
+      }),
+
     addImport: (entry: { accountId: string; email: string }) =>
       inObject(({ mail }) =>
         mail.configImport.create({

@@ -331,12 +331,13 @@ const restoredMessage = (
       : []),
   ].join("\n");
 
-const countMessage = ({
+export const countMessage = ({
   expected,
   counted,
   missing,
   steps,
   unfinished,
+  mailsWithoutFolder,
 }: RemovedMailboxCount): string => {
   const clear =
     missing === 0 && steps.every(({ existing, unknown }) => existing === 0 && unknown === 0);
@@ -350,6 +351,7 @@ const countMessage = ({
         `${step}: ${touched} (of an existing mailbox: ${existing}, can't tell: ${unknown})`,
     ),
     `Removed mailboxes whose folders are still stored: ${unfinished}.`,
+    `Not part of this clean-up: ${mailsWithoutFolder} stored mails have no folder any more.`,
   ].join("\n");
 };
 

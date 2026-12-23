@@ -18,7 +18,7 @@ it("counts the rows that the clean-up then touches, whose they are, and who is m
   const never = person("count-never");
   const people = [both, only, never];
   for (const owner of people) await owner.enrol();
-  await both.addMailbox("kept");
+  const kept = await both.addMailbox("kept");
   await never.addMailbox("untouched");
   // An import made elsewhere, for an address that a removed and a kept mailbox share.
   await both.addImport({ accountId: "an-id-from-elsewhere", email: "kept@example.com" });
@@ -28,6 +28,9 @@ it("counts the rows that the clean-up then touches, whose they are, and who is m
   );
   await only.removedEarlier(await only.addMailbox("goneonly"));
   await never.addFolderSetting("a-folder-that-is-gone");
+  await both.addMailIn(kept.mailboxId);
+  await both.addMailIn("a-folder-that-is-gone");
+  await never.addMailIn("a-folder-that-is-gone");
   const line = vi.spyOn(console, "info");
 
   const count = await countRemovedMailboxes(env);
@@ -37,6 +40,7 @@ it("counts the rows that the clean-up then touches, whose they are, and who is m
   for (const { tenantId } of people) expect(logged).not.toContain(tenantId);
   expect(logged).not.toContain("@");
   expect(count).toMatchObject({ expected: 3, counted: 3, missing: 0, unfinished: 0 });
+  expect(count.mailsWithoutFolder).toBe(2);
 
   const touched: number[] = [];
   for (const statement of statementsOf(appCleanUp)) {
@@ -59,6 +63,9 @@ it("counts the rows that the clean-up then touches, whose they are, and who is m
     await owner.inObject(({ stores }) => dropSettingsOfGoneFolders(stores, owner.accountConfigId));
   }
   touched.push(before - (await settings()));
+
+  // The clean-up leaves the mails without a folder.
+  expect((await countRemovedMailboxes(env)).mailsWithoutFolder).toBe(2);
 
   const { steps } = count;
   expect(steps.map((step) => step.touched)).toEqual(touched);

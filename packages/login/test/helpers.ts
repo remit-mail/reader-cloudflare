@@ -96,6 +96,7 @@ const operatorSettings: OperatorSettingsService = {
     missing: 1,
     steps: [{ step: "app: empty accounts", touched: 4, existing: 0, unknown: 0 }],
     unfinished: 0,
+    mailsWithoutFolder: 0,
   }),
 };
 

@@ -78,7 +78,7 @@ Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a f
 
 The audit log gets its `MailRestored` line before the restore starts, so that one that breaks off is there too. A second line, `Refused`, means that the moment was not valid and nothing happened.
 
-**Count** (`removed-mailboxes.counted`) counts what the clean-up of earlier removed mailboxes would delete. Its line `removed mailboxes counted` holds numbers only: `expected`, `counted` and `missing` people, `unfinished`, and for each step `touched`, `existing` and `unknown`. `removed mailboxes count stopped` means that one mail database could not be read; the people after it are in `missing`. Find it with `npm run logs -- 30 "removed mailboxes counted"`.
+**Count** (`removed-mailboxes.counted`) counts what the clean-up of earlier removed mailboxes would delete. Its line `removed mailboxes counted` holds numbers only: `expected`, `counted` and `missing` people, `unfinished`, `mailsWithoutFolder` (stored mails whose folder is gone, which this clean-up leaves), and for each step `touched`, `existing` and `unknown`. `removed mailboxes count stopped` means that one mail database could not be read; the people after it are in `missing`. Find it with `npm run logs -- 30 "removed mailboxes counted"`.
 
 ## Saved queries
 

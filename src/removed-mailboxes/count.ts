@@ -177,6 +177,7 @@ const added = (left: StepCount, right: StepCount): StepCount => ({
 interface MailCount {
   readonly steps: readonly StepCount[];
   readonly unfinished: number;
+  readonly mailsWithoutFolder: number;
 }
 
 const DELETES = statementsIn(mailCleanUp);
@@ -195,7 +196,9 @@ const MAIL_QUERY = `SELECT ${[
 ]
   .map((counted, at) => `${counted} AS step_${at}`)
   .join()}, (SELECT count(DISTINCT account_id) FROM mailbox
-    WHERE account_id IN (SELECT value FROM json_each(?2))) AS unfinished`;
+    WHERE account_id IN (SELECT value FROM json_each(?2))) AS unfinished,
+  (SELECT count(*) FROM message
+    WHERE mailbox_id NOT IN (SELECT mailbox_id FROM mailbox)) AS mails_without_folder`;
 
 const mailCountOf = async (env: Env, person: Person): Promise<MailCount> => {
   const [row] = await tenantMail(env, person.tenantId).readRows(MAIL_QUERY, [
@@ -206,6 +209,7 @@ const mailCountOf = async (env: Env, person: Person): Promise<MailCount> => {
   return {
     steps: MAIL_STEPS.map((step, at) => ownerless(step, numberOf(row[`step_${at}`]), person)),
     unfinished: numberOf(row.unfinished),
+    mailsWithoutFolder: numberOf(row.mails_without_folder),
   };
 };
 
@@ -222,16 +226,18 @@ export const countRemovedMailboxes = async (env: Env): Promise<RemovedMailboxCou
   let total: MailCount = {
     steps: MAIL_STEPS.map((step) => ({ step, touched: 0, existing: 0, unknown: 0 })),
     unfinished: 0,
+    mailsWithoutFolder: 0,
   };
   let counted = 0;
   try {
     for (const tenantId of expected) {
       const person = people.get(tenantId);
       if (person === undefined) continue;
-      const { steps, unfinished } = await mailCountOf(env, person);
+      const { steps, unfinished, mailsWithoutFolder } = await mailCountOf(env, person);
       total = {
         steps: total.steps.map((step, at) => added(step, steps[at] ?? step)),
         unfinished: total.unfinished + unfinished,
+        mailsWithoutFolder: total.mailsWithoutFolder + mailsWithoutFolder,
       };
       counted += 1;
     }
@@ -245,6 +251,7 @@ export const countRemovedMailboxes = async (env: Env): Promise<RemovedMailboxCou
     missing: expected.length - counted,
     steps: [...ofApp, ...total.steps],
     unfinished: total.unfinished,
+    mailsWithoutFolder: total.mailsWithoutFolder,
   };
   log.info("removed mailboxes counted", { event: "removed-mailboxes.counted", ...count });
   return count;

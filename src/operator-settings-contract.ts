@@ -65,6 +65,8 @@ export interface RemovedMailboxCount {
   readonly steps: readonly StepCount[];
   /** Removed mailboxes whose folders are still stored, because their mail was never cleaned up. */
   readonly unfinished: number;
+  /** Stored mails whose folder is gone. The clean-up leaves them, so they never say stop. */
+  readonly mailsWithoutFolder: number;
 }
 
 export interface OperatorSettingsService {
