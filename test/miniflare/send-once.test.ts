@@ -1,4 +1,5 @@
 import { expect, inject, it, vi } from "vitest";
+import migrations from "../../migrations/mail/migrations";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
 import { personWith } from "../fixtures/person";
@@ -220,17 +221,13 @@ it.each([
   },
 );
 
-it("repairs a mail that was stuck on Queued in a database that has every older migration", async () => {
+it("turns a mail that was stuck on Queued into one that may have been sent", async () => {
   const mail = await sender("stuck");
   await mailServer("POST", "/answer");
   await mail.inObject((_, { storage }) => {
     storage.sql.exec("UPDATE outbox_message SET updated_at = updated_at - 2 * 3600 * 1000");
-    storage.sql.exec(
-      "DELETE FROM __drizzle_migrations WHERE name LIKE '%_outbox_queued_without_job'",
-    );
+    storage.sql.exec(migrations.migrations["20261223215211_outbox_queued_without_job"] ?? "");
   });
-
-  await mail.stop();
 
   expect(await mail.outbox()).toMatchObject(UNFILED);
   expect(await mail.delivery(1)).toBe("Acked");
