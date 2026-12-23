@@ -18,7 +18,7 @@ const EVENT = {
   start: "2026-01-05T09:00:00+00:00",
   end: "2026-01-05T09:30:00+00:00",
 };
-// Together 39 s: the Worker gives up on a feed after 30 s.
+// Together 47 s: the Worker gives up on a feed after 30 s.
 const READS = 8;
 const FIRST_WAIT_MS = 1_000;
 const MAX_WAIT_MS = 8_000;
