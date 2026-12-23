@@ -541,6 +541,7 @@ export class TenantMail extends DurableObject<Env> {
       return schedulerTick(
         composed.client,
         composed.process,
+        deriveAccountConfigId(tenantId),
         now,
         canUndoRestore(this.ctx.storage),
       );

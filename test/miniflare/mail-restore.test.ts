@@ -448,6 +448,11 @@ it("sets the alarm, and says that nothing was put back when the object did not g
   expect(setAlarm).toHaveBeenCalledOnce();
 });
 
+const sweepOf = async ({ tenantId, inObject }: Awaited<ReturnType<typeof person>>) => {
+  await inObject(() => {});
+  expect(await everyTick(tenantId)).toMatchObject({ sweepFailed: 0 });
+};
+
 interface DraftWithFiles {
   readonly outboxMessageId: string;
   readonly attachments: readonly { readonly contentUrl: string }[];
@@ -486,10 +491,7 @@ const mover = async (tenantId: string) => {
     },
     filesOf: (draft: string, accountId = second.accountId) =>
       buildOutboxAttachmentPrefix(deriveAccountConfigId(tenantId), accountId, draft),
-    sweep: async () => {
-      await owner.inObject(() => {});
-      expect(await everyTick(tenantId)).toMatchObject({ sweepFailed: 0 });
-    },
+    sweep: () => sweepOf(owner),
   };
 };
 
@@ -534,6 +536,22 @@ it("keeps the file of a draft that only the undo brings back, for as long as the
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31 * 24 * 60 * 60_000 });
   await owner.sweep().finally(() => vi.useRealTimers());
   expect(await files()).toBe(0);
+});
+
+it("keeps the draft files of a person who was put back when the scheduler runs for somebody else", async () => {
+  const neighbour = await person("neighbour");
+  const owner = await mover("beside-neighbour");
+  await owner.attach();
+  const moment = await owner.remember();
+  const moved = await owner.move();
+
+  const { undoBookmark } = await owner.restore(moment);
+  await sweepOf(neighbour);
+  expect(await owner.files(owner.id)).toEqual([FILE]);
+
+  await owner.restore(undoBookmark);
+  await sweepOf(neighbour);
+  expect(await owner.files(moved)).toEqual([FILE]);
 });
 
 it("hides a moved draft when its first account is removed since, and the undo brings it back whole", async () => {

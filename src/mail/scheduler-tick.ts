@@ -14,6 +14,7 @@ export const TICK_INTERVAL_MS = 5 * 60 * 1000;
 export const schedulerTick = (
   client: RemitClient,
   context: ProcessContext,
+  accountConfigId: string,
   now: number,
   keepsDraftFiles: boolean,
 ): Promise<SchedulerTickResult> => {
@@ -23,7 +24,14 @@ export const schedulerTick = (
     metrics: context.metrics,
   });
   return runSchedulerTick({
-    accountService: client.account,
+    // Reader pages through the accounts of everybody. This object holds the mail of one
+    // person, so to the sweep the draft files of anybody else would look abandoned.
+    accountService: {
+      listAllAccountsPage: async () => ({
+        items: await client.account.listAllByAccountConfig(accountConfigId),
+        cursor: null,
+      }),
+    },
     queue: context.queues.mailboxes,
     log: context.log,
     offlineIntervalMs: DEFAULT_OFFLINE_INTERVAL_MS,
