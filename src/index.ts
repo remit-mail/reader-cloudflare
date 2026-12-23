@@ -153,6 +153,26 @@ const consumeEnveloped = async (
   );
 };
 
+const isCalendarRefresh = (body: unknown): boolean => {
+  const parsed = parseEnvelope(body);
+  return parsed.ok && parsed.envelope.event.type === "CalendarRefresh";
+};
+
+// One message after another, except that nothing waits for a calendar refresh: a feed can hang for 30 s.
+const consumeBatch = async (
+  env: Env,
+  family: QueueFamily,
+  messages: readonly Message<unknown>[],
+): Promise<void> => {
+  const refreshes: Promise<void>[] = [];
+  for (const message of messages) {
+    const consumed = consumeEnveloped(env, family, message);
+    if (isCalendarRefresh(message.body)) refreshes.push(consumed);
+    else await consumed;
+  }
+  await Promise.all(refreshes);
+};
+
 const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> => {
   const parsed = parseEnvelope(message.body);
   const seen = { id: message.id, attempt: message.attempts };
@@ -486,7 +506,7 @@ export default {
     const { queue } = batch;
     const role = roleOfQueue(queue);
     if (role.kind === "consumed") {
-      for (const message of batch.messages) await consumeEnveloped(env, role.family, message);
+      await consumeBatch(env, role.family, batch.messages);
       return;
     }
     if (role.kind === "deadLetter") {

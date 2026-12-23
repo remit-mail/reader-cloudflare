@@ -219,6 +219,7 @@ export class TenantMail extends DurableObject<Env> {
   private readonly spamPipeline: SpamPipeline;
   private readonly linkedAttachments: OutboxAttachmentService;
   private composed: Composed | null = null;
+  private calendarRefresh: Promise<void> = Promise.resolve();
   private bootstrapped: Promise<void> | null = null;
   private workersTransport: Promise<WorkersTransport> | null = null;
 
@@ -511,6 +512,9 @@ export class TenantMail extends DurableObject<Env> {
     switch (family) {
       case "fanout":
         if (waitsForSearchFill(this.ctx.storage, envelope)) return;
+        if (event.type === "CalendarRefresh") {
+          return this.afterCalendarRefresh(() => consumeFanout(event, composed));
+        }
         return consumeFanout(event, composed);
       case "sync":
         return consumeSync(event, composed.process, attempts);
@@ -521,6 +525,13 @@ export class TenantMail extends DurableObject<Env> {
       case "smtp":
         return consumeSmtp(event, composed.send, attempts);
     }
+  }
+
+  // Reader skips a calendar that was read since the person looked, so looks that pile up share one read.
+  private afterCalendarRefresh(refresh: () => Promise<void>): Promise<void> {
+    const refreshed = this.calendarRefresh.then(refresh);
+    this.calendarRefresh = refreshed.catch(() => {});
+    return refreshed;
   }
 
   private wipe(): Promise<void> {
