@@ -74,7 +74,7 @@
     "@remit/api-openapi-spec": "0.0.140",
     "@remit/api-openapi-types": "0.0.144",
     "@remit/backend": "11.1.2",
-    "@remit/calendar-service": "1.0.81",
+    "@remit/calendar-service": "1.0.84",
     "@remit/config-format": "1.0.23",
     "@remit/config-transfer": "1.0.35",
     "@remit/data-ports": "4.1.2",
