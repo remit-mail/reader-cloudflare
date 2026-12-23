@@ -40,7 +40,9 @@ export const tenantClassificationWrites: Array<{
   readonly email: string;
   readonly input: ClassificationInput;
 }> = [];
+export const mailRestores: Array<{ readonly email: string; readonly moment: string }> = [];
 export const tenantClassificationClears: string[] = [];
+export const mailTenants: string[] = [];
 export const tenantClassifications: TenantClassification[] = [];
 
 const NO_CLASSIFIER: ClassificationView = { state: "None", presets: [] };
@@ -54,8 +56,12 @@ const operatorSettings: OperatorSettingsService = {
   clearClassification: async () => {
     classificationClears.push("cleared");
   },
-  listTenantEmails: async () => tenantClassifications.map(({ email }) => email),
-  hasTenant: async (email) => tenantClassifications.some((tenant) => tenant.email === email),
+  listTenantEmails: async () => [
+    ...tenantClassifications.map(({ email }) => email),
+    ...mailTenants,
+  ],
+  hasTenant: async (email) =>
+    mailTenants.includes(email) || tenantClassifications.some((tenant) => tenant.email === email),
   readTenantClassification: async (email) => {
     const tenant = tenantClassifications.find((candidate) => candidate.email === email);
     if (tenant === undefined) throw new Error(`tenant ${email} was not found`);
@@ -69,6 +75,24 @@ const operatorSettings: OperatorSettingsService = {
     tenantClassificationClears.push(email);
   },
   revokePersonCredentials: async () => {},
+  restoreMail: async (email, moment) => {
+    mailRestores.push({ email, moment });
+    if (!moment.endsWith("Z")) return { ok: false, message: "Give a UTC time." };
+    return {
+      ok: true,
+      bookmark: "bookmark",
+      undoBookmark: "undo-bookmark",
+      stoppedMails: 2,
+      migrationsRunAgain: ["a_migration"],
+    };
+  },
+  countRemovedMailboxes: async () => ({
+    expected: 3,
+    counted: 2,
+    missing: 1,
+    steps: [{ step: "app: empty accounts", touched: 4, existing: 0, unknown: 0 }],
+    unfinished: 0,
+  }),
 };
 
 export const testEnv: Env = {

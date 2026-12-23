@@ -11,7 +11,9 @@ import {
   createUser,
   fromAddress,
   mailDeps,
+  mailRestores,
   mailsTo,
+  mailTenants,
   OPERATOR,
   OTHER_OPERATOR,
   type SignedIn,
@@ -423,6 +425,82 @@ describe("admin step-up", () => {
     } finally {
       tenantClassifications.splice(0);
     }
+  });
+
+  it("puts back the mail of a person or of the operator, not of another operator", async () => {
+    await createUser(OTHER_OPERATOR, { totp: true });
+    mailTenants.push(alice, OPERATOR, OTHER_OPERATOR);
+    try {
+      const page = await (await call("/admin", { cookie: operator.cookie })).text();
+      expect(page).toContain(`<option value="${alice}">`);
+      expect(page).toContain(`<option value="${OPERATOR}">`);
+      expect(page).not.toContain(`<option value="${OTHER_OPERATOR}">`);
+
+      const restores = mailRestores.length;
+      const restore = async (email: string, at: number, moment?: string, proof?: string) => {
+        vi.setSystemTime(at * STEP_MS + 10_000);
+        const adminChallengeId = await openTotpChallenge(operator, "RestoreMail", email);
+        return call("/app/admin/action", {
+          cookie: operator.cookie,
+          body: {
+            adminChallengeId,
+            action: "RestoreMail",
+            targetEmail: email,
+            totpCode: proof ?? (await totpCode(at)),
+            moment,
+          },
+        });
+      };
+      const moment = "2026-01-31T14:02:00Z";
+      const done = await restore(alice, step, moment);
+      expect(done.status).toBe(200);
+      expect(((await done.json()) as { message: string }).message).toContain("undo-bookmark");
+      expect((await restore(OPERATOR, step + 1, moment)).status).toBe(200);
+      expect(mailRestores.slice(restores)).toEqual([
+        { email: alice, moment },
+        { email: OPERATOR, moment },
+      ]);
+
+      expect((await restore(alice, step + 2, moment, await totpCode(step + 1))).status).toBe(403);
+      expect((await challenge(operator, "RestoreMail", OTHER_OPERATOR)).status).toBe(403);
+      expect(mailRestores).toHaveLength(restores + 2);
+      expect((await restore(alice, step + 3)).status).toBe(400);
+      expect((await restore(bob, step + 4, moment)).status).toBe(404);
+      const audited = (email: string, outcome: string) =>
+        count(
+          "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND email = ? AND event = 'MailRestored' AND outcome = ?",
+          OPERATOR,
+          email,
+          outcome,
+        );
+      expect(await audited(alice, "Succeeded")).toBe(1);
+      expect(await audited(alice, "Refused")).toBe(1);
+      expect(await audited(OTHER_OPERATOR, "Refused")).toBe(1);
+    } finally {
+      mailTenants.splice(0);
+    }
+  });
+
+  it("counts removed mailboxes only on a fresh proof, and says when somebody is missing", async () => {
+    expect((await challenge(operator, "CountRemovedMailboxes", alice)).status).toBe(403);
+    const id = await openTotpChallenge(operator, "CountRemovedMailboxes", OPERATOR);
+    const wrong = (await totpCode(step)) === "000000" ? "111111" : "000000";
+    const unproven = await act(operator, id, "CountRemovedMailboxes", OPERATOR, wrong);
+    expect(unproven.status).toBe(403);
+
+    const again = await openTotpChallenge(operator, "CountRemovedMailboxes", OPERATOR);
+    const counted = await act(
+      operator,
+      again,
+      "CountRemovedMailboxes",
+      OPERATOR,
+      await totpCode(step),
+    );
+    expect(counted.status).toBe(200);
+    const { message } = (await counted.json()) as { message: string };
+    expect(message).toContain("Stop here");
+    expect(message).toContain("People: 3, counted: 2, missing: 1.");
+    expect(message).toContain("app: empty accounts: 4");
   });
 
   it("revokes a pending invite so it neither redeems nor renews", async () => {

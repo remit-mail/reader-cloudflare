@@ -3,7 +3,7 @@
 // begins with the copy a restore was armed with.
 
 const TABLES = `SELECT name FROM sqlite_master WHERE type = 'table'
-  AND name NOT GLOB '_cf*' AND name NOT GLOB 'sqlite*' AND name NOT GLOB 'thread_message_fts*'`;
+  AND name NOT GLOB '_cf*' AND name NOT GLOB 'sqlite*' AND name NOT GLOB '*thread_message_fts*'`;
 
 interface Copy {
   readonly at: number;

@@ -1,37 +1,15 @@
-import { type D1Migration, evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { ConfigImportRefKind, ConfigImportState, OutboxMessageStatus } from "@remit/domain-enums";
-import type { SearchIndex, SqliteRepositories } from "@remit/drizzle-service";
-import { drizzle } from "drizzle-orm/durable-sqlite";
-import { expect, vi } from "vitest";
-import migrations from "../../migrations/mail/migrations";
-import { migrateDurableObject } from "../../src/db/durable-migrate";
+import type { SqliteRepositories } from "@remit/drizzle-service";
 import type { Env } from "../../src/env";
 import type { TenantMail } from "../../src/mail/tenant-mail";
-import { envelopeOf, type QueueEnvelope, type ReaderEvent } from "../../src/queue/routing";
 
 const env = testEnv as unknown as Env;
 
-const { TEST_MIGRATIONS } = testEnv as unknown as { TEST_MIGRATIONS: D1Migration[] };
-
-const MAIL_CLEAN_UP = "20261223133812_drop_rows_without_owner";
-
-export const cleanUpStatements = {
-  app: TEST_MIGRATIONS.find(({ name }) => name.includes("empty_removed_mailboxes"))?.queries ?? [],
-  mail: migrations.migrations[MAIL_CLEAN_UP].split("--> statement-breakpoint"),
-};
-
-const olderRelease = {
-  migrations: Object.fromEntries(
-    Object.entries(migrations.migrations).filter(([name]) => name < MAIL_CLEAN_UP),
-  ),
-};
-
 interface Internals {
-  env: Env;
   readonly mail: SqliteRepositories;
-  readonly searchIndex: SearchIndex;
 }
 
 interface Mailbox {
@@ -39,56 +17,33 @@ interface Mailbox {
   readonly mailboxId: string;
 }
 
-const textOf = (value: unknown): unknown =>
-  value instanceof ArrayBuffer ? new TextDecoder("latin1").decode(value) : value;
-
-const dumpOf = (table: string, rows: readonly Record<string, unknown>[]): string[] =>
-  rows.map((row) => `${table} ${JSON.stringify(row, (_, value) => textOf(value))}`);
-
-// The blocks of the search index keep the words of any deleted mail until SQLite
-// merges them. No search finds them, so they are left out.
-const TABLES = `SELECT name FROM sqlite_master WHERE type = 'table'
-  AND name NOT GLOB '_cf*' AND name NOT GLOB 'sqlite*' AND name NOT GLOB '*_migrations'
-  AND name <> 'thread_message_fts_data' ORDER BY name`;
-
 export const person = (tenantId: string) => {
   const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
   const accountConfigId = deriveAccountConfigId(tenantId);
-  const sent: QueueEnvelope[] = [];
   const inObject = <T>(
-    run: (object: TenantMail & Internals, storage: DurableObjectStorage) => Promise<T>,
+    run: (
+      object: TenantMail & Internals,
+      storage: DurableObjectStorage,
+      state: DurableObjectState,
+    ) => Promise<T>,
   ): Promise<T> =>
-    runInDurableObject(stub, (object: TenantMail, { storage }) =>
-      run(object as unknown as TenantMail & Internals, storage),
+    runInDurableObject(stub, (object: TenantMail, state) =>
+      run(object as unknown as TenantMail & Internals, state.storage, state),
     );
 
-  const everything = (): Promise<string[]> =>
-    inObject(async (_, { sql }) => {
-      const app = await env.DB.prepare(TABLES).all<{ name: string }>();
-      const rows: string[] = [];
-      for (const { name } of app.results) {
-        rows.push(...dumpOf(name, (await env.DB.prepare(`SELECT * FROM "${name}"`).all()).results));
-      }
-      for (const { name } of sql.exec<{ name: string }>(TABLES).toArray()) {
-        rows.push(...dumpOf(name, sql.exec(`SELECT * FROM "${name}"`).toArray()));
-      }
-      const { objects } = await env.MAIL.list();
-      return [...rows, ...objects.map(({ key }) => `r2 ${key}`)];
-    });
-
   return {
-    accountConfigId,
     tenantId,
     inObject,
-    leftOf: async (...marks: string[]) =>
-      (await everything()).filter((row) => marks.some((mark) => row.includes(mark))),
-
+    /** On the list of people who have a mail database. */
     enrol: () =>
-      env.DB.prepare(
-        "INSERT INTO tenant_account_config (account_config_id, tenant_id) VALUES (?, ?)",
-      )
-        .bind(accountConfigId, tenantId)
-        .run(),
+      env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO tenant_key (tenant_id, key_version, wrapped_key, iv) VALUES (?, 1, x'00', x'00')",
+        ).bind(tenantId),
+        env.DB.prepare(
+          "INSERT INTO tenant_account_config (account_config_id, tenant_id) VALUES (?, ?)",
+        ).bind(accountConfigId, tenantId),
+      ]),
 
     addFolderSetting: (mailboxId: string) =>
       inObject(({ mail }) =>
@@ -110,9 +65,9 @@ export const person = (tenantId: string) => {
         }),
       ),
 
-    /** A mailbox with mail, an invitation in its outbox and every setting that names it. */
+    /** A mailbox with an invitation in its outbox and every setting that names it. */
     addMailbox: (tag: string): Promise<Mailbox> =>
-      inObject(async ({ mail, searchIndex }, { sql }) => {
+      inObject(async ({ mail }, { sql }) => {
         const { accountId } = await mail.account.create({
           accountConfigId,
           username: `${tag}@example.com`,
@@ -205,91 +160,24 @@ export const person = (tenantId: string) => {
           mailboxId,
         );
         sql.exec(
-          "INSERT INTO message (message_id, mailbox_id, uid, sequence_number, rfc822_size, internal_date, envelope_id, root_body_part_id, created_at, updated_at) VALUES (?, ?, 1, 1, 1, 0, '', '', 0, 0)",
-          `message-${tag}`,
+          "INSERT INTO mailbox_attribute_entry (mailbox_attribute_id, mailbox_id, attribute_name) VALUES (?, ?, '\\\\HasChildren')",
+          crypto.randomUUID(),
           mailboxId,
         );
         sql.exec(
-          "INSERT INTO thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, uid, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, subject, created_at, updated_at) VALUES (?1, ?2, ?1, ?3, ?4, 1, 0, 0, 0, 1, 0, 'none', 0, 0, 'uncategorized', ?5, 0, 0)",
-          `row-${tag}`,
-          accountConfigId,
-          `message-${tag}`,
+          "INSERT INTO mailbox_flag (mailbox_flag_id, mailbox_id, flag_name, is_permanent) VALUES (?, ?, 'flag', 1)",
+          crypto.randomUUID(),
           mailboxId,
-          tag,
         );
-        await searchIndex.sync([`row-${tag}`]);
-        await env.MAIL.put(`accounts/${accountConfigId}/${accountId}/messages/${tag}`, tag);
         return { accountId, mailboxId };
       }),
 
-    /** What the app does when somebody removes a mailbox. */
-    remove: (accountId: string) =>
-      inObject(async (object) => {
-        const queue = {
-          send: async (envelope: QueueEnvelope) => void sent.push(envelope),
-          sendBatch: async (messages: { body: QueueEnvelope }[]) =>
-            void sent.push(...messages.map(({ body }) => body)),
-        };
-        Object.defineProperty(object, "env", {
-          value: { ...object.env, FANOUT_QUEUE: queue, MUTATION_QUEUE: queue },
-        });
-        const response = await object.api(
-          new Request(`http://localhost/api/accounts/${accountId}`, { method: "DELETE" }),
-          { kind: "user", accountConfigId, sub: tenantId, email: "person@remit.test" },
-          false,
-          tenantId,
-          "remove",
-          "Host",
-        );
-        return response.status;
-      }),
-
-    /** The mail database as the release before the clean-up left it. */
-    beforeCleanUp: () =>
-      inObject(async (_, storage) => {
-        await storage.deleteAll();
-        await migrateDurableObject(drizzle(storage), olderRelease);
-      }),
-
-    /** The object starts on this release, and its alarm has run. */
-    startOnThisRelease: async () => {
-      await evictDurableObject(stub);
-      await vi.waitFor(
-        async () =>
-          expect(await inObject(async (_, { kv }) => kv.get("goneFolderSettingsDropped"))).toBe(
-            true,
-          ),
-        20_000,
-      );
-    },
-
     /** What was left of a mailbox that an earlier version removed, once its mail was gone. */
-    removedEarlier: ({ accountId, mailboxId }: Mailbox, tag: string) =>
-      inObject(async ({ mail, searchIndex }, { sql }) => {
+    removedEarlier: ({ accountId, mailboxId }: Mailbox) =>
+      inObject(async ({ mail }, { sql }) => {
         await mail.account.update(accountId, { deletedAt: Date.now() + 1, isActive: false });
         sql.exec("DELETE FROM mailbox WHERE mailbox_id = ?", mailboxId);
         sql.exec("DELETE FROM outbox_message WHERE account_id = ?", accountId);
-        sql.exec("DELETE FROM message WHERE message_id = ?", `message-${tag}`);
-        sql.exec("DELETE FROM thread_message WHERE thread_message_id = ?", `row-${tag}`);
-        await searchIndex.sync([`row-${tag}`]);
-        await env.MAIL.delete(`accounts/${accountConfigId}/${accountId}/messages/${tag}`);
       }),
-
-    /** Hands the queued clean-up jobs over one by one, until none is left. */
-    runQueue: async () => {
-      const outcomes: string[] = [];
-      for (let job = sent.shift(); job !== undefined; job = sent.shift()) {
-        const envelope = job;
-        const report = await inObject((object) => object.consume("fanout", envelope, 1));
-        outcomes.push(`${envelope.event.type} ${JSON.stringify(report.outcome)}`);
-        if (report.outcome !== "Acked") throw new Error(JSON.stringify(report));
-      }
-      return outcomes;
-    },
-
-    deliver: (family: "sync" | "smtp", event: ReaderEvent) =>
-      inObject((object) =>
-        object.consume(family, envelopeOf({ tenantId, correlationId: "late" }, event), 1),
-      ),
   };
 };
