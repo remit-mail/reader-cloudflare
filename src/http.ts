@@ -15,19 +15,31 @@ interface TenantWork {
   readonly tenantD1Queries: number;
 }
 
-// TenantMail tells the Worker in a header what its part of a request took, for
-// the `http.response` line. A header may be absent, so the Worker also serves a
-// tenant object that still runs the release before this one.
-export const TENANT_WORK_HEADER = "x-remit-tenant-work";
+const TENANT_MS_HEADER = "x-remit-tenant-ms";
+const TENANT_D1_QUERIES_HEADER = "x-remit-tenant-d1-queries";
 
+// TenantMail tells the Worker in two headers what its part of a request took, for
+// the `http.response` line. A tenant object that still runs the release before
+// this one sends none.
 export const withTenantWork = (response: Response, work: TenantWork): Response => {
   const copy = new Response(response.body, response);
-  copy.headers.set(TENANT_WORK_HEADER, JSON.stringify(work));
+  copy.headers.set(TENANT_MS_HEADER, String(work.tenantMs));
+  copy.headers.set(TENANT_D1_QUERIES_HEADER, String(work.tenantD1Queries));
   return copy;
 };
 
-export const tenantWorkOf = (response: Response): Partial<TenantWork> =>
-  JSON.parse(response.headers.get(TENANT_WORK_HEADER) ?? "{}");
+export const tenantWorkOf = ({ headers }: Response): TenantWork | undefined =>
+  headers.has(TENANT_MS_HEADER)
+    ? {
+        tenantMs: Number(headers.get(TENANT_MS_HEADER)),
+        tenantD1Queries: Number(headers.get(TENANT_D1_QUERIES_HEADER)),
+      }
+    : undefined;
+
+export const dropTenantWork = (headers: Headers): void => {
+  headers.delete(TENANT_MS_HEADER);
+  headers.delete(TENANT_D1_QUERIES_HEADER);
+};
 
 export const apiError = (
   status: number,

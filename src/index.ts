@@ -23,10 +23,10 @@ import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import {
   apiError,
+  dropTenantWork,
   quotaExceeded,
   rateLimited,
   refusedApiBody,
-  TENANT_WORK_HEADER,
   tenantWorkOf,
   unauthorized,
   withPartition,
@@ -389,7 +389,7 @@ const tagged = (response: Response, correlationId: string): Response => {
   const copy = new Response(response.body, response);
   copy.headers.set(CORRELATION_HEADER, correlationId);
   copy.headers.set(BUILD_HEADER, commit);
-  copy.headers.delete(TENANT_WORK_HEADER);
+  dropTenantWork(copy.headers);
   return copy;
 };
 

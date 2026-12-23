@@ -1,4 +1,3 @@
-import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { afterEach, expect, it, vi } from "vitest";
@@ -6,17 +5,19 @@ import { verifyAccessIdentity } from "../../src/access";
 import { d1Queries, openAppDb, withD1Meter } from "../../src/db/client";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
+import { TenantMail } from "../../src/mail/tenant-mail";
 
 const ORIGIN = "http://localhost";
+const OPERATOR = "operator@remit.test";
 const CALL_ID = "mcp-call";
 
-const { DB, TENANT_MAIL, MASTER_KEY } = testEnv as unknown as Env;
+const { DB, TENANT_MAIL } = testEnv as unknown as Env;
 
 const env = {
   DB,
   TENANT_MAIL,
   ACCESS_DEV_IDENTITY: "reader@remit.test",
-  OPERATOR_EMAILS: "",
+  OPERATOR_EMAILS: OPERATOR,
   TENANT_RATE_LIMIT: { limit: async () => ({ success: true }) },
 } as unknown as Env;
 
@@ -24,20 +25,6 @@ const tenantIdOf = async (): Promise<string> => {
   const verified = await verifyAccessIdentity(new Request(ORIGIN), env);
   if (!verified.ok) throw new Error(verified.reason);
   return verified.identity.tenantId;
-};
-
-// The test config names no public origin, and holds the master key as a plain
-// variable instead of in a Secrets Store.
-const giveObjectItsEnv = async (): Promise<void> => {
-  const stub = TENANT_MAIL.get(TENANT_MAIL.idFromName(await tenantIdOf()));
-  await runInDurableObject(stub, (object) => {
-    const held = object as unknown as { env: Env };
-    held.env = {
-      ...held.env,
-      PUBLIC_ORIGIN: ORIGIN,
-      MASTER_KEY: { get: async () => String(MASTER_KEY) },
-    };
-  });
 };
 
 // Every line remit writes for a request carries the request's correlation id.
@@ -55,7 +42,10 @@ const linesOf = async (run: () => Promise<Response>) => {
   return { response, lines };
 };
 
-const get = (path: string) => linesOf(() => worker.fetch(new Request(`${ORIGIN}${path}`), env));
+const get = (path: string, email = "reader@remit.test") =>
+  linesOf(() =>
+    worker.fetch(new Request(`${ORIGIN}${path}`, { headers: { "x-dev-identity": email } }), env),
+  );
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -84,10 +74,10 @@ const callTool = (name: string, args: Record<string, unknown>) =>
   });
 
 it("leaves one line for a request that goes well, with what the tenant object took", async () => {
-  await giveObjectItsEnv();
   const { response, lines } = await get("/api/config");
   expect(response.status).toBe(200);
-  expect(response.headers.has("x-remit-tenant-work")).toBe(false);
+  expect(response.headers.has("x-remit-tenant-ms")).toBe(false);
+  expect(response.headers.has("x-remit-tenant-d1-queries")).toBe(false);
   expect(lines).toEqual([
     {
       level: "info",
@@ -110,26 +100,33 @@ it("leaves one line for a request that goes well, with what the tenant object to
   expect(lines[0]?.tenantD1Queries).toBeGreaterThan(0);
 });
 
-it("keeps the reason and the status of a refused request", async () => {
-  await giveObjectItsEnv();
+it("keeps the reason a request is refused", async () => {
   const { lines } = await get("/api/threads?limit=many");
-  expect(lines).toHaveLength(3);
+  expect(lines).toHaveLength(2);
   expect(lines).toContainEqual(expect.objectContaining({ event: "http.response", status: 400 }));
-  expect(lines).toContainEqual(
-    expect.objectContaining({ message: "Request completed", path: "/threads", statusCode: 400 }),
-  );
   expect(lines).toContainEqual(
     expect.objectContaining({ level: "error", message: "Validation failed" }),
   );
 });
 
-it("keeps the status of a request refused inside an MCP call that answers 200", async () => {
-  await giveObjectItsEnv();
+it("keeps reader's lines of a request made inside an MCP call", async () => {
   const { response, lines } = await callTool("get_calendar", { calendarId: "0".repeat(25) });
   expect(response.status).toBe(200);
-  expect(lines).toEqual([
-    expect.objectContaining({ message: "Request completed", method: "GET", statusCode: 404 }),
-  ]);
+  expect(lines.map(({ message }) => message)).toEqual(
+    expect.arrayContaining(["Request received", "Request completed"]),
+  );
+});
+
+it("adds the D1 statements of the person's object to an operator's request", async () => {
+  await get("/api/config", "person@remit.test");
+  const personApi = vi.spyOn(TenantMail.prototype, "personApi");
+  const { lines } = await get("/api/people/login-id-of-a-person/settings", OPERATOR);
+  expect(lines.map(({ message }) => message)).not.toContain("Request completed");
+  const answer = await personApi.mock.results[0]?.value;
+  const inPerson = Number(answer.headers.get("x-remit-tenant-d1-queries"));
+  expect(inPerson).toBeGreaterThan(0);
+  const recorded = lines.find(({ event }) => event === "http.response");
+  expect(recorded?.tenantD1Queries).toBeGreaterThan(inPerson);
 });
 
 it("counts D1 statements of a metered call inside another on the outer one", async () => {

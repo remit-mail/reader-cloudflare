@@ -4,11 +4,10 @@ import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { personSettingsRoute, serveUserRequest } from "../../src/api/serve";
 import type { Env } from "../../src/env";
+import { TenantMail as DeployedTenantMail } from "../../src/mail/tenant-mail";
 import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
 import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
 import { classificationDefaultStore } from "../../src/operator-settings";
-
-export { TenantMail } from "../../src/mail/tenant-mail";
 
 interface TestEnv {
   readonly DB: D1Database;
@@ -59,6 +58,17 @@ const login = {
     }
   },
 };
+
+/** The deployed class, with the bindings the test config cannot declare. */
+export class TenantMail extends DeployedTenantMail {
+  constructor(ctx: DurableObjectState, env: Env & TestEnv) {
+    super(ctx, {
+      ...env,
+      MASTER_KEY: workerEnv(env).MASTER_KEY,
+      LOGIN_OPERATOR: login as unknown as Env["LOGIN_OPERATOR"],
+    });
+  }
+}
 
 const settingsClient = (accountConfigIds: string[]) => ({
   accountSetting: { get: async () => undefined, getMany: async () => [] },
