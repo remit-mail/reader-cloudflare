@@ -53,12 +53,15 @@ const answered = new AsyncLocalStorage<true>();
 /** Runs a request whose start and end the Worker's `http.response` line records. */
 export const underHttpResponse = <T>(run: () => T): T => answered.run(true, run);
 
-const LIFECYCLE_LINES = new Set(["Request received", "response", "Request completed"]);
+// The lines `@remit/backend` writes at the start and end of a request, at the
+// level it writes them. The request log test fails when a release renames one.
+const LIFECYCLE_LINES: Partial<Record<Level, readonly string[]>> = {
+  debug: ["Request received", "response"],
+  info: ["Request completed"],
+};
 
 const repeatsHttpResponse = (level: Level, message: string): boolean =>
-  answered.getStore() === true &&
-  (level === "debug" || level === "info") &&
-  LIFECYCLE_LINES.has(message);
+  answered.getStore() === true && LIFECYCLE_LINES[level]?.includes(message) === true;
 
 const remitLogger = (bindings: Fields): Logger => {
   let own: Fields = { ...bindings };
