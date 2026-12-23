@@ -2,7 +2,6 @@ import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { AccountAuthType, ConnectionState } from "@remit/domain-enums";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
 import {
   buildOutboxAttachmentKey,
@@ -12,10 +11,10 @@ import {
 import { expect, it } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
-import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { recordTenantEmail } from "../../src/tenant-email";
 import { toolCall } from "../fixtures/mcp-tool-call";
+import { accountIn, storesOf } from "../fixtures/tenant-mail";
 
 const SECRET = "mcp-upload-test-secret-of-at-least-32-chars";
 const FILE = "%PDF a file for a draft.";
@@ -53,22 +52,9 @@ const uploadOf = async (tenantId: string) => {
   const accountId = await runInDurableObject(
     TENANT_MAIL.get(TENANT_MAIL.idFromName(tenantId)),
     async (object) => {
-      const { mail } = object as unknown as { mail: TenantRepositories };
+      const { mail } = storesOf(object as TenantMail);
       await ensureAccountConfig(mail.accountConfig, accountConfigId);
-      const account = await mail.account.create({
-        accountConfigId,
-        username: "me@example.test",
-        email: "me@example.test",
-        authType: AccountAuthType.Password,
-        passwordHash: "{}",
-        imapHost: "imap.example.test",
-        imapPort: 993,
-        imapTls: true,
-        imapStartTls: false,
-        isActive: true,
-        connectionState: ConnectionState.Authenticated,
-      });
-      return account.accountId;
+      return accountIn(mail, accountConfigId);
     },
   );
   const { outboxMessageId } = await callTool<{ outboxMessageId: string }>("create_outbox_message", {
