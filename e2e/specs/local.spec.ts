@@ -77,6 +77,8 @@ const UNFETCHED: Message = {
 };
 const FIRST_SIGHT_POLL_MS = 100;
 const SENT_SUBJECT = `Sent from the local Worker ${Date.now()}`;
+const REMOVED_CC = "removed-cc@remit.test";
+const REMOVED_BCC = "removed-bcc@remit.test";
 const ATTACHED_SUBJECT = `Sent with an attachment ${Date.now()}`;
 const ATTACHMENT = {
   name: "tide-table.txt",
@@ -635,7 +637,9 @@ test.describe("reader on a local Worker", () => {
     );
   });
 
-  test("a composed message reaches the recipient and the Sent folder", async ({ page }) => {
+  test("a composed message reaches Sent and only the people left on its draft", async ({
+    page,
+  }) => {
     await openInbox(page);
     await page.getByRole("button", { name: "Compose", exact: true }).first().click();
     await page.getByPlaceholder("Recipients").fill(RECIPIENT);
@@ -643,12 +647,33 @@ test.describe("reader on a local Worker", () => {
     await page.locator("[data-subject-field]").fill(SENT_SUBJECT);
     await page.getByTestId("compose-body").click();
     await page.keyboard.type("Written in a browser, sent by a local Worker.");
+    await page.getByRole("button", { name: "Cc", exact: true }).click();
+    await page.getByRole("combobox", { name: "Cc:", exact: true }).fill(REMOVED_CC);
+    await page.getByRole("combobox", { name: "Cc:", exact: true }).press("Enter");
+    await page.getByRole("button", { name: "Bcc", exact: true }).click();
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/outbox") &&
+        (response.request().postData() ?? "").includes(REMOVED_BCC),
+    );
+    await page.getByRole("combobox", { name: "Bcc:", exact: true }).fill(REMOVED_BCC);
+    await page.getByRole("combobox", { name: "Bcc:", exact: true }).press("Enter");
+    expect((await saved).ok()).toBe(true);
+
+    // The reload opens the draft the server holds, with both people still on it.
+    await expect(page).toHaveURL(/\/compose\/[^/?]+/);
+    await page.reload();
+    await page.getByRole("button", { name: `Remove ${REMOVED_CC}` }).click();
+    await page.getByRole("button", { name: `Remove ${REMOVED_BCC}` }).click();
     await page.getByRole("button", { name: "Send", exact: true }).click();
 
     const accepted = await waitForAcceptedMessage(SENT_SUBJECT, { timeoutMs: 60_000 });
     const envelope = await readAcceptedEnvelope(accepted.id);
     expect(envelope.from).toBe(imapUser);
     expect(envelope.to).toEqual([RECIPIENT]);
+    expect(envelope.cc).toEqual([]);
+    // Mailpit lists here every SMTP recipient that no header names.
+    expect(envelope.bcc).toEqual([]);
     expect(accepted.raw).toContain("Written in a browser, sent by a local Worker.");
 
     await waitForServerMailbox(imapUser, "Sent", (subjects) => subjects.includes(SENT_SUBJECT), {
