@@ -18,6 +18,14 @@ export const ACCOUNT: RemitImapCreateAccountInput = {
   smtpEnabled: false,
 };
 
+// smoke:dev moves a draft from this account to the first one and then removes it, because dev
+// has no scheduler tick to clear the files that the move leaves behind. seed:dev adds it again.
+export const MOVED_FROM_ACCOUNT: RemitImapCreateAccountInput = {
+  ...ACCOUNT,
+  email: "moved-from@example.com",
+  displayName: "Dev fixtures, moved from",
+};
+
 export const LABEL: RemitImapCreateLabelInput = { name: "Dev fixtures", color: "Blue" };
 
 export const DRAFTS: readonly Omit<RemitImapCreateOutboxMessageInput, "accountId">[] = [

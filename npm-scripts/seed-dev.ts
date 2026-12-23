@@ -11,7 +11,15 @@ import {
   outboxOperationsListOutboxMessages,
 } from "@remit/api-http-client";
 import { connect, must } from "./dev-api.ts";
-import { ACCOUNT, CALENDAR, DRAFTS, EVENTS, EVENTS_WINDOW, LABEL } from "./dev-fixtures.ts";
+import {
+  ACCOUNT,
+  CALENDAR,
+  DRAFTS,
+  EVENTS,
+  EVENTS_WINDOW,
+  LABEL,
+  MOVED_FROM_ACCOUNT,
+} from "./dev-fixtures.ts";
 
 await connect();
 
@@ -19,6 +27,10 @@ const config = await must("get-config", configOperationsGetConfig());
 const account =
   config.accounts.find((existing) => existing.email === ACCOUNT.email) ??
   (await must("create-account", accountOperationsCreateAccount({ body: ACCOUNT })));
+
+if (!config.accounts.some((existing) => existing.email === MOVED_FROM_ACCOUNT.email)) {
+  await must("create-account", accountOperationsCreateAccount({ body: MOVED_FROM_ACCOUNT }));
+}
 
 const path = { accountId: account.accountId };
 const labels = await must("list-labels", labelOperationsListLabels({ path }));
