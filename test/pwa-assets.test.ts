@@ -74,12 +74,14 @@ describe("installation asset responses", () => {
       "/.well-known/oauth-authorization-server",
       "/.well-known/oauth-protected-resource",
       "/.well-known/oauth-protected-resource/mcp",
+      "/.well-known/oauth-protected-resource/mcp/api",
       "/auth/oauth2/token",
       "/auth/oauth2/register",
       "/auth/oauth2/revoke",
       "/auth/device/code",
       "/auth/jwks",
       "/mcp",
+      "/mcp/*",
       "/signout",
     ];
     assert.deepEqual(PUBLIC_PATHS, expected);
