@@ -82,14 +82,10 @@ export const contentLengthOf = (request: Request): number | undefined => {
   return Number(header);
 };
 
-export const refusedApiBody = (
-  request: Request,
-  what = "An API request body",
-  maxBytes = API_BODY_MAX_BYTES,
-): Response | undefined => {
+export const refusedApiBody = (request: Request): Response | undefined => {
   if (request.body === null) return undefined;
   const size = contentLengthOf(request);
   if (size === undefined) return lengthRequired("an API request body");
-  if (size > maxBytes) return payloadTooLarge(what, maxBytes);
+  if (size > API_BODY_MAX_BYTES) return payloadTooLarge("An API request body", API_BODY_MAX_BYTES);
   return undefined;
 };

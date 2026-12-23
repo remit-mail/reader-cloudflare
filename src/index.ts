@@ -6,7 +6,7 @@ import {
   type VerifiedIdentity,
   verifyAccessIdentity,
 } from "./access";
-import { DRAFT_BODY_MAX_BYTES, RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
+import { RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
 import {
   API_ROOT,
   CALENDAR_FEED_ROOT,
@@ -233,16 +233,8 @@ const crossOriginWrite = (request: Request): boolean => {
   return origin !== new URL(request.url).origin;
 };
 
-// A draft holds the mail it quotes twice, as text and as HTML.
-const DRAFT_SAVES = new Set([
-  "OutboxOperations_createOutboxMessage",
-  "OutboxDetailOperations_updateOutboxMessage",
-]);
-
 const serveApi: Serve<Tenant> = async (request, env, tenant) => {
-  const refused = DRAFT_SAVES.has(operationOf(request.method, new URL(request.url)))
-    ? refusedApiBody(request, "A draft", DRAFT_BODY_MAX_BYTES)
-    : refusedApiBody(request);
+  const refused = refusedApiBody(request);
   if (refused !== undefined) return refused;
   return tenantMail(env, tenant.tenantId).api(
     request,
