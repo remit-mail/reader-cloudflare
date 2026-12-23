@@ -276,6 +276,6 @@ await succeeds(
   }),
 );
 
-await checkCalendarRefresh();
+await checkCalendarRefresh(target.appUrl);
 
 console.log(`smoke:dev passed in ${Date.now() - started}ms`);
