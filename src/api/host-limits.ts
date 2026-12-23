@@ -39,5 +39,9 @@ export const TEXT_MEMORY_BYTES = 12 * 1024 * 1024;
 
 export const API_BODY_MAX_BYTES = 1024 * 1024;
 
+// config.js tells the app to leave out a quote whose text and HTML take more than this as JSON. The
+// rest of the request is for what the person writes, so that can be saved beside the largest quote.
+export const QUOTE_MAX_BYTES = 768 * 1024;
+
 // Workers rate limits count per period; wrangler.jsonc sets every ratelimits binding to this period.
 export const RATE_LIMIT_PERIOD_SECONDS = 60;
