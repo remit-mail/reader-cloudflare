@@ -64,6 +64,7 @@ import { queueProducer } from "../queue/producer";
 import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { attemptsOn } from "../queue/routing";
 import { purgeContext } from "./account-purge";
+import { type CalendarRefresh, refreshCalendar } from "./calendar-refresh";
 import {
   connectImap,
   loadWorkersTransport,
@@ -488,6 +489,18 @@ export class TenantMail extends DurableObject<Env> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const composed = await this.compose(tenantId);
       return schedulerTick(composed.client, composed.process, now);
+    });
+  }
+
+  async refreshCalendar(
+    tenantId: string,
+    calendarId: string,
+    now: number,
+    correlationId: string,
+  ): Promise<CalendarRefresh> {
+    return withLogContext({ correlationId, tenantId }, async () => {
+      const { client } = await this.compose(tenantId);
+      return refreshCalendar(client, deriveAccountConfigId(tenantId), calendarId, now);
     });
   }
 

@@ -1,4 +1,5 @@
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
+import { refreshDueCalendars } from "./calendar-refresh";
 import { openAppDb } from "./db/client";
 import { tenantKeys } from "./db/schema";
 import type { Env } from "./env";
@@ -38,6 +39,11 @@ const tickTenant = (env: Env, tenantId: string, now: number): Promise<void> => {
   });
 };
 
-export const tickEveryTenant = async (env: Env, now: number): Promise<void> => {
+const tickMail = async (env: Env, now: number): Promise<void> => {
   for (const tenantId of await tenantsOf(env)) await tickTenant(env, tenantId, now);
+};
+
+// Calendars are read beside the mail, so a slow feed holds up no one's mail.
+export const tickEveryTenant = async (env: Env, now: number): Promise<void> => {
+  await Promise.all([tickMail(env, now), refreshDueCalendars(env, now)]);
 };
