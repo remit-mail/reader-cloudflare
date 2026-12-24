@@ -7,13 +7,12 @@ import { openRepositories } from "./mail-port/repositories";
 import type { MadeUpMails } from "./operator-settings-contract";
 import { tenantMail } from "./stubs";
 
-const MAILS = 100;
-
 /** Gives a mailbox of dev, which never syncs, a folder of mail and an empty one. */
 export const addMadeUpMails = async (
   env: MailEnv,
   tenantId: string,
   accountId: string,
+  mails: number,
 ): Promise<MadeUpMails> => {
   const { call, restored } = mailCaller({
     stub: () => tenantMail(env, tenantId),
@@ -28,7 +27,7 @@ export const addMadeUpMails = async (
       hierarchyDelimiter: "/",
       fullPath,
       uidValidity: 1,
-      uidNext: MAILS + 1,
+      uidNext: mails + 1,
       highestModseq: "0",
       messageCount: 0,
       unseenCount: 0,
@@ -69,6 +68,6 @@ export const addMadeUpMails = async (
       subject: `${subject} ${uid}`,
     });
   };
-  await Promise.all(Array.from({ length: MAILS }, (_, index) => makeUp(index + 1)));
-  return { mails: MAILS, subject, emptyFolderId };
+  await Promise.all(Array.from({ length: mails }, (_, index) => makeUp(index + 1)));
+  return { mails, subject, emptyFolderId };
 };

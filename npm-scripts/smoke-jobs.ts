@@ -9,8 +9,9 @@ import type { MadeUpMails } from "../src/operator-settings-contract.ts";
 import { accessHeaders, must, type Target } from "./dev-api.ts";
 
 const STEP = "jobs outside the mail object";
-// A run that a release cuts off waits 10 s for its next try, and then 100 s twice.
-const ENDS_WITHIN_MS = 5 * 60_000;
+// A job that the mail object refuses because of another release waits 300 s for its next try. One
+// that a release cuts off waits 10 s, and then 100 s twice.
+const ENDS_WITHIN_MS = 10 * 60_000;
 const LOOK_EVERY_MS = 2_000;
 
 const fail = (what: string): never => {

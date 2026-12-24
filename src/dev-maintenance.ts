@@ -30,6 +30,8 @@ const largeMailBody = z.object({ outboxMessageId: z.string().max(100) });
 const madeUpBody = z.object({ accountId: z.string().max(100) });
 const restoreBody = z.object({ bookmark: z.string().max(100) });
 
+const MADE_UP_MAILS = 100;
+
 const answer = (result: { readonly ok: boolean; readonly message?: string }): Response =>
   result.ok
     ? Response.json(result)
@@ -71,7 +73,7 @@ export const serveDevMaintenance = async (
   if (path === MADE_UP_MAILS_PATH) {
     const body = madeUpBody.safeParse(sent);
     if (!body.success) return apiError(400, "InvalidRequest", "Send the id of the mailbox");
-    return Response.json(await addMadeUpMails(env, tenantId, body.data.accountId));
+    return Response.json(await addMadeUpMails(env, tenantId, body.data.accountId, MADE_UP_MAILS));
   }
   const body = restoreBody.safeParse(sent);
   if (!body.success) return apiError(400, "InvalidRequest", "Send the bookmark to go back to");

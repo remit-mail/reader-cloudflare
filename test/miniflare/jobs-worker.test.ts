@@ -19,7 +19,7 @@ const personWithMail = async (tenantId: string) => {
   return {
     ...person,
     accountId,
-    ...(await addMadeUpMails(env, tenantId, accountId)),
+    ...(await addMadeUpMails(env, tenantId, accountId, 5)),
     mailsIn: (folderId: string) =>
       inObject(
         (_, { storage }) =>
@@ -34,6 +34,8 @@ it("runs a job of the queue through its own fetch, and logs where it ran and wha
   const { accountId, api, deliver, emptyFolderId, jobs, mails, mailsIn, subject } =
     await personWithMail("jobs-move");
   const lines = vi.spyOn(console, "info");
+  // Answers at once, so the place is known before the job ends.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("colo=AMS\n"));
   const asked = await api("POST", `/accounts/${accountId}/organize`, {
     matchOperator: "And",
     literalClauses: [{ field: "Subject", value: subject }],

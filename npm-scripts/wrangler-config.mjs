@@ -334,9 +334,14 @@ export const writeJobsWranglerDeploy = (outputs, config, stage) => {
   return rendered;
 };
 
-// Cloudflare refuses a binding to a Worker that doesn't exist yet, so the very first deploy of the
-// jobs Worker leaves out the one to itself, and the consumers that need it.
-export const writeFirstJobsWranglerDeploy = ({ services: _self, queues, ...rendered }) =>
+// Cloudflare refuses a binding to a Worker or a class that doesn't exist yet, so the very first
+// deploy of the jobs Worker leaves out the ones to itself and to the mail object, and the consumers.
+export const writeFirstJobsWranglerDeploy = ({
+  services: _self,
+  durable_objects: _mail,
+  queues,
+  ...rendered
+}) =>
   writeConfig(JOBS_WRANGLER_DEPLOY_CONFIG, { ...rendered, queues: { ...queues, consumers: [] } });
 
 export const LOGIN_WRANGLER_CONFIG = join(root, "packages", "login", "wrangler.jsonc");
