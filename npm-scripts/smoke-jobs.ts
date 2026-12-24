@@ -1,0 +1,76 @@
+import {
+  meOperationsCreateExport,
+  meOperationsGetExport,
+  organizeJobDetailOperationsGetOrganizeJob,
+  organizeOperationsCreateOrganizeJob,
+} from "@remit/api-http-client";
+import { MADE_UP_MAILS_PATH } from "../src/api/paths.ts";
+import type { MadeUpMails } from "../src/operator-settings-contract.ts";
+import { accessHeaders, must, type Target } from "./dev-api.ts";
+
+const STEP = "jobs outside the mail object";
+// A run that a release cuts off waits 10 s for its next try, and then 100 s twice.
+const ENDS_WITHIN_MS = 5 * 60_000;
+const LOOK_EVERY_MS = 2_000;
+
+const fail = (what: string): never => {
+  console.error(`${STEP}: ${what}`);
+  process.exit(1);
+};
+
+const ended = async <T extends { state: string }>(
+  what: string,
+  done: string,
+  read: () => Promise<T>,
+): Promise<T> => {
+  const started = Date.now();
+  let job = await read();
+  while (job.state !== done) {
+    if (Date.now() - started > ENDS_WITHIN_MS) fail(`${what} is still ${JSON.stringify(job)}`);
+    await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
+    job = await read();
+  }
+  console.log(`${STEP}: ${what}: ok in ${Date.now() - started}ms`);
+  return job;
+};
+
+/**
+ * Moves and exports made-up mails of a mailbox, which the caller then removes. The place of each
+ * run and the time of its calls are in the log: `npm run logs -- 30 "queue message consumed" dev`.
+ */
+export const checkJobs = async (target: Target, accountId: string): Promise<void> => {
+  const response = await fetch(new URL(MADE_UP_MAILS_PATH, target.appUrl), {
+    method: "POST",
+    headers: { ...accessHeaders(target), "content-type": "application/json" },
+    redirect: "manual",
+    body: JSON.stringify({ accountId }),
+  });
+  const text = await response.text();
+  if (response.status !== 200) return fail(`the mails answered ${response.status} ${text}`);
+  const { mails, subject, emptyFolderId } = JSON.parse(text) as MadeUpMails;
+
+  const { organizeJobId } = await must(
+    "ask for a move",
+    organizeOperationsCreateOrganizeJob({
+      path: { accountId },
+      body: {
+        matchOperator: "And",
+        literalClauses: [{ field: "Subject", value: subject }],
+        actionLabelId: "None",
+        actionMailboxId: emptyFolderId,
+      },
+    }),
+  );
+  const move = await ended(`a move of ${mails} mails`, "Complete", () =>
+    must(
+      "read the move",
+      organizeJobDetailOperationsGetOrganizeJob({ path: { accountId, organizeJobId } }),
+    ),
+  );
+  if (move.appliedCount !== mails) fail(`moved ${move.appliedCount} of ${mails} mails`);
+
+  const { exportId } = await must("ask for an export", meOperationsCreateExport());
+  await ended("an export", "Ready", () =>
+    must("read the export", meOperationsGetExport({ path: { exportId } })),
+  );
+};

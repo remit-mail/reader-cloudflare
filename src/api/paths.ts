@@ -16,4 +16,6 @@ export const REMOVED_MAILBOX_COUNT_PATH = `${API_ROOT}/dev/removed-mailbox-count
 
 export const LARGE_MAIL_CHECK_PATH = `${API_ROOT}/dev/large-mail-check`;
 
+export const MADE_UP_MAILS_PATH = `${API_ROOT}/dev/made-up-mails`;
+
 export const CLIENT_ERROR_PATH = `${API_ROOT}/client-errors`;

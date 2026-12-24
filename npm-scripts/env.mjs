@@ -1,14 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { stageSuffix } from "./stages.mjs";
+import { PROD, stageSuffix } from "./stages.mjs";
 
 const root = join(import.meta.dirname, "..");
 
 export const PROJECT =
   process.env.DEPLOY_PROJECT || JSON.parse(readFileSync(join(root, "package.json"), "utf8")).name;
-// The Workers that log mail work: the app Worker, the sync Worker and the jobs Worker.
-export const MAIL_WORKERS = [PROJECT, `${PROJECT}-sync`, `${PROJECT}-jobs`];
+// The Workers of a stage that log mail work: the app Worker, the sync Worker and the jobs Worker.
+export const mailWorkersOf = (stage) =>
+  ["", "-sync", "-jobs"].map((worker) => `${PROJECT}${stageSuffix(stage)}${worker}`);
+export const MAIL_WORKERS = mailWorkersOf(PROD);
 export const CONFIG_DIR = join(homedir(), ".config", PROJECT);
 export const CF_ENV = join(CONFIG_DIR, "cf-env");
 export const CF_USER_ENV = join(CONFIG_DIR, "cf-user-env");

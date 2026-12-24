@@ -85,6 +85,15 @@ export interface LargeMailCheck {
   readonly filed: readonly number[];
 }
 
+/** The mails that `smoke:dev` has moved, exported and removed. Only dev has them. */
+export interface MadeUpMails {
+  readonly mails: number;
+  /** What every subject starts with. */
+  readonly subject: string;
+  /** An empty folder of the same mailbox. */
+  readonly emptyFolderId: string;
+}
+
 export interface RemovedMailboxCount {
   readonly expected: number;
   readonly counted: number;

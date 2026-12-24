@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireServiceTenant } from "./access";
 import {
   LARGE_MAIL_CHECK_PATH,
+  MADE_UP_MAILS_PATH,
   MAIL_POINTS_PATH,
   MAIL_RESTORE_PATH,
   REMOVED_MAILBOX_COUNT_PATH,
@@ -9,6 +10,7 @@ import {
 import type { Env } from "./env";
 import { apiError, notFound, unauthorized } from "./http";
 import { log } from "./log";
+import { addMadeUpMails } from "./made-up-mails";
 import { findMailPoints, restoreMail } from "./mail-restore";
 import { countRemovedMailboxes } from "./removed-mailboxes/count";
 import { tenantMail } from "./stubs";
@@ -18,12 +20,14 @@ const PATHS: ReadonlySet<string> = new Set([
   MAIL_RESTORE_PATH,
   REMOVED_MAILBOX_COUNT_PATH,
   LARGE_MAIL_CHECK_PATH,
+  MADE_UP_MAILS_PATH,
 ]);
 
 export const isDevMaintenancePath = (path: string): boolean => PATHS.has(path);
 
 const pointsBody = z.object({ time: z.string().max(100) });
 const largeMailBody = z.object({ outboxMessageId: z.string().max(100) });
+const madeUpBody = z.object({ accountId: z.string().max(100) });
 const restoreBody = z.object({ bookmark: z.string().max(100) });
 
 const answer = (result: { readonly ok: boolean; readonly message?: string }): Response =>
@@ -63,6 +67,11 @@ export const serveDevMaintenance = async (
     return Response.json(
       await tenantMail(env, tenantId).checkLargeMail(tenantId, body.data.outboxMessageId),
     );
+  }
+  if (path === MADE_UP_MAILS_PATH) {
+    const body = madeUpBody.safeParse(sent);
+    if (!body.success) return apiError(400, "InvalidRequest", "Send the id of the mailbox");
+    return Response.json(await addMadeUpMails(env, tenantId, body.data.accountId));
   }
   const body = restoreBody.safeParse(sent);
   if (!body.success) return apiError(400, "InvalidRequest", "Send the bookmark to go back to");
