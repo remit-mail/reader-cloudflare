@@ -61,7 +61,8 @@ details[open] summary {
 }
 
 form.admin-action.classification,
-form.admin-action.stacked {
+form.admin-action.stacked,
+#mail-points:not([hidden]) {
   @apply grid w-full grid-cols-1 gap-2;
 }
 

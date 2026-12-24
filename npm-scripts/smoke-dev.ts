@@ -28,6 +28,7 @@ import {
 } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
+import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
 import { checkRemovedMailboxCount } from "./smoke-removed-mailboxes.ts";
 
@@ -369,6 +370,7 @@ await succeeds(
   }),
 );
 
+await checkMailRestore(target, accountOf(ACCOUNT.email));
 await checkCalendarRefresh(target.appUrl);
 await checkRemovedMailboxCount(target);
 
