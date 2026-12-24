@@ -2,6 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import type { RemitClient } from "@remit/backend/client";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
+import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { buildOutboxAttachmentPrefix, UPLOAD_ROUTE_PREFIX } from "@remit/storage-service";
 import { expect, inject, it, vi } from "vitest";
 import type { Env } from "../../src/env";
@@ -10,8 +11,10 @@ import type { TenantMail } from "../../src/mail/tenant-mail";
 import { findMailPoints, restoreMail } from "../../src/mail-restore";
 import type { MailPoint } from "../../src/operator-settings-contract";
 import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
+import { tenantOfEmail } from "../../src/tenant-email";
 import { personWith } from "../fixtures/person";
 import { remember } from "../fixtures/point-in-time";
+import { ORIGIN, signIn, workerWith } from "../fixtures/sign-in";
 
 const env = testEnv as unknown as Env;
 const { smtpPort, control } = inject("mailServers").mailRestore;
@@ -162,6 +165,38 @@ it("does not send again what waited for a password at that point, when a passwor
   expect(await mailsSent()).toBe(1);
 });
 
+it("stops every mail but those that are finished or in the person's hands, also in a state it doesn't know", async () => {
+  const owner = await person("every-state");
+  const after = {
+    draft: "draft",
+    failed: "failed",
+    sent: "sent",
+    unfiled: "unfiled",
+    queued: "unfiled",
+    sending: "unfiled",
+    blocked: "unfiled",
+    "a state of a later version": "unfiled",
+  };
+  const ids = new Map<string, string>();
+  for (const status of Object.keys(after)) {
+    const id = await owner.writeDraft();
+    ids.set(status, id);
+    await owner.inObject((_, { storage }) =>
+      storage.sql.exec(
+        "UPDATE outbox_message SET status = ? WHERE outbox_message_id = ?",
+        status,
+        id,
+      ),
+    );
+  }
+
+  expect(await owner.restore(await owner.remember())).toMatchObject({ stoppedMails: 4 });
+
+  const found: Record<string, string> = {};
+  for (const [status, id] of ids) found[status] = (await owner.mail(id)).status;
+  expect(found).toEqual(after);
+});
+
 it.each(["draft", "queued", "sending"] as const)(
   "drops a job from before the restore for a mail that comes back as %s, also before anybody checked it",
   async (status) => {
@@ -292,6 +327,63 @@ it("sends what the person sends after the database went back, also before anybod
     expect(await owner.mail(id)).toMatchObject({ status: "sent" });
   }
   expect(await mailsSent()).toBe(2);
+});
+
+/** Someone who is also signed in to the remit command line. */
+const commandLineOf = async (email: string) => {
+  const { token } = await signIn(email, "/mcp/api", MCP_SCOPES);
+  const tenantId = await tenantOfEmail(env.DB, email);
+  if (tenantId === undefined) throw new Error(`the sign-in of ${email} recorded nobody`);
+  const owner = await person(tenantId);
+  const serve = workerWith();
+  const remit = async (method: string, path: string): Promise<OutboxMail> => {
+    // It only starts the object, so the command line is still the first to ask it something.
+    await owner.inObject(() => {});
+    const response = await serve(
+      new Request(`${ORIGIN}/mcp/api${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(response.status, await response.clone().text()).toBeLessThan(300);
+    return response.json();
+  };
+  /** Goes back without the operator's check, which would settle the restore first. */
+  const goBack = async (point: string) => {
+    const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+    await stub.armRestore(owner.tenantId, point);
+    await stub.restart().catch(() => {});
+  };
+  return { ...owner, remit, goBack };
+};
+
+it("tells the command line, when it asks first after a restore, that a waiting mail may have been sent", async () => {
+  const owner = await commandLineOf("command-line-waited@remit.test");
+  const id = await owner.writeAndSend();
+  const point = await owner.remember();
+  const job = owner.jobOf(id);
+  expect(await owner.deliver(job)).toBe("Acked");
+  expect(await mailsSent()).toBe(1);
+  await owner.goBack(point);
+
+  expect(await owner.remit("GET", `/outbox/${id}`)).toMatchObject(MAY_HAVE_BEEN_SENT);
+
+  expect(await owner.deliver(job, 2)).toBe("Acked");
+  expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
+  expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
+  expect(await mailsSent()).toBe(1);
+});
+
+it("sends once what the command line sends as its first call after a restore", async () => {
+  const owner = await commandLineOf("command-line-first@remit.test");
+  const id = await owner.writeDraft();
+  await owner.goBack(await owner.remember());
+
+  await owner.remit("POST", `/outbox/${id}/send`);
+
+  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(1);
 });
 
 it.each(["smtp", DEAD_LETTERS])(
