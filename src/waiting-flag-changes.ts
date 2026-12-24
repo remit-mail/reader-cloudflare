@@ -13,6 +13,7 @@ interface GroupRow extends Record<string, SqlStorageValue> {
   readonly operation: string;
   readonly state: string;
   readonly waiting: number;
+  readonly without_mail: number;
   readonly old: number;
   readonly oldest: number;
   readonly newest: number;
@@ -21,8 +22,10 @@ interface GroupRow extends Record<string, SqlStorageValue> {
 // `other` is the spam mark, which waits in the same table.
 const GROUPS = `SELECT
     CASE flag_name WHEN '\\Seen' THEN 'read' WHEN '\\Flagged' THEN 'star' ELSE 'other' END AS flag,
-    operation, state, count(*) AS waiting, sum(created_at < ?) AS old,
-    min(created_at) AS oldest, max(created_at) AS newest
+    operation, state, count(*) AS waiting,
+    sum(NOT EXISTS (SELECT 1 FROM message
+      WHERE message.message_id = message_flag_push.message_id)) AS without_mail,
+    sum(created_at < ?) AS old, min(created_at) AS oldest, max(created_at) AS newest
   FROM message_flag_push GROUP BY flag, operation, state ORDER BY flag, operation, state`;
 
 /** The read and star changes that wait in one mail object, as numbers. It only reads. */
@@ -35,6 +38,7 @@ export const waitingFlagChanges = (sql: SqlStorage, now: number) => {
       operation: row.operation,
       state: row.state,
       waiting: row.waiting,
+      withoutMail: row.without_mail,
       olderThan20Minutes: row.old,
       oldestMinutes: Math.floor((now - row.oldest) / MINUTE_MS),
       newestMinutes: Math.floor((now - row.newest) / MINUTE_MS),

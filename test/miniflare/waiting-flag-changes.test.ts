@@ -25,6 +25,12 @@ const objectWith = async (tenantId: string, changes: readonly Change[]) => {
         madeAt,
       );
     }
+    // Only the first change still has its mail.
+    sql.exec(
+      `INSERT INTO message (message_id, mailbox_id, uid, sequence_number, rfc822_size, internal_date,
+         envelope_id, root_body_part_id, status, created_at, updated_at)
+       VALUES ('secret-mail-0', 'secret-folder', 1, 1, 1, 1, '', '', 'active', 1, 1)`,
+    );
   });
   return inObject;
 };
@@ -59,7 +65,7 @@ it("logs what waits in every mail object, once for each release, as numbers only
     oldestMinutes,
     newestMinutes,
   });
-  const other = { flag: "other", state: "pending", waiting: 1, ...ages(0, 5, 5) };
+  const other = { flag: "other", state: "pending", waiting: 1, withoutMail: 1, ...ages(0, 5, 5) };
   expect(written.map((line) => JSON.parse(line))).toMatchObject([
     { event: "flag-changes.failed", tenantId: "flags-broken" },
     {
@@ -71,9 +77,30 @@ it("logs what waits in every mail object, once for each release, as numbers only
       changes: [
         { ...other, operation: "add" },
         { ...other, operation: "remove" },
-        { flag: "read", operation: "add", state: "processing", waiting: 3, ...ages(2, 3000, 19) },
-        { flag: "read", operation: "remove", state: "queued", waiting: 1, ...ages(0, 1, 1) },
-        { flag: "star", operation: "add", state: "pending", waiting: 1, ...ages(1, 60, 60) },
+        {
+          flag: "read",
+          operation: "add",
+          state: "processing",
+          waiting: 3,
+          withoutMail: 2,
+          ...ages(2, 3000, 19),
+        },
+        {
+          flag: "read",
+          operation: "remove",
+          state: "queued",
+          waiting: 1,
+          withoutMail: 1,
+          ...ages(0, 1, 1),
+        },
+        {
+          flag: "star",
+          operation: "add",
+          state: "pending",
+          waiting: 1,
+          withoutMail: 1,
+          ...ages(1, 60, 60),
+        },
       ],
     },
     { event: "flag-changes.counted", tenantId: "flags-none", read: 0, star: 0, changes: [] },

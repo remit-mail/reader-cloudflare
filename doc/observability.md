@@ -88,7 +88,7 @@ Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a f
 
 Once for each release, on the scheduler tick between 10 and 15 minutes after the build, every mail object logs how many read and star changes wait for its mail server. It only reads, after the other work of that tick. Find the lines with `npm run logs -- 60 "waiting read and star changes"`.
 
-- `waiting read and star changes counted` (event `flag-changes.counted`) comes once for each mail object, also when nothing waits. `read`, `star` and `other` (the spam mark, which waits in the same table) are totals. `changes` has one entry for each `flag`, `operation` (`add` or `remove`) and `state` (`pending`, `queued` or `processing`), with `waiting`, `olderThan20Minutes`, `oldestMinutes` and `newestMinutes`. An age counts from the moment the person made the change.
+- `waiting read and star changes counted` (event `flag-changes.counted`) comes once for each mail object, also when nothing waits. `read`, `star` and `other` (the spam mark, which waits in the same table) are totals. `changes` has one entry for each `flag`, `operation` (`add` or `remove`) and `state` (`pending`, `queued` or `processing`), with `waiting`, `withoutMail`, `olderThan20Minutes`, `oldestMinutes` and `newestMinutes`. `withoutMail` is the part of `waiting` whose mail is gone: those never go out. An age counts from the moment the person made the change.
 - `waiting read and star changes: all mail objects` (event `flag-changes.total`) comes last and holds `mailObjects`, `counted` and `missing`. Without this line the count did not finish.
 - `waiting read and star changes not counted` (event `flag-changes.failed`) comes instead of the first for a mail object that could not be read.
 
