@@ -67,6 +67,13 @@ resource "cloudflare_r2_bucket_lifecycle" "mail" {
     abort_multipart_uploads_transition = {
       condition = { type = "Age", max_age = 24 * 60 * 60 }
     }
+    }, {
+    id         = "abort-cut-off-mail"
+    enabled    = true
+    conditions = { prefix = "accounts/" }
+    abort_multipart_uploads_transition = {
+      condition = { type = "Age", max_age = 24 * 60 * 60 }
+    }
   }]
 }
 
