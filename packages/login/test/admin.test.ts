@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootstrapOperators } from "../src/bootstrap";
 import { mailerOf } from "../src/capture";
 import { configOf } from "../src/config";
+import { countMessage } from "../src/routes/admin";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
@@ -423,6 +424,41 @@ describe("admin step-up", () => {
     } finally {
       tenantClassifications.splice(0);
     }
+  });
+
+  it("counts removed mailboxes only on a fresh proof, and says when somebody is missing", async () => {
+    expect((await challenge(operator, "CountRemovedMailboxes", alice)).status).toBe(403);
+    const id = await openTotpChallenge(operator, "CountRemovedMailboxes", OPERATOR);
+    const wrong = (await totpCode(step)) === "000000" ? "111111" : "000000";
+    const unproven = await act(operator, id, "CountRemovedMailboxes", OPERATOR, wrong);
+    expect(unproven.status).toBe(403);
+
+    const again = await openTotpChallenge(operator, "CountRemovedMailboxes", OPERATOR);
+    const counted = await act(
+      operator,
+      again,
+      "CountRemovedMailboxes",
+      OPERATOR,
+      await totpCode(step),
+    );
+    expect(counted.status).toBe(200);
+    const { message } = (await counted.json()) as { message: string };
+    expect(message).toContain("Stop here");
+    expect(message).toContain("People: 3, counted: 2, missing: 1.");
+    expect(message).toContain("app: empty accounts: 4");
+  });
+
+  it("says how many mails have no folder, and lets the clean-up go on", () => {
+    const message = countMessage({
+      expected: 1,
+      counted: 1,
+      missing: 0,
+      steps: [],
+      unfinished: 0,
+      mailsWithoutFolder: 7,
+    });
+    expect(message).toContain("Nothing in this count belongs to a mailbox that still exists.");
+    expect(message).toContain("Not part of this clean-up: 7 stored mails have no folder any more.");
   });
 
   it("revokes a pending invite so it neither redeems nor renews", async () => {

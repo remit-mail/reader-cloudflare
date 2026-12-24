@@ -80,6 +80,7 @@ import type {
   ReaderEvent,
 } from "../queue/routing";
 import { attemptsOn } from "../queue/routing";
+import { MAIL_QUERY } from "../removed-mailboxes/count";
 import { purgeContext } from "./account-purge";
 import {
   connectImap,
@@ -525,6 +526,11 @@ export class TenantMail extends DurableObject<Env> {
       const composed = await this.compose(tenantId);
       return schedulerTick(composed.client, composed.process, deriveAccountConfigId(tenantId), now);
     });
+  }
+
+  /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
+  countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
+    return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
   }
 
   private async dispatch(

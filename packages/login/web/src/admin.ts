@@ -31,6 +31,7 @@ const showFlash = (flash: Flash): void => {
     link.textContent = "Report an issue";
     element.append(link);
   }
+  element.scrollIntoView({ block: "center" });
 };
 
 const remember = (flash: Flash): void => {
@@ -132,6 +133,8 @@ const runAction = async (form: HTMLFormElement): Promise<void> => {
     tone: done.status === 200 ? "ok" : "danger",
     message: messageOf(done.body, done.status),
   });
+  // The browser would scroll back down to the form, past the answer, which shows once.
+  history.scrollRestoration = "manual";
   window.location.reload();
 };
 

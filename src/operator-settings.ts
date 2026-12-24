@@ -28,8 +28,10 @@ import type {
   ClassificationView,
   ClassificationWrite,
   OperatorSettingsService,
+  RemovedMailboxCount,
   TenantClassification,
 } from "./operator-settings-contract";
+import { countRemovedMailboxes } from "./removed-mailboxes/count";
 import { tenantMail } from "./stubs";
 import { mailTenantEmails, mailTenantOfEmail, tenantOfEmail } from "./tenant-email";
 
@@ -231,5 +233,9 @@ export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorS
     if (tenantId === undefined) return;
     const db = openAppDb(this.env.DB);
     await db.batch(personCredentialDeletes(db, tenantId, { disabled }));
+  }
+
+  countRemovedMailboxes(): Promise<RemovedMailboxCount> {
+    return countRemovedMailboxes(this.env);
   }
 }
