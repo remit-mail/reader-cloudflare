@@ -44,10 +44,15 @@ const listed: ListedProvider = {
 };
 const send = workerWith();
 
-const callback = async (state: string): Promise<URL> => {
+const callback = (state: string, cookie: string): Promise<Response> => {
   const query = new URLSearchParams({ code: "a-code", state });
   // The browser comes back from the provider without the person's Access session.
-  const response = await send(new Request(`${ORIGIN}${oauthCallbackPath("example")}?${query}`));
+  return send(
+    new Request(`${ORIGIN}${oauthCallbackPath("example")}?${query}`, { headers: { cookie } }),
+  );
+};
+
+const landingOf = async (response: Response): Promise<URL> => {
   expect(response.status, await response.clone().text()).toBe(302);
   return new URL(response.headers.get("location") ?? "");
 };
@@ -74,13 +79,23 @@ it("takes a sign-in with any listed provider back to the person who started it, 
   expect(started.status, await started.clone().text()).toBe(200);
   const { authorizationUrl } = await started.json<{ authorizationUrl: string }>();
 
+  const [cookie = ""] = (started.headers.get("set-cookie") ?? "").split(";");
+
   const state = new URL(authorizationUrl).searchParams.get("state") ?? "";
 
   const [payload] = state.split(".");
-  const forged = await callback(`${payload}.${"A".repeat(43)}`);
+  const forged = await landingOf(await callback(`${payload}.${"A".repeat(43)}`, cookie));
   expect(forged.searchParams.get("oauthError")).toBe("invalid_state");
 
-  const landing = await callback(state);
+  const finished = await callback(state, cookie);
+  const landing = await landingOf(finished);
+  expect(finished.headers.get("set-cookie")).toMatch(
+    `${cookie.split("=")[0]}=1; Path=/; Max-Age=0`,
+  );
+
+  const again = await callback(state, "");
+  expect(again.status).toBe(400);
+  expect(await again.text()).toContain("connect the mailbox again");
 
   const accounts = await person.inObject(({ mail }) =>
     mail.account.listAllByAccountConfig(person.accountConfigId),
