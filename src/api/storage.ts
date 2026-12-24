@@ -37,11 +37,6 @@ class NoSuchKeyError extends Error {
 
 type StoredContent = Pick<StorageReference, "sizeBytes" | "checksumSha256">;
 
-/** The storage as the server packages use it, and what their next version asks for. */
-type R2Storage = StorageService & {
-  retrieveStream: (uri: string) => Promise<Readable>;
-};
-
 const parsedBodySchema = z.object({
   text: z.string().nullable(),
   html: z.string().nullable(),
@@ -127,7 +122,7 @@ const listFolders = async (bucket: R2Bucket, prefix: string): Promise<string[]> 
   return folders;
 };
 
-export const r2Storage = (bucket: R2Bucket, origin: string): R2Storage => {
+export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
   const referenceOf = (key: string, stored: StoredContent): StorageReference => ({
     uri: buildStorageUri(StorageType.S3, STORAGE_URI_BUCKET_LABEL, key),
     storageType: StorageType.S3,

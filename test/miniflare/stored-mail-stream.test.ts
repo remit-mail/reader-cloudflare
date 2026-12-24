@@ -30,8 +30,7 @@ const store = (messageId: string, content: Buffer | Readable, into = storage) =>
     accountConfigId: "config",
     accountId: "account",
     messageId,
-    // The installed server packages hand over a Buffer; their next version a stream too.
-    content: content as Buffer,
+    content,
   });
 
 it.each([
