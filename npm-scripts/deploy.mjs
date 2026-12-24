@@ -174,3 +174,7 @@ exitOnFailure(npmRun("seed:dev", devTarget));
 exitOnFailure(npmRun("smoke:dev", devTarget));
 
 await deployStage(PROD);
+
+// In the build because only the build holds dev's agent token, and after prod is live so that it can
+// neither hold up nor stop this release. It goes out after the first good run (#335).
+exitOnFailure(npmRun("measure:time-lookup", devTarget));
