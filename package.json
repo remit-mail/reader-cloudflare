@@ -91,7 +91,7 @@
     "@remit/smtp-service": "2.1.2",
     "@remit/smtp-worker": "5.0.19",
     "@remit/storage-service": "2.1.9",
-    "@remit/web-client": "0.0.412",
+    "@remit/web-client": "0.0.413",
     "app-db-schema": "0.0.0",
     "drizzle-orm": "1.0.0-rc.5",
     "imapflow": "2.9.1",
