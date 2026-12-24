@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { queueFamilyOf } from "../src/queue/routing.ts";
+import { CALENDAR_FAMILY, queueFamilyOf } from "../src/queue/routing.ts";
 import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, SEND_FAMILY, STAGES } from "./stages.mjs";
 
 const root = join(import.meta.dirname, "..");
@@ -51,21 +51,23 @@ const APP_WORKER = "AppWorker";
 const SYNC_WORKER = "SyncWorker";
 const JOBS_WORKER = "JobsWorker";
 
+const isCalendar = ({ queue }) => queueFamilyOf(queue) === CALENDAR_FAMILY;
+
 const reachesMailServer = ({ queue }) => MAIL_SERVER_FAMILIES.includes(queueFamilyOf(queue));
 
-// A queue takes one consumer. The queues of the stage's jobsQueues go to the jobs Worker. Of the
-// others, the sync, body and mutation queues go to the Worker that mailJobs names, and to no other.
+// A queue takes one consumer. The queues of the stage's jobsQueues go to the jobs Worker, and so does
+// the calendar queue, which no other Worker can run. Of the others, the sync, body and mutation queues go to the Worker that mailJobs names, and to no other.
 const consumersOn = (worker, { queues }, { mailJobs, jobsQueues }) => {
   if (!MAIL_JOBS.includes(mailJobs)) {
     throw new Error(`unknown mailJobs ${mailJobs}; pick one of ${MAIL_JOBS.join(", ")}`);
   }
   const onList = ({ queue }) => jobsQueues.includes(queueFamilyOf(queue));
   if (worker === JOBS_WORKER) {
-    const consumers = queues.consumers.filter(onList);
-    if (consumers.length !== jobsQueues.length) {
+    const listed = queues.consumers.filter(onList);
+    if (listed.length !== jobsQueues.length) {
       throw new Error(`the jobs Worker can't consume every queue of ${jobsQueues.join(", ")}`);
     }
-    return consumers;
+    return [...listed, ...queues.consumers.filter(isCalendar)];
   }
   const staysHere = ({ queue }) => mailJobs !== "None" && queueFamilyOf(queue) === SEND_FAMILY;
   return queues.consumers.filter(

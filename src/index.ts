@@ -440,7 +440,7 @@ export default {
 
   async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
     const role = roleOfQueue(batch.queue);
-    if (role.kind === "consumed") {
+    if (role.kind === "consumed" && role.family !== "calendar") {
       const { family } = role;
       await consumeBatch(batch, family, (envelope, attempt) =>
         tenantMail(env, envelope.tenantId).consume(family, envelope, attempt, mailContract),

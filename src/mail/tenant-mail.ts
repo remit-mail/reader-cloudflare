@@ -1,9 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
-import { type AccountPurgeContext, processAccountFanoutEvent } from "@remit/account-worker/process";
+import type { AccountPurgeContext } from "@remit/account-worker/process";
 import { createClient } from "@remit/api-http-client/client/index.js";
 import type { UpdateUserSettingsInput, UserSettingsResponse } from "@remit/api-openapi-types";
 import type { RemitClient } from "@remit/backend/client";
-import { createRemitClient, type RemitClientDeps } from "@remit/backend/create-remit-client";
+import { createRemitClient } from "@remit/backend/create-remit-client";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
 import {
   clearClassificationProviderFor,
@@ -14,7 +14,6 @@ import {
 } from "@remit/backend/user-settings-operations";
 import {
   isSentCopyFiled,
-  type QueueMessage,
   type SpamPipeline,
   spamPipelineFromEnv,
 } from "@remit/data-ports";
@@ -56,11 +55,7 @@ import type { StorageService } from "@remit/storage-service";
 import { type DrizzleSqliteDODatabase, drizzle } from "drizzle-orm/durable-sqlite";
 import migrations from "../../migrations/mail/migrations";
 import { apiConfig, COMMAND_LINE_ORIGIN, commandLineConfig } from "../api/config";
-import {
-  CALENDAR_FEED_MAX_BYTES,
-  CALENDAR_READS_AT_ONCE,
-  CLOUDFLARE_SQLITE_LIMITS,
-} from "../api/host-limits";
+import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { API_ROOT } from "../api/paths";
 import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
@@ -69,20 +64,13 @@ import { bootstrapTenant } from "../crypto/envelope";
 import { d1Queries, openAppStore, tally, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
-import { errorKindOf, messageOf, OtherReleaseError } from "../error-kind";
+import { OtherReleaseError } from "../error-kind";
 import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
 import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
 import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
-import { queueProducer } from "../queue/producer";
-import type {
-  CalendarRefresh,
-  EventOn,
-  QueueEnvelope,
-  QueueFamily,
-  ReaderEvent,
-} from "../queue/routing";
+import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { MAIL_QUERY } from "../removed-mailboxes/count";
 import { type MailboxFolders, unlistedIn } from "../unlisted-mails";
 import { waitingFlagChanges } from "../waiting-flag-changes";
@@ -179,7 +167,6 @@ export class TenantMail extends DurableObject<Env> {
   private readonly linkedAttachments: OutboxAttachmentService;
   private readonly commandLineStorage: StorageService;
   private composed: Composed | null = null;
-  private calendarRefresh: Promise<void> = Promise.resolve();
   private bootstrapped: Promise<void> | null = null;
   private restoreSettled: Promise<void> | null = null;
   private workersTransport: Promise<WorkersTransport> | null = null;
@@ -437,7 +424,7 @@ export class TenantMail extends DurableObject<Env> {
   }
 
   async consume(
-    family: QueueFamily,
+    family: Exclude<QueueFamily, "calendar">,
     envelope: QueueEnvelope,
     attempts: number,
     contract: string,
@@ -635,7 +622,7 @@ export class TenantMail extends DurableObject<Env> {
   }
 
   private async dispatch(
-    family: QueueFamily,
+    family: Exclude<QueueFamily, "calendar">,
     envelope: QueueEnvelope,
     attempts: number,
     contract: string,
@@ -695,10 +682,7 @@ export class TenantMail extends DurableObject<Env> {
         readPool,
         this.spamPipeline,
       ),
-      queues: {
-        ...clientQueues(this.env, tenantId, () => lastRestoreOf(this.ctx.storage)),
-        accountFanout: this.accountFanout(tenantId),
-      },
+      queues: clientQueues(this.env, tenantId, () => lastRestoreOf(this.ctx.storage)),
     });
     this.composed = {
       tenantId,
@@ -708,53 +692,6 @@ export class TenantMail extends DurableObject<Env> {
       purge: purgeContext(this.env, tenantId, client, this.stores, () => this.erase()),
     };
     return this.composed;
-  }
-
-  private accountFanout(tenantId: string): RemitClientDeps["queues"]["accountFanout"] {
-    const queue = queueProducer<"Standard", Exclude<EventOn<"accountFanout">, CalendarRefresh>>(
-      "Standard",
-      this.env,
-      tenantId,
-    );
-    const send = async ({ body }: QueueMessage<EventOn<"accountFanout">>): Promise<void> => {
-      if (body.type === "CalendarRefresh") this.refreshCalendars(tenantId, body);
-      else await queue.send({ body });
-    };
-    return {
-      kind: "Standard",
-      send,
-      sendBatch: async (messages) => {
-        for (const message of messages) await send(message);
-        return { refused: new Set<number>() };
-      },
-    };
-  }
-
-  // A feed can hang for 30 s, and on a queue everybody behind it would wait. Reader skips a calendar
-  // that was read since the person looked, so of looks that pile up only the first reads again.
-  private refreshCalendars(tenantId: string, event: CalendarRefresh): void {
-    this.calendarRefresh = this.calendarRefresh
-      .then(async () => {
-        const { client } = await this.compose(tenantId);
-        await processAccountFanoutEvent(event, {
-          client,
-          calendarReadsAtOnce: CALENDAR_READS_AT_ONCE,
-          calendarFeedMaxBytes: CALENDAR_FEED_MAX_BYTES,
-        });
-      })
-      .catch((error: unknown) => {
-        const faults: unknown[] = error instanceof AggregateError ? error.errors : [error];
-        for (const fault of faults) {
-          // The kind of the cause and not its text: a parser quotes the feed, and a feed can hold its own address.
-          const cause = fault instanceof Error ? (fault.cause ?? fault) : fault;
-          log.error("calendar refresh failed", {
-            event: "calendar.refresh",
-            errorKind: errorKindOf(cause),
-            error: messageOf(fault),
-          });
-        }
-      });
-    this.ctx.waitUntil(this.calendarRefresh);
   }
 
   private clientFor(client: RemitClient, operatorEmail: string): RemitClient {

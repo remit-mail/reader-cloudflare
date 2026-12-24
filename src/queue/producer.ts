@@ -22,6 +22,8 @@ const bindingFor = (env: MailEnv, family: QueueFamily): Queue<QueueEnvelope> => 
       return env.SMTP_QUEUE;
     case "fanout":
       return env.FANOUT_QUEUE;
+    case "calendar":
+      return env.CALENDAR_QUEUE;
   }
 };
 

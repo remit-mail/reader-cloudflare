@@ -3,7 +3,7 @@ import { type ConsumeReport, installRemitLogger } from "../log";
 import { consumeBatch, refuseQueue } from "../queue/consume";
 import { roleOfQueue } from "../queue/routing";
 import { placeOf } from "./place";
-import { type QueuedJob, runQueuedJob } from "./run";
+import { isJobsFamily, type QueuedJob, runQueuedJob } from "./run";
 
 installRemitLogger();
 
@@ -27,7 +27,7 @@ export default {
 
   async queue(batch: MessageBatch<unknown>, env: JobsEnv): Promise<void> {
     const role = roleOfQueue(batch.queue);
-    if (role.kind !== "consumed" || role.family !== "fanout") return refuseQueue(batch);
+    if (role.kind !== "consumed" || !isJobsFamily(role.family)) return refuseQueue(batch);
     const { family } = role;
     await consumeBatch(batch, family, (envelope, attempt) =>
       handOver(env, { kind: "Queued", family, envelope, attempt }),

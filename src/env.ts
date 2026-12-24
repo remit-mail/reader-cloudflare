@@ -13,6 +13,7 @@ export interface MailEnv {
   readonly SMTP_QUEUE: Queue<QueueEnvelope>;
   readonly FANOUT_QUEUE: Queue<QueueEnvelope>;
   readonly BODY_QUEUE: Queue<QueueEnvelope>;
+  readonly CALENDAR_QUEUE: Queue<QueueEnvelope>;
   readonly MASTER_KEY: SecretsStoreSecret;
   readonly TENANT_MAIL: DurableObjectNamespace<TenantMail>;
   readonly PUBLIC_ORIGIN: string;

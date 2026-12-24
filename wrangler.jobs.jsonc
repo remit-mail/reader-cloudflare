@@ -66,6 +66,10 @@
       {
         "binding": "BODY_QUEUE",
         "queue": "reader-cloudflare-body"
+      },
+      {
+        "binding": "CALENDAR_QUEUE",
+        "queue": "reader-cloudflare-calendar"
       }
     ],
     "consumers": [
@@ -74,6 +78,13 @@
         "max_batch_size": 1,
         "max_batch_timeout": 0,
         "max_retries": 3,
+        "dead_letter_queue": "reader-cloudflare-dlq"
+      },
+      {
+        "queue": "reader-cloudflare-calendar",
+        "max_batch_size": 1,
+        "max_batch_timeout": 0,
+        "max_retries": 2,
         "dead_letter_queue": "reader-cloudflare-dlq"
       }
     ]
@@ -148,6 +159,10 @@
           {
             "binding": "BODY_QUEUE",
             "queue": "reader-cloudflare-body"
+          },
+          {
+            "binding": "CALENDAR_QUEUE",
+            "queue": "reader-cloudflare-calendar"
           }
         ]
       },

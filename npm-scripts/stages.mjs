@@ -6,7 +6,8 @@ export const DEV = "dev";
 // data only, so None: nothing consumes the four queues and nothing ticks.
 //
 // jobsQueues lists the queues, by family, that the jobs Worker consumes. A queue that is not on it
-// stays with the app Worker. To go back, take the queue off the list.
+// stays with the app Worker. To go back, take the queue off the list. The calendar queue is on no
+// list, because the jobs Worker is the only one that can run its jobs.
 //
 // codeUpdate is when a running tenant object takes new code. Dev resets at once, so the
 // smoke test meets the new code. Prod lets a request finish first: a caller that loses the
