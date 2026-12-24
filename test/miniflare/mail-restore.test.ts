@@ -276,19 +276,20 @@ it("sends what the person sends after the database went back, also before anybod
   expect(await mailsSent()).toBe(2);
 });
 
-/** Someone whose own requests all come from the remit command line. */
+/** Someone who is also signed in to the remit command line. */
 const commandLineOf = async (email: string) => {
   const { token } = await signIn(email, "/mcp/api", MCP_SCOPES);
-  const owner = await person((await tenantOfEmail(env.DB, email)) ?? "");
+  const tenantId = await tenantOfEmail(env.DB, email);
+  if (tenantId === undefined) throw new Error(`the sign-in of ${email} recorded nobody`);
+  const owner = await person(tenantId);
   const serve = workerWith();
-  const remit = async (method: string, path: string, body?: object): Promise<OutboxMail> => {
+  const remit = async (method: string, path: string): Promise<OutboxMail> => {
     // It only starts the object, so the command line is still the first to ask it something.
     await owner.inObject(() => {});
     const response = await serve(
       new Request(`${ORIGIN}/mcp/api${path}`, {
         method,
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        ...(body && { body: JSON.stringify(body) }),
+        headers: { authorization: `Bearer ${token}` },
       }),
     );
     expect(response.status, await response.clone().text()).toBeLessThan(300);

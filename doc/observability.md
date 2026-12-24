@@ -65,6 +65,8 @@ The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` 
 
 ## Restore of one person's mail
 
+Before a restore, ask the person to stop sending, and to stop scripts that use the `remit` command line and assistants that send mail, until they have looked in Sent. A draft that was sent since comes back as an ordinary draft, and a script that sends all drafts would send it again.
+
 **Put mail back** on `/admin` puts one person's mail database back to a point of the last 30 days. Finding the points and going back to one are two actions. Each needs a fresh passkey or code and leaves a line in the audit log there: `MailPointsFound`, and `MailRestored`, which is written before the restore starts, so that one that breaks off is there too. A second line, `Refused`, means that the bookmark was not valid and nothing happened. The log lines have the event `mail.restore`:
 
 - `mail restore armed` holds `bookmark`, `undoBookmark` and the `tenantId`. It is written before the restart, so the way back is in the log even when the page never got its answer.
@@ -73,8 +75,6 @@ The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` 
 - `send from before a restore dropped` is one queue job that was not sent, because its mail may have gone out already.
 
 Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a few days only, and the undo works for 30 days, so write the bookmark down.
-
-Before a restore, ask the person to stop sending, and to stop scripts that use the `remit` command line and assistants that send mail, until they have looked in Sent. A draft that was sent since comes back as an ordinary draft, and a script that sends all drafts would send it again.
 
 ## Count of removed mailboxes
 
