@@ -77,6 +77,10 @@ const reportDelay = (what: string, writes: readonly Written[], sweep: readonly A
     const first = sweep.find((asked) => asked.bookmark >= bookmark);
     return first === undefined ? [] : [seconds(first.time - at)];
   });
+  if (delays.length === 0) {
+    report(`${what}: no lookup finds any of the ${writes.length} changes`);
+    return;
+  }
   delays.sort((left, right) => left - right);
   report(
     `${what}: ${writes.length} changes, ${writes.length - delays.length} never found; seconds until a lookup finds a change: least ${delays[0]}, middle ${delays[Math.floor(delays.length / 2)]}, most ${delays.at(-1)}`,
@@ -130,7 +134,9 @@ const measure = async (): Promise<void> => {
   await pause(QUIET_MS);
 
   const times: number[] = [];
-  for (let time = quiet.at; time <= last.at + QUIET_MS; time += ASK_EVERY_MS) times.push(time);
+  // From before the first change, so a lookup that lands too late shows as well.
+  for (let time = quiet.at - 5 * ASK_EVERY_MS; time <= last.at + QUIET_MS; time += ASK_EVERY_MS)
+    times.push(time);
   const askedFrom = Date.now();
   const sweep = await ask(times);
   report(`${times.length} lookups took ${seconds(Date.now() - askedFrom)} s`);
@@ -140,7 +146,7 @@ const measure = async (): Promise<void> => {
     if (bookmark === sweep[index - 1]?.bookmark) continue;
     const landed = lastIn(writes, bookmark);
     report(
-      `from ${clock(time)} on you get ${short(bookmark)}, ${landed === undefined ? "before the first change" : `with row ${landed.row} of ${clock(landed.at)}`}`,
+      `from ${clock(time)} on you get ${short(bookmark)}, ${landed === undefined ? "before the first change" : `with at least row ${landed.row} of ${clock(landed.at)}`}`,
     );
   }
   reportDelay("quiet, one change", [quiet], sweep);
