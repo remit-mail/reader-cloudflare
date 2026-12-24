@@ -230,6 +230,10 @@ export const renderWrangler = (base, outputs, config, stage, { mailJobs } = STAG
     ...shared,
     name: outputs.worker_name,
     triggers: mailJobs === "None" ? { crons: [] } : base.triggers,
+    durable_objects: {
+      ...base.durable_objects,
+      code_update_strategy: STAGES[stage].codeUpdate,
+    },
     routes: [{ pattern: outputs.app_hostname, zone_name: config.zone_name, custom_domain: true }],
     vars: {
       ...shared.vars,

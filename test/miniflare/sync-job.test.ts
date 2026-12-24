@@ -79,7 +79,7 @@ it.each([
 
   expect(handle).not.toHaveBeenCalled();
   expect(message.ack).not.toHaveBeenCalled();
-  expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 200 });
+  expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 300 });
 });
 
 it("sends a job back that was refused halfway, although its handler hid the error", async () => {
@@ -95,7 +95,7 @@ it("sends a job back that was refused halfway, although its handler hid the erro
 
   expect(hidden).toHaveBeenCalledOnce();
   expect(message.ack).not.toHaveBeenCalled();
-  expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 200 });
+  expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 300 });
 });
 
 // Runs the jobs up to the point where each asks for its unit in the same turn.

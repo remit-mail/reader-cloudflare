@@ -66,9 +66,9 @@ export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] +
 // and for sync 1000 s.
 const backoffSeconds = (attempt: number): number => 10 ** attempt;
 
-// The kind with the fewest tries has two left after a refusal, so a job outwaits
-// the 300 s a running object may keep its old code.
-const OTHER_RELEASE_DELAY_SECONDS = 200;
+// As long as a running object may keep its old code, so one try left is enough for a job
+// that the release itself cut off.
+const OTHER_RELEASE_DELAY_SECONDS = 300;
 
 export const retryOptionsOf = (
   family: QueueFamily,
