@@ -54,7 +54,7 @@ const callback = async (state: string): Promise<URL> => {
 
 afterEach(() => vi.restoreAllMocks());
 
-it("takes a sign-in with any listed provider back to the person who started it", async () => {
+it("takes a sign-in with any listed provider back to the person who started it, and refuses a forged one", async () => {
   vi.spyOn(apiConfig, "providers").mockResolvedValue([listed]);
   const email = "any-provider@remit.test";
   const person = await personAt(email);
@@ -74,7 +74,13 @@ it("takes a sign-in with any listed provider back to the person who started it",
   expect(started.status, await started.clone().text()).toBe(200);
   const { authorizationUrl } = await started.json<{ authorizationUrl: string }>();
 
-  const landing = await callback(new URL(authorizationUrl).searchParams.get("state") ?? "");
+  const state = new URL(authorizationUrl).searchParams.get("state") ?? "";
+
+  const [payload] = state.split(".");
+  const forged = await callback(`${payload}.${"A".repeat(43)}`);
+  expect(forged.searchParams.get("oauthError")).toBe("invalid_state");
+
+  const landing = await callback(state);
 
   const accounts = await person.inObject(({ mail }) =>
     mail.account.listAllByAccountConfig(person.accountConfigId),
@@ -88,9 +94,4 @@ it("takes a sign-in with any listed provider back to the person who started it",
       syncedServices: [Mail, Calendar],
     },
   ]);
-});
-
-it("refuses a state that the provider's own client did not sign", async () => {
-  vi.spyOn(apiConfig, "providers").mockResolvedValue([listed]);
-  expect((await callback("forged.state")).searchParams.get("oauthError")).toBe("invalid_state");
 });
