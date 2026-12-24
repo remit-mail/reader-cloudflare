@@ -13,7 +13,8 @@ export const CPU_MS_PER_INVOCATION = 300_000;
 // A body costs about 1 s of CPU, so 25 per job leaves headroom for large messages.
 export const BODY_BATCH_SIZE = 25;
 
-// An isolate has 128 MB and an in-flight body costs about 3-4x its size while it is parsed.
+// How many mails up to 2 MiB one body job holds at once, and how many bytes of them. A larger mail
+// goes alone, straight to storage in pieces.
 export const BODY_PROCESS_CONCURRENCY = 2;
 export const BODY_PROCESS_BYTES_IN_FLIGHT = 32 * 1024 * 1024;
 
