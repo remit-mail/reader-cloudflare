@@ -405,7 +405,8 @@ test.describe("reader on a local Worker", () => {
 
     await page.goto("/");
     await page.getByRole("button", { name: "Add your first account" }).click();
-    await page.getByRole("button", { name: "Continue with IMAP" }).click();
+    await page.getByRole("button", { name: /^Another mail account/ }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.locator("#onboarding-email").fill(imapUser);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
 
