@@ -60,7 +60,8 @@ details[open] summary {
   @apply mb-4;
 }
 
-form.admin-action.classification {
+form.admin-action.classification,
+form.admin-action.stacked {
   @apply grid w-full grid-cols-1 gap-2;
 }
 

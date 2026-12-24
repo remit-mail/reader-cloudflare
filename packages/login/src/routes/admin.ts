@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type {
   ClassificationInput,
+  GoogleClientInput,
   OperatorSettingsService,
   RemovedMailboxCount,
 } from "../../../../src/operator-settings-contract";
@@ -8,8 +9,8 @@ import {
   type AdminUser,
   adminPage,
   auditPage,
-  type ClassificationRead,
   enrollPage,
+  type Loaded,
   tenantClassificationForm,
   toResponse,
   type UserState,
@@ -112,19 +113,23 @@ const listUsers = async (db: D1Database, now: number): Promise<AdminUser[]> => {
   ];
 };
 
+const loaded = <View>(read: Promise<View>): Promise<Loaded<View>> =>
+  read.then(
+    (view) => ({ ok: true, view }),
+    (error: unknown) => ({
+      ok: false,
+      message: error instanceof Error ? error.message : String(error),
+    }),
+  );
+
 export const renderAdmin = async (context: AdminContext, request: Request): Promise<Response> => {
   const session = await operatorSession(context, request);
   if (session === null) return notFound();
   if (stepUpMethodOf(session.operator) === null) return toResponse(enrollPage());
-  const [users, classification, tenantEmailList] = await Promise.all([
+  const [users, classification, googleClient, tenantEmailList] = await Promise.all([
     listUsers(context.db, Date.now()),
-    context.settings.readClassification().then(
-      (view): ClassificationRead => ({ ok: true, view }),
-      (error: unknown): ClassificationRead => ({
-        ok: false,
-        message: error instanceof Error ? error.message : String(error),
-      }),
-    ),
+    loaded(context.settings.readClassification()),
+    loaded(context.settings.readGoogleClient()),
     context.settings.listTenantEmails(),
   ]);
   const tenantEmails = new Set(tenantEmailList.map(normalizeEmail));
@@ -134,7 +139,7 @@ export const renderAdmin = async (context: AdminContext, request: Request): Prom
       : [{ userId, email }],
   );
   return toResponse(
-    adminPage(session.operator.email, users, classification, tenants, (email) =>
+    adminPage(session.operator.email, users, classification, googleClient, tenants, (email) =>
       isOperator(context.config, email),
     ),
   );
@@ -189,6 +194,16 @@ const actionBody = z.object({
       enabled: z.boolean(),
     })
     .optional(),
+  googleClient: z
+    .object({
+      clientId: z.string().max(4096),
+      clientSecret: z.string().max(4096),
+      services: z.union([
+        z.tuple([z.literal("Calendar")]),
+        z.tuple([z.literal("Calendar"), z.literal("Mail")]),
+      ]),
+    })
+    .optional(),
 });
 
 type TargetCheck = { readonly ok: true } | { readonly ok: false; readonly message: string };
@@ -231,6 +246,8 @@ const AUDIT_EVENT: Readonly<Record<AdminAction, AuditEntry["event"]>> = {
   SetTenantClassification: "ClassificationSet",
   ClearTenantClassification: "ClassificationCleared",
   CountRemovedMailboxes: "RemovedMailboxesCounted",
+  SetGoogleClient: "GoogleClientSet",
+  ClearGoogleClient: "GoogleClientCleared",
 };
 
 const refuse = async (
@@ -293,7 +310,7 @@ export const openAdminChallenge = async (
 };
 
 type Outcome =
-  | { readonly ok: true; readonly message: string }
+  | { readonly ok: true; readonly message?: string }
   | { readonly ok: false; readonly status: number; readonly message: string };
 
 const userIdOf = (db: D1Database, email: string) =>
@@ -333,6 +350,7 @@ const runAction = async (
   targetEmail: string,
   entry: AuditEntry,
   classification: ClassificationInput | undefined,
+  googleClient: GoogleClientInput | undefined,
 ): Promise<Outcome> => {
   const { db } = context;
   const now = Date.now();
@@ -341,6 +359,23 @@ const runAction = async (
     const count = await context.settings.countRemovedMailboxes();
     await audited.run();
     return { ok: true, message: countMessage(count) };
+  }
+  if (action === "SetGoogleClient") {
+    const written =
+      googleClient === undefined
+        ? { ok: false as const, message: "Send the Google client to save." }
+        : await context.settings.writeGoogleClient(googleClient, operator.email);
+    if (!written.ok) {
+      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
+      return { ok: false, status: 400, message: written.message };
+    }
+    await audited.run();
+    return { ok: true };
+  }
+  if (action === "ClearGoogleClient") {
+    await context.settings.clearGoogleClient();
+    await audited.run();
+    return { ok: true };
   }
   if (action === "ClearTenantClassification") {
     const target = await userIdOf(db, targetEmail);
@@ -478,7 +513,7 @@ export const runAdminAction = async (
   if (!parsed.success || !isAdminAction(parsed.data.action)) {
     return json(400, { message: "Unknown admin action." });
   }
-  const { adminChallengeId, assertion, totpCode, classification } = parsed.data;
+  const { adminChallengeId, assertion, totpCode, classification, googleClient } = parsed.data;
   const action = parsed.data.action;
   const targetEmail = normalizeEmail(parsed.data.targetEmail);
   const address = addressOf(request);
@@ -555,6 +590,7 @@ export const runAdminAction = async (
       outcome: "Succeeded",
     },
     classification,
+    googleClient,
   );
   if (!outcome.ok) return json(outcome.status, { message: outcome.message });
   return json(200, { message: outcome.message });

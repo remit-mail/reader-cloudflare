@@ -47,3 +47,17 @@ export const tenantEmails = sqliteTable(
   },
   (table) => [uniqueIndex("tenant_email_email").on(table.email)],
 );
+
+export const signInClients = sqliteTable("sign_in_client", {
+  provider: text("provider").primaryKey(),
+  clientId: text("client_id").notNull(),
+  clientSecretSealed: blob("client_secret_sealed", { mode: "buffer" })
+    .$type<Uint8Array>()
+    .notNull(),
+  iv: blob("iv", { mode: "buffer" }).$type<Uint8Array>().notNull(),
+  keyVersion: integer("key_version").notNull(),
+  services: text("services", { mode: "json" }).notNull(),
+  version: integer("version").notNull(),
+  updatedAt: integer("updated_at", { mode: "number" }).notNull(),
+  updatedBy: text("updated_by").notNull(),
+});
