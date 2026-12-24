@@ -98,7 +98,9 @@ const restore = async (bookmark: string, rowsBefore: number): Promise<Landed> =>
   const landed = await step<Landed>({ kind: "Restore", bookmark });
   // Without this, a restart that never came reads as a restore to the wrong point.
   if (landed.rows === rowsBefore) {
-    throw new Error(`time lookup: the restore did not happen, there are still ${rowsBefore} rows`);
+    throw new Error(
+      `time lookup: the restore did not happen, there are still ${rowsBefore} rows. It is still armed: the next restart of this mail database brings made-up rows back, and the next run removes them`,
+    );
   }
   return landed;
 };
@@ -172,15 +174,16 @@ const measure = async (): Promise<void> => {
 
   const middle = busy[Math.floor(busy.length / 2)] as Written;
   await tryRestore("an exact bookmark", middle.bookmark, middle.row, last.row);
-  // Only a point from the busy part tells something about mail that keeps coming in. Each row there
-  // has a bookmark, so the rows after this restore also check the comparison above.
+  // Only a point from the busy part tells something about mail that keeps coming in. Each row of its
+  // first half has a bookmark, so the rows after this restore also check the comparison above.
   const known = (busy.at(-1) as Written).row;
   const found = sweep.flatMap((asked) => {
     const row = lastIn(writes, asked.bookmark)?.row;
     return row === undefined || row === quiet.row || row >= known ? [] : [{ ...asked, row }];
   });
   const looked = found[Math.floor(found.length / 2)];
-  if (looked === undefined) report("restore to a time: no lookup gave a point in the busy part");
+  if (looked === undefined)
+    report("restore to a time: no lookup gave a point in the first busy half");
   else await tryRestore(`the time ${clock(looked.time)}`, looked.bookmark, looked.row, last.row);
 
   const after = await ask(times);
