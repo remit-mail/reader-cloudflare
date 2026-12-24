@@ -103,6 +103,9 @@ export const mailPoints = async (
   const lookup = (at: number) => storage.getBookmarkForTime(at).catch(() => undefined);
   const bookmark = await lookup(time);
 
+  // A lookup that failed for another reason would give a point the wrong time, or hide it.
+  const twoAnswers = () => new Error("Cloudflare gave two answers for one time. Ask again.");
+
   // Halves the way from the time to another one, down to the second where the answer changes.
   const changeTowards = async (limit: number): Promise<{ same: number; other: number }> => {
     let same = time;
@@ -112,10 +115,7 @@ export const mailPoints = async (
       if ((await lookup(middle)) === bookmark) same = middle;
       else other = middle;
     }
-    // A lookup that failed for another reason would give a point the wrong time.
-    if (other !== limit && (await lookup(other)) === bookmark) {
-      throw new Error("Cloudflare gave two answers for one time. Ask again.");
-    }
+    if (other !== limit && (await lookup(other)) === bookmark) throw twoAnswers();
     return { same, other };
   };
 
@@ -129,6 +129,7 @@ export const mailPoints = async (
     return { bookmark: await storage.getBookmarkForTime(at), at };
   };
   const [before, after] = await Promise.all([pointBefore(), pointAfter()]);
+  if ((await lookup(time)) !== bookmark) throw twoAnswers();
   return { now, ...(before && { before }), ...(after && { after }) };
 };
 
@@ -170,6 +171,9 @@ export const stopWaitingMails = async (
   const marker = await (await bucket.get(markerKeyOf(tenantId)))?.text();
   if (marker === undefined) return;
   if (marker === storage.kv.get(ATTEMPT_KEY) || marker === lastRestoreOf(storage)) return;
+  // The alarm's time went back with the database, but the scheduler does not
+  // follow it. An alarm without work does nothing.
+  await storage.setAlarm(Date.now());
   storage.transactionSync(() => {
     const newestChange = newestChangeIn(db);
     const stopped = db
@@ -194,14 +198,11 @@ export const stopWaitingMails = async (
   });
 };
 
-export const checkRestore = async (
+export const checkRestore = (
   storage: DurableObjectStorage,
   attempt: string,
   startedAt: number,
-): Promise<RestoreCheck> => {
-  // The alarm's time went back with the database, but the scheduler does not
-  // follow it. An alarm without work does nothing.
-  await storage.setAlarm(Date.now());
+): RestoreCheck => {
   const restored = restoredOf(storage);
   if (restored?.attempt !== attempt) return { putBack: false };
   const migrationsRunAgain = storage.sql

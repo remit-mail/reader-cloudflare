@@ -1,22 +1,16 @@
-import {
-  createExecutionContext,
-  createMessageBatch,
-  getQueueResult,
-  runInDurableObject,
-} from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import type { RemitClient } from "@remit/backend/client";
-import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { buildOutboxAttachmentPrefix, UPLOAD_ROUTE_PREFIX } from "@remit/storage-service";
 import { expect, inject, it, vi } from "vitest";
 import type { Env } from "../../src/env";
-import worker from "../../src/index";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { findMailPoints, restoreMail } from "../../src/mail-restore";
 import type { MailPoint } from "../../src/operator-settings-contract";
 import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
+import { personWith } from "../fixtures/person";
 import { remember } from "../fixtures/point-in-time";
 
 const env = testEnv as unknown as Env;
@@ -27,7 +21,7 @@ const mailServer = async (method: "GET" | "POST", path = "/"): Promise<{ mails: 
 
 const mailsSent = async (): Promise<number> => (await mailServer("GET")).mails;
 
-const DEAD_LETTERS = "test-dlq";
+const DEAD_LETTERS = "dlq";
 
 const outboxRows = ({ sql }: DurableObjectStorage): number =>
   Number(sql.exec("SELECT count(*) AS n FROM outbox_message").one().n);
@@ -46,51 +40,14 @@ interface OutboxMail {
 
 /** Someone with a mailbox, whose send jobs wait until the test delivers them. */
 const person = async (tenantId: string) => {
-  const jobs: QueueEnvelope[] = [];
-  const queue = { send: async (job: QueueEnvelope) => void jobs.push(job) };
-  const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
+  const signedIn = await personWith(tenantId);
   const inObject = <T>(
-    work: (
-      mail: TenantRepositories,
-      state: DurableObjectState,
-      env: object,
-      composed: { client: RemitClient } | null,
-    ) => T | Promise<T>,
-  ): Promise<T> =>
-    runInDurableObject(stub(), (object: TenantMail, state) => {
-      const inside = object as unknown as {
-        env: object;
-        mail: TenantRepositories;
-        composed: { client: RemitClient } | null;
-      };
-      Object.assign(inside.env, {
-        SYNC: queue,
-        SMTP_QUEUE: queue,
-        MUTATION_QUEUE: queue,
-        FANOUT_QUEUE: queue,
-      });
-      return work(inside.mail, state, inside.env, inside.composed);
-    });
-  const identity: UserIdentity = {
-    kind: "user",
-    accountConfigId: deriveAccountConfigId(tenantId),
-    sub: tenantId,
-    email: `${tenantId}@remit.test`,
-  };
+    work: (mail: TenantRepositories, state: DurableObjectState) => T | Promise<T>,
+  ): Promise<T> => signedIn.inObject(({ mail }, state) => work(mail, state));
   const api = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    // A restore starts the object again, without the queues of the test.
     await inObject(() => {});
-    const response = await stub().api(
-      new Request(`http://localhost/api${path}`, {
-        method,
-        headers: { "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
-      identity,
-      false,
-      tenantId,
-      "mail-restore",
-      "Host",
-    );
+    const response = await signedIn.api(method, path, body);
     const text = await response.text();
     if (!response.ok) throw new Error(`${method} ${path}: ${text}`);
     return JSON.parse(text || "null");
@@ -113,7 +70,7 @@ const person = async (tenantId: string) => {
       smtpTls: false,
       smtpStartTls: false,
     });
-  const { accountId } = await connect(identity.email);
+  const { accountId } = await connect(`${tenantId}@remit.test`);
 
   const write = async (sendImmediately: boolean): Promise<string> => {
     const { outboxMessageId } = await api<{ outboxMessageId: string }>("POST", "/outbox", {
@@ -125,35 +82,26 @@ const person = async (tenantId: string) => {
     });
     return outboxMessageId;
   };
-  const jobOf = (outboxMessageId: string): QueueEnvelope => {
-    const job = jobs.findLast(
-      ({ event }) => event.type === "SEND_MESSAGE" && event.outboxMessageId === outboxMessageId,
-    );
-    if (job === undefined) throw new Error("the send was not queued");
-    return job;
-  };
 
   return {
     tenantId,
     accountId,
-    jobs,
+    jobs: signedIn.jobs,
     api,
     connect,
     inObject,
-    jobOf,
+    deliver: signedIn.deliver,
+    jobOf: (outboxMessageId: string): QueueEnvelope => {
+      const job = signedIn.jobs.findLast(
+        ({ event }) => event.type === "SEND_MESSAGE" && event.outboxMessageId === outboxMessageId,
+      );
+      if (job === undefined) throw new Error("the send was not queued");
+      return job;
+    },
     writeDraft: () => write(false),
     writeAndSend: () => write(true),
     send: (id: string) => api("POST", `/outbox/${id}/send`),
     mail: (id: string) => api<OutboxMail>("GET", `/outbox/${id}`),
-    deliver: async (job: QueueEnvelope, attempts = 1, name = "test-smtp") => {
-      const batch = createMessageBatch(name, [
-        { id: crypto.randomUUID(), timestamp: new Date(), attempts, body: job },
-      ]);
-      await inObject(() => {});
-      await worker.queue(batch, env);
-      const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
-      return explicitAcks.length === 1 ? "Acked" : "Retried";
-    },
     remember: () => inObject((_, state) => remember(state)),
     restore: async (point: string) => {
       const restored = await restoreMail(env, tenantId, point);
@@ -325,7 +273,7 @@ it("sends what the person sends after the database went back, also before anybod
   expect(await mailsSent()).toBe(2);
 });
 
-it.each(["test-smtp", DEAD_LETTERS])(
+it.each(["smtp", DEAD_LETTERS])(
   "knows that it went back, also when a second restore is armed before anybody checked the first: %s",
   async (queue) => {
     const owner = await person(`second-${queue}`);
@@ -352,7 +300,11 @@ it("stores nothing when it cannot check at its start, and does not ask again onc
   const bucket = env.MAIL;
   const down = { get: () => Promise.reject(new Error("R2 is down")) };
   const answers = (mail: object) =>
-    owner.inObject((_, __, inside) => void Object.assign(inside, { MAIL: mail }));
+    runInDurableObject(
+      env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId)),
+      (object: TenantMail) =>
+        void Object.assign((object as unknown as { env: object }).env, { MAIL: mail }),
+    );
   await env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId))
     .restart()
     .catch(() => {});
@@ -484,16 +436,20 @@ it("gives a point that is older than Cloudflare can look back the oldest time it
   expect((Date.now() - (found.before?.at ?? 0)) / day).toBeCloseTo(30, 2);
 });
 
-it("gives no point rather than one with a wrong time when a lookup fails halfway", async () => {
-  const owner = await person("failing-lookup");
-  await owner.inObject((_, state) => remember(state, Date.now() - 24 * 60 * MINUTE_MS));
+it.each([
+  ["halfway", HOUR_MS],
+  ["at the asked time", 0],
+])("gives no point rather than a wrong one when a lookup fails %s", async (_when, youngest) => {
+  const owner = await person(`failing-lookup-${youngest}`);
+  await owner.inObject((_, state) => remember(state, Date.now() - 24 * HOUR_MS));
   await owner.inObject((_, { storage }) => {
     const lookup = storage.getBookmarkForTime;
     let failed = false;
     Object.defineProperty(storage, "getBookmarkForTime", {
       value: async (time: number) => {
-        // Only a time that has the point: that answer moves its time when it is lost.
-        if (!failed && Date.now() - time < 23 * 60 * MINUTE_MS && Date.now() - time > HOUR_MS) {
+        const age = Date.now() - time;
+        // Only a time that has the point: that answer is wrong when it is lost.
+        if (!failed && age < 23 * HOUR_MS && age > youngest) {
           failed = true;
           throw new Error("Cloudflare is away");
         }
@@ -507,18 +463,21 @@ it("gives no point rather than one with a wrong time when a lookup fails halfway
   ).rejects.toThrow("two answers");
 });
 
-it("sets the alarm, and says that nothing was put back when the object did not go back", async () => {
-  const owner = await person("not-back");
+it("sets the alarm once the database went back, also when nobody checks it", async () => {
+  const owner = await person("alarm");
   const point = await owner.remember();
   const stub = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
   const { attempt } = await stub.armRestore(owner.tenantId, point);
+  expect(await stub.checkRestore(owner.tenantId, attempt, Date.now())).toEqual({ putBack: false });
+  await stub.restart().catch(() => {});
 
   const setAlarm = vi.fn(async () => {});
   await owner.inObject((_, { storage }) => {
     Object.defineProperty(storage, "setAlarm", { value: setAlarm });
   });
+  await owner.api("GET", "/outbox");
+  await owner.api("GET", "/outbox");
 
-  expect(await stub.checkRestore(owner.tenantId, attempt, Date.now())).toEqual({ putBack: false });
   expect(setAlarm).toHaveBeenCalledOnce();
 });
 
@@ -637,7 +596,7 @@ it("hides a moved draft when its first account is removed since, and the undo br
   // The first job of the clean-up queues the next, so the list grows while this runs.
   for (const job of owner.jobs) {
     if (!job.event.type.endsWith("AccountDataPurge")) continue;
-    expect(await owner.deliver(job, 1, "test-fanout")).toBe("Acked");
+    expect(await owner.deliver(job)).toBe("Acked");
   }
   expect(
     (await env.MAIL.list({ prefix: owner.filesOf(owner.id, owner.accountId) })).objects,
@@ -659,12 +618,16 @@ it("brings back the file of a draft that was sent or deleted between the restore
   await owner.send(owner.id);
   expect(await owner.deliver(owner.jobOf(owner.id))).toBe("Acked");
   // What the job that files the copy in Sent does with the files of a mail that went out.
-  await owner.inObject((_, __, ___, composed) =>
-    composed?.client.outboxAttachment.discardAll(
-      deriveAccountConfigId(owner.tenantId),
-      owner.accountId,
-      owner.id,
-    ),
+  await runInDurableObject(
+    env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId)),
+    (object: TenantMail) =>
+      (
+        object as unknown as { composed: { client: RemitClient } }
+      ).composed.client.outboxAttachment.discardAll(
+        deriveAccountConfigId(owner.tenantId),
+        owner.accountId,
+        owner.id,
+      ),
   );
 
   await owner.restore(undoBookmark);
