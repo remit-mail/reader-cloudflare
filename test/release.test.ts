@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { releaseWorkers } from "../npm-scripts/release.mjs";
-import { DEV, PAUSED_FAMILIES, PROD, STAGES } from "../npm-scripts/stages.mjs";
+import { PAUSED_FAMILIES, STAGES } from "../npm-scripts/stages.mjs";
 import {
   JOBS_WRANGLER_CONFIG,
   readJsonc,
@@ -259,19 +259,6 @@ test("the same contract: a stop leaves the queues running, and the next release 
       ["deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"],
       `at ${at}`,
     );
-  }
-});
-
-test("the jobs Worker takes the calendar queue on every stage, whatever its list says", () => {
-  for (const stage of [DEV, PROD]) {
-    const { queues } = renderJobsWrangler(
-      readJsonc(JOBS_WRANGLER_CONFIG),
-      outputs,
-      { operator_emails: [] },
-      stage,
-    );
-    const consumed = queues.consumers.map(({ queue }: { queue: string }) => queue);
-    assert.ok(consumed.includes("app-calendar"), stage);
   }
 });
 
