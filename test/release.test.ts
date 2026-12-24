@@ -16,10 +16,9 @@ type MailJobs = "None" | "AppWorker" | "SyncWorker";
 
 const outputs = {
   worker_name: "app",
-  queues: {
-    ...Object.fromEntries(PAUSED_FAMILIES.map((family) => [family, `app-${family}`])),
-    calendar: "app-calendar",
-  },
+  queues: Object.fromEntries(
+    [...PAUSED_FAMILIES, "calendar"].map((family) => [family, `app-${family}`]),
+  ),
 };
 const queues: string[] = PAUSED_FAMILIES.map((family: string) => `app-${family}`);
 const sendQueue = "app-smtp";

@@ -22,22 +22,25 @@ const sync = readJsonc(SYNC_WRANGLER_CONFIG);
 const jobs = readJsonc(JOBS_WRANGLER_CONFIG);
 const consumersOf = (scope) => scope.queues?.consumers ?? [];
 // A Worker beside the app Worker takes every queue its config lists, and the app Worker the rest.
-const beside = ({ limits, queues: { consumers } }) => [
+const beside = ({ limits, queues: { consumers } }, elsewhere = []) => [
   { limits, ratelimits: config.ratelimits },
   [
     ...consumersOf(config).filter(({ queue }) => !consumers.some((taken) => taken.queue === queue)),
     ...consumers,
+    ...elsewhere,
   ],
 ];
+// Every deployment has the jobs Worker, and there the calendar queue is always consumed.
+const calendar = consumersOf(jobs).filter(({ queue }) => queueFamilyOf(queue) === CALENDAR_FAMILY);
 // Each scope is what one deployment consumes, over the Workers in it.
 const scopes = [
-  ["top level", config, consumersOf(config)],
-  ["the sync Worker", ...beside(sync)],
+  ["top level", config, [...consumersOf(config), ...calendar]],
+  ["the sync Worker", ...beside(sync, calendar)],
   ["the jobs Worker", ...beside(jobs)],
   ...Object.entries(config.env ?? {}).map(([name, scope]) => [
     `env.${name}`,
     scope,
-    [...consumersOf(scope), ...consumersOf(sync.env[name] ?? {})],
+    [...consumersOf(scope), ...consumersOf(sync.env[name] ?? {}), ...calendar],
   ]),
 ];
 
@@ -74,7 +77,6 @@ for (const [scope, { limits, ratelimits }, consumed] of scopes) {
     checked.add(family);
     const consumer = consumers.get(family);
     if (consumer === undefined) {
-      if (family === CALENDAR_FAMILY) continue;
       problems.push(`${scope}: no consumer for a *-${family} queue`);
       continue;
     }

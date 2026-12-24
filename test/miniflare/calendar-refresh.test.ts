@@ -1,17 +1,16 @@
-import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import type { CalendarListResponse, CalendarResponse } from "@remit/api-openapi-types";
 import { afterEach, expect, it, vi } from "vitest";
+import { CALENDAR_SECOND_DELIVERY_SECONDS } from "../../src/api/host-limits";
 import type { Env } from "../../src/env";
-import worker from "../../src/index";
-import type { TenantMail } from "../../src/mail/tenant-mail";
 import type { QueueEnvelope } from "../../src/queue/routing";
+import { personWith } from "../fixtures/person";
 
-const ORIGIN = "http://localhost";
+const env = testEnv as unknown as Env;
+
 const SECRET = "private-stand-in";
 const WEEK = "from=2026-12-07T00:00:00Z&to=2026-12-14T00:00:00Z";
-
-const bindings = testEnv as unknown as Env;
+const TRACE = "https://cloudflare.com/cdn-cgi/trace";
 
 const addressOf = (feed: string) => `https://calendar.example/${feed}/${SECRET}/basic.ics`;
 
@@ -35,151 +34,176 @@ const consoleSpies = (["debug", "info", "warn", "error"] as const).map((level) =
   vi.spyOn(console, level).mockImplementation(() => {}),
 );
 
-const logged = () =>
-  consoleSpies.flatMap((spy) => spy.mock.calls.map((line) => JSON.stringify(line)));
+const logged = () => consoleSpies.flatMap((spy) => spy.mock.calls.map(([line]) => String(line)));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const spy of consoleSpies) spy.mockClear();
+});
 
-/** A signed-in person, with what the Worker puts on the queue for them. */
-const person = async (email: string) => {
-  const queued: QueueEnvelope[] = [];
-  let mailObject: DurableObjectStub<TenantMail> | undefined;
-  const env = {
-    ...bindings,
-    ACCESS_DEV_IDENTITY: email,
-    OPERATOR_EMAILS: "",
-    TENANT_RATE_LIMIT: { limit: async () => ({ success: true }) },
-    TENANT_MAIL: {
-      idFromName: (name: string) => bindings.TENANT_MAIL.idFromName(name),
-      get: (id: DurableObjectId) => {
-        mailObject = bindings.TENANT_MAIL.get(id);
-        return mailObject;
-      },
-    },
-  } as unknown as Env;
-  const call = async (method: string, path: string, body?: object): Promise<Response> => {
-    const sent = body === undefined ? undefined : JSON.stringify(body);
-    return worker.fetch(
-      new Request(`${ORIGIN}/api${path}`, {
-        method,
-        ...(sent !== undefined && {
-          headers: { "content-type": "application/json", "content-length": String(sent.length) },
-          body: sent,
-        }),
-      }),
-      env,
-    );
-  };
-  await call("GET", "/calendars");
-  if (mailObject === undefined) throw new Error("no mail object was opened");
-  await runInDurableObject(mailObject, (object: TenantMail) => {
-    const own = (object as unknown as { env: Env }).env;
-    Object.assign(own, {
-      FANOUT_QUEUE: { send: async (envelope: QueueEnvelope) => void queued.push(envelope) },
+/** Answers each read of a feed with `read`, and counts the reads. */
+const serveFeeds = (read: (address: string) => Response | Promise<Response>) => {
+  const feeds = vi.fn(async (address: string) => read(address));
+  vi.stubGlobal("fetch", async (address: string) =>
+    address === TRACE ? new Response("colo=AMS\n") : feeds(address),
+  );
+  return feeds;
+};
+
+const subscriberOf = async (tenantId: string, ...feeds: string[]) => {
+  const person = await personWith(tenantId);
+  const { api, jobs } = person;
+  for (const feed of feeds) {
+    const response = await api("POST", "/calendars", {
+      displayName: feed,
+      urlSegment: feed,
+      subscriptionUrl: addressOf(feed),
     });
-  });
+    expect(response.status).toBe(200);
+  }
+  const subscribed = async (): Promise<CalendarResponse[]> =>
+    (await (await api("GET", "/calendars")).json<CalendarListResponse>()).items.filter(
+      ({ source }) => source === "Subscribed",
+    );
   return {
-    queued,
-    subscribe: async (feed: string): Promise<CalendarResponse> => {
-      const response = await call("POST", "/calendars", {
-        displayName: feed,
-        urlSegment: feed,
-        subscriptionUrl: addressOf(feed),
-      });
-      expect(response.status).toBe(200);
-      return response.json();
+    ...person,
+    /** Asks for a refresh, and takes the job it put on the queue. */
+    refresh: async (): Promise<QueueEnvelope> => {
+      expect((await api("POST", "/calendars/refresh")).status).toBe(202);
+      const [job, ...others] = jobs.splice(0);
+      if (job === undefined) throw new Error("the refresh queued no job");
+      expect(others).toEqual([]);
+      return job;
     },
-    refresh: async (): Promise<number> => {
-      const response = await call("POST", "/calendars/refresh");
-      expect(response.status).toBe(202);
-      return (await response.json<{ requestedAt: number }>()).requestedAt;
-    },
-    calendars: async () =>
-      (await (await call("GET", "/calendars")).json<CalendarListResponse>()).items,
+    subscribed,
     summaries: async () =>
       (
         await (
-          await call("GET", `/calendar-events?${WEEK}`)
-        ).json<{
-          items: { summary: string }[];
-        }>()
+          await api("GET", `/calendar-events?${WEEK}`)
+        ).json<{ items: { summary: string }[] }>()
       ).items.map(({ summary }) => summary),
   };
 };
 
-const hangingFeed = () => Promise.withResolvers<Response>();
+it("queues a refresh in the request, with ids and nothing of the calendar", async () => {
+  serveFeeds(() => new Response(calendar("Ferry crossing")));
+  const { accountConfigId, refresh } = await subscriberOf("asks-for-refresh", "one", "two");
 
-it("shows a changed feed while another hangs, with nothing on the queue others wait in", async () => {
-  const reader = await person("subscriber@remit.test");
-  const neighbour = await person("neighbour@remit.test");
-  const hanging = hangingFeed();
+  const { event } = await refresh();
+
+  expect(event).toEqual({
+    type: "CalendarRefresh",
+    accountConfigId,
+    requestedAt: expect.any(Number),
+  });
+});
+
+it("answers with an error when the refresh can't be queued", async () => {
+  serveFeeds(() => new Response(calendar("Ferry crossing")));
+  const { api, inObject } = await subscriberOf("queue-refuses", "one");
+  await inObject((stores) => {
+    Object.assign((stores as unknown as { env: object }).env, {
+      CALENDAR_QUEUE: { send: () => Promise.reject(new Error("the queue is down")) },
+    });
+  });
+
+  expect((await api("POST", "/calendars/refresh")).status).toBe(500);
+});
+
+it("shows a changed feed and ends the delivery while another feed of the same person hangs", async () => {
   let summary = "Ferry crossing";
   let hangs = false;
-  vi.stubGlobal("fetch", async (address: string) =>
+  const hanging = Promise.withResolvers<Response>();
+  serveFeeds((address) =>
     hangs && address === addressOf("hanging") ? hanging.promise : new Response(calendar(summary)),
   );
-  await reader.subscribe("hanging");
-  await reader.subscribe("changing");
-  await neighbour.subscribe("neighbour");
+  const reader = await subscriberOf("one-feed-hangs", "hanging", "changing");
   hangs = true;
   summary = "Ferry crossing, one hour later";
+  const job = await reader.refresh();
+  const delivered = reader.deliver(job);
 
-  const requestedAt = await reader.refresh();
-  await neighbour.refresh();
+  await vi.waitFor(async () => expect(await reader.summaries()).toContain(summary), 10_000);
 
-  await vi.waitFor(async () => {
-    expect(await reader.summaries()).toContain(summary);
-    expect(await neighbour.summaries()).toEqual([summary]);
-  }, 10_000);
+  // Nobody else's refresh starts before the delivery ends.
+  expect(reader.retries).toEqual([[{ delaySeconds: CALENDAR_SECOND_DELIVERY_SECONDS }]]);
+
   hanging.reject(new DOMException(`cut off at ${addressOf("hanging")}`, "TimeoutError"));
-  await vi.waitFor(async () => {
-    const read = (await reader.calendars()).filter(({ source }) => source === "Subscribed");
-    expect(read.every((one) => (one.subscriptionCheckedAt ?? 0) >= requestedAt)).toBe(true);
-  }, 10_000);
-  expect([...reader.queued, ...neighbour.queued]).toEqual([]);
+  await delivered;
+  expect(await reader.deliver(job, 2)).toBe("Acked");
+  expect(
+    (await reader.subscribed()).map(({ subscriptionError }) => subscriptionError).sort(),
+  ).toEqual(["", expect.stringContaining("did not answer")]);
   expect(logged().filter((line) => line.includes(SECRET))).toEqual([]);
 }, 30_000);
 
-it("reads a feed once more for all looks that come in while it is read", async () => {
-  const { subscribe, refresh, calendars } = await person("two-screens@remit.test");
-  const first = hangingFeed();
-  const read = vi.fn(async () => new Response(calendar("Ferry crossing")));
-  vi.stubGlobal("fetch", read);
-  await subscribe("shared");
-  read.mockClear();
-  read.mockImplementationOnce(() => first.promise);
+it("does in the second delivery what a run that was cut off left, and reads nothing in a third", async () => {
+  let summary = "Ferry crossing";
+  const feeds = serveFeeds(() => new Response(calendar(summary)));
+  const { deliver, jobsEnv, refresh, summaries } = await subscriberOf("cut-off", "one");
+  summary = "Ferry crossing, one hour later";
+  const job = await refresh();
+  const { SELF } = jobsEnv;
+  Object.assign(jobsEnv, { SELF: { fetch: () => Promise.reject(new Error("the run ended")) } });
+  await deliver(job, 1);
+  expect(await summaries()).toEqual(["Ferry crossing"]);
 
-  await refresh();
-  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-  await refresh();
-  const lastLook = await refresh();
-  first.resolve(new Response(calendar("Ferry crossing")));
+  Object.assign(jobsEnv, { SELF });
+  expect(await deliver(job, 2)).toBe("Acked");
 
-  await vi.waitFor(async () => {
-    const shared = (await calendars()).find(({ source }) => source === "Subscribed");
-    expect(shared?.subscriptionCheckedAt).toBeGreaterThanOrEqual(lastLook);
-  }, 10_000);
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(await summaries()).toEqual([summary]);
+  feeds.mockClear();
+  expect(await deliver(job, 3)).toBe("Acked");
+  expect(feeds).not.toHaveBeenCalled();
+});
+
+it("stores a feed once when the same job runs twice at the same moment", async () => {
+  let summary = "Ferry crossing";
+  serveFeeds(() => new Response(calendar(summary)));
+  const { deliver, refresh, subscribed, summaries } = await subscriberOf("twice-at-once", "one");
+  summary = "Ferry crossing, one hour later";
+  const job = await refresh();
+
+  await Promise.all([deliver(job, 1), deliver(job, 2)]);
+
+  expect(await deliver(job, 3)).toBe("Acked");
+  expect(await summaries()).toEqual([summary]);
+  expect((await subscribed()).map(({ subscriptionError }) => subscriptionError)).toEqual([""]);
+});
+
+it("names the calendar in the log when it can't be stored, and nothing a feed says", async () => {
+  let summary = "Ferry crossing";
+  serveFeeds(() => new Response(calendar(summary)));
+  const { deliver, refresh, subscribed } = await subscriberOf("not-stored", "one");
+  const [one] = await subscribed();
+  summary = `Ferry crossing ${SECRET}`;
+  const job = await refresh();
+  await env.DB.exec(
+    "CREATE TRIGGER no_storing BEFORE INSERT ON calendar_event_index BEGIN SELECT RAISE(ABORT, 'no storing'); END",
+  );
+
+  await deliver(job).finally(() => env.DB.exec("DROP TRIGGER no_storing"));
+
+  expect(logged().filter((line) => line.includes("could not be stored"))).toEqual([
+    expect.stringContaining(`Calendar ${one?.calendarId} could not be stored`),
+  ]);
+  expect(logged().join()).toContain('"errorKind":"storage"');
+  expect(logged().filter((line) => line.includes(SECRET))).toEqual([]);
+  expect(await deliver(job, 2)).toBe("Acked");
 });
 
 it("reads a subscribed calendar again only when it changed", async () => {
-  const { subscribe, refresh, calendars, summaries } = await person("once-read@remit.test");
   let feed = calendar("Ferry crossing");
-  vi.stubGlobal("fetch", async () => new Response(feed));
-  const { calendarId } = await subscribe("unchanged");
-  const refreshed = async () => {
-    const requestedAt = await refresh();
-    await vi.waitFor(async () => {
-      const read = (await calendars()).find((one) => one.calendarId === calendarId);
-      expect(read?.subscriptionCheckedAt).toBeGreaterThanOrEqual(requestedAt);
-    }, 10_000);
-  };
+  serveFeeds(() => new Response(feed));
+  const { deliver, refresh, subscribed, summaries } = await subscriberOf("once-read", "unchanged");
+  const refreshed = async () => void (await deliver(await refresh()));
   await refreshed();
   expect(await summaries()).toEqual(["Ferry crossing"]);
+  const [unchanged] = await subscribed();
   // Reading the feed in full would put the event back.
-  await bindings.DB.batch(
+  await env.DB.batch(
     ["calendar_event_index", "calendar_object"].map((table) =>
-      bindings.DB.prepare(`DELETE FROM ${table} WHERE calendar_id = ?`).bind(calendarId),
+      env.DB.prepare(`DELETE FROM ${table} WHERE calendar_id = ?`).bind(unchanged?.calendarId),
     ),
   );
 
