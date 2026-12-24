@@ -184,9 +184,10 @@ it("names the calendar in the log when it can't be stored, and nothing a feed sa
 
   await deliver(job).finally(() => env.DB.exec("DROP TRIGGER no_storing"));
 
-  expect(logged().filter((line) => line.includes("calendar refresh failed"))).toEqual([
-    expect.stringContaining(String(one?.calendarId)),
+  expect(logged().filter((line) => line.includes("could not be stored"))).toEqual([
+    expect.stringContaining(`Calendar ${one?.calendarId} could not be stored`),
   ]);
+  expect(logged().join()).toContain('"errorKind":"storage"');
   expect(logged().filter((line) => line.includes(SECRET))).toEqual([]);
   expect(await deliver(job, 2)).toBe("Acked");
 });

@@ -81,7 +81,7 @@ export const retryOptionsOf = (
   errorKind: string,
 ): { delaySeconds: number } | undefined => {
   if (errorKind === "otherRelease") return { delaySeconds: OTHER_RELEASE_DELAY_SECONDS };
-  return family === "body" || family === "smtp" || family === "calendar"
+  return family === "body" || family === "smtp"
     ? undefined
     : { delaySeconds: backoffSeconds(family, attempt) };
 };

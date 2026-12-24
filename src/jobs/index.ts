@@ -42,6 +42,8 @@ export default {
     // hangs would wait for it. The first delivery of a calendar job therefore ends at once, and the
     // job goes on without it. The second delivery is asked for first, and Cloudflare ignores any
     // later answer: it does what a run that was cut off left, and finds nothing to do after others.
+    // The refreshes of different people so run side by side, and that is meant: nobody waits for
+    // another person's. `CALENDAR_READS_AT_ONCE` counts within one job.
     if (family === "calendar" && batch.messages.every(({ attempts }) => attempts === 1)) {
       for (const message of batch.messages)
         message.retry({ delaySeconds: CALENDAR_SECOND_DELIVERY_SECONDS });

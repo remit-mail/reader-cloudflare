@@ -18,6 +18,8 @@ const DAY = { from: "2026-01-05T00:00:00+00:00", to: "2026-01-06T00:00:00+00:00"
 const LOOK_EVERY_MS = 500;
 // The jobs Worker gives up on a feed after 30 s.
 const SHOWN_WITHIN_MS = 47_000;
+// As long as the app looks, and less than a feed may hang: a job that waits behind one fails here.
+const SHOWN_IN_THE_APP_MS = 10_000;
 const HANGS_AFTER_MS = 5_000;
 // Long enough for the second delivery, which starts after 60 s and waits for the feed once more.
 const GIVEN_UP_WITHIN_MS = 100_000;
@@ -45,7 +47,12 @@ const subscribe = (urlSegment: string, subscriptionUrl: string) =>
   );
 
 /** Adds an event to the published calendar, asks for a refresh, and waits until the other shows it. */
-const shows = async (what: string, publishedId: string, subscribedId: string): Promise<void> => {
+const shows = async (
+  what: string,
+  publishedId: string,
+  subscribedId: string,
+  withinMs: number,
+): Promise<void> => {
   const summary = `Smoke refresh, ${what}`;
   await must(
     "change published calendar",
@@ -70,7 +77,7 @@ const shows = async (what: string, publishedId: string, subscribedId: string): P
       console.log(`calendar refresh: ${what}: ok in ${tookMs}ms`);
       return;
     }
-    if (tookMs > SHOWN_WITHIN_MS) {
+    if (tookMs > withinMs) {
       const calendar = await must(
         "subscribed calendar",
         calendarDetailOperationsGetCalendar({ path: { calendarId: subscribedId } }),
@@ -116,8 +123,9 @@ export const checkCalendarRefresh = async (appUrl: string): Promise<void> => {
   );
   const feed = new URL(`${CALENDAR_FEED_ROOT}${feedToken}.ics`, appUrl).href;
   const subscribed = await subscribe(SUBSCRIBED, feed);
-  const shown = (what: string) => shows(what, published.calendarId, subscribed.calendarId);
-  await shown("a change");
+  const shown = (what: string, withinMs: number) =>
+    shows(what, published.calendarId, subscribed.calendarId, withinMs);
+  await shown("a change", SHOWN_WITHIN_MS);
 
   const hangsFrom = Date.now() + HANGS_AFTER_MS;
   const hanging = await subscribe(
@@ -126,8 +134,8 @@ export const checkCalendarRefresh = async (appUrl: string): Promise<void> => {
   );
   await wait(hangsFrom - Date.now());
   const asked = Date.now();
-  await shown("beside a feed that hangs");
-  await shown("in the next job, while that feed still hangs");
+  await shown("beside a feed that hangs", SHOWN_WITHIN_MS);
+  await shown("in the next job, while that feed still hangs", SHOWN_IN_THE_APP_MS);
   await givesUp(hanging.calendarId, asked);
   await removeCalendars();
 };
