@@ -548,6 +548,7 @@ export class TenantMail extends DurableObject<Env> {
         composed.process,
         deriveAccountConfigId(tenantId),
         now,
+        // The sweep would report the files that an undo needs as deleted, on every tick.
         undoableSince(this.ctx.storage) !== undefined,
       );
     });
