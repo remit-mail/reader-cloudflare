@@ -8,7 +8,7 @@ import {
 import { logger } from "@remit/logger";
 import { connectionScope, type ImapTransport } from "@remit/mailbox-service";
 import type { createSocketsTransport } from "imapflow";
-import { microsoftTokens } from "../api/config";
+import { accessTokens } from "../api/config";
 import { allowsPlaintext } from "./plaintext";
 
 type SocketsTransport = typeof createSocketsTransport;
@@ -61,7 +61,7 @@ export const connectImap =
 
 export const pooledConnectionScope = (pool: ConnectionPool): ConnectionScopeFactory =>
   lifecycleConnectionScope(
-    microsoftTokens,
+    accessTokens,
     (account, credentials) => {
       const lease = pool.borrow(account, credentials);
       return {
