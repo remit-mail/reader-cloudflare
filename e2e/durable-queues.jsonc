@@ -1,0 +1,28 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "reader-cloudflare-queues",
+  "main": "durable-queues.ts",
+  "compatibility_date": "2026-10-01",
+  // Lets a Worker hand a batch to the queue handler of another one.
+  "compatibility_flags": ["service_binding_extra_handlers"],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DurableQueues"] }],
+  "env": {
+    "e2e": {
+      // npm-scripts/wrangler-config.mjs adds the vars.
+      "services": [
+        {
+          "binding": "AppWorker",
+          "service": "reader-cloudflare-e2e",
+          "entrypoint": "QueueConsumer"
+        },
+        { "binding": "SyncWorker", "service": "reader-cloudflare-sync-e2e" }
+      ],
+      "durable_objects": {
+        "bindings": [{ "name": "QUEUES", "class_name": "DurableQueues" }]
+      },
+      "queues": {
+        "producers": [{ "binding": "DEAD_LETTERS", "queue": "reader-cloudflare-dlq" }]
+      }
+    }
+  }
+}

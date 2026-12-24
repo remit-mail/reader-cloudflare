@@ -18,7 +18,7 @@ import {
   REMOVED_MAILBOX_COUNT_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
-import { commit } from "./commit";
+import { commit, mailContract } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
@@ -41,7 +41,6 @@ import {
   currentCorrelationId,
   installRemitLogger,
   log,
-  logQueueConsume,
   logQueueDeadLetter,
   withLogContext,
 } from "./log";
@@ -65,14 +64,9 @@ import {
   oauthRefused,
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
+import { consumeBatch, refuseQueue } from "./queue/consume";
 import { parkDeadLetter } from "./queue/dead-letter";
-import {
-  FAMILY_OF,
-  parseEnvelope,
-  type QueueFamily,
-  retryOptionsOf,
-  roleOfQueue,
-} from "./queue/routing";
+import { FAMILY_OF, parseEnvelope, roleOfQueue } from "./queue/routing";
 import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
@@ -87,75 +81,13 @@ installRemitLogger();
 const CORRELATION_HEADER = "x-correlation-id";
 // An open tab whose own build differs from this one moves to the new release.
 const BUILD_HEADER = "x-remit-build";
+const MAIL_CONTRACT_HEADER = "x-remit-mail-contract";
 const INBOUND_CORRELATION = /^[A-Za-z0-9._:-]{1,128}$/;
 
 const correlationIdOf = (request: Request): string => {
   const inbound = request.headers.get(CORRELATION_HEADER);
   if (inbound !== null && INBOUND_CORRELATION.test(inbound)) return inbound;
   return crypto.randomUUID();
-};
-
-class UnknownQueueError extends Error {
-  readonly queue: string;
-
-  constructor(queue: string) {
-    super(`queue ${queue} has no consumer in this Worker`);
-    this.name = "UnknownQueueError";
-    this.queue = queue;
-  }
-}
-
-const consumeEnveloped = async (
-  env: Env,
-  family: QueueFamily,
-  message: Message<unknown>,
-): Promise<void> => {
-  const parsed = parseEnvelope(message.body);
-  if (!parsed.ok) {
-    message.retry();
-    logQueueConsume({
-      family,
-      type: "Unreadable",
-      attempt: message.attempts,
-      durationMs: 0,
-      outcome: "Retried",
-      poolWaitMs: 0,
-      d1Queries: 0,
-      errorKind: "validation",
-      error: parsed.reason,
-    });
-    return;
-  }
-  const { envelope } = parsed;
-  const fields = { family, type: envelope.event.type, attempt: message.attempts };
-  await withLogContext(
-    { correlationId: envelope.correlationId, tenantId: envelope.tenantId },
-    () => {
-      const started = Date.now();
-      return tenantMail(env, envelope.tenantId)
-        .consume(family, envelope, message.attempts)
-        .then(
-          (report) => {
-            logQueueConsume({ ...fields, durationMs: Date.now() - started, ...report });
-            if (report.outcome === "Acked") {
-              message.ack();
-              return;
-            }
-            message.retry(retryOptionsOf(family, message.attempts));
-          },
-          (error: unknown) => {
-            message.retry(retryOptionsOf(family, message.attempts));
-            logQueueConsume({
-              ...fields,
-              durationMs: Date.now() - started,
-              outcome: "Unreachable",
-              errorKind: errorKindOf(error),
-              error: messageOf(error),
-            });
-          },
-        );
-    },
-  );
 };
 
 const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> => {
@@ -474,6 +406,7 @@ const tagged = (response: Response, correlationId: string): Response => {
   const copy = new Response(response.body, response);
   copy.headers.set(CORRELATION_HEADER, correlationId);
   copy.headers.set(BUILD_HEADER, commit);
+  copy.headers.set(MAIL_CONTRACT_HEADER, mailContract);
   dropTenantWork(copy.headers);
   return copy;
 };
@@ -506,18 +439,19 @@ export default {
   },
 
   async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
-    const { queue } = batch;
-    const role = roleOfQueue(queue);
+    const role = roleOfQueue(batch.queue);
     if (role.kind === "consumed") {
-      for (const message of batch.messages) await consumeEnveloped(env, role.family, message);
+      const { family } = role;
+      await consumeBatch(batch, family, (envelope, attempt) =>
+        tenantMail(env, envelope.tenantId).consume(family, envelope, attempt, mailContract),
+      );
       return;
     }
     if (role.kind === "deadLetter") {
       for (const message of batch.messages) await deadLetter(env, message);
       return;
     }
-    log.error("queue refused", { queue, size: batch.messages.length });
-    throw new UnknownQueueError(queue);
+    return refuseQueue(batch);
   },
 
   scheduled(controller: ScheduledController, env: Env): Promise<void> {

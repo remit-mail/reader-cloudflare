@@ -77,8 +77,10 @@ const connectAccount = async (
   json: Json,
   smtp: typeof NO_SMTP | ReturnType<typeof smtpTo>,
   server: MailServer,
+  seed: (imapUser: string) => Promise<void> = async () => {},
 ): Promise<ImapAccount> => {
   const imapUser = mintImapUser();
+  await seed(imapUser);
   const { accountId } = await json<{ accountId: string }>("POST", "/accounts", {
     email: imapUser,
     username: imapUser,
@@ -104,7 +106,8 @@ const connectAccount = async (
 export const connectImapAccount = (
   json: Json,
   server: MailServer = imapFromStack,
-): Promise<ImapAccount> => connectAccount(json, NO_SMTP, server);
+  seed?: (imapUser: string) => Promise<void>,
+): Promise<ImapAccount> => connectAccount(json, NO_SMTP, server, seed);
 
 // Sends go to the Mailpit sink, which is where a spec reads what left the Worker.
 export const connectSendingAccount = (

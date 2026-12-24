@@ -20,7 +20,7 @@ export type RestoreCheck =
       readonly migrationsRunAgain: readonly string[];
     };
 
-interface Restored {
+export interface Restored {
   readonly attempt: string;
   readonly at: number;
   readonly stoppedMails: number;
@@ -50,10 +50,11 @@ const FINISHED_OR_WITH_THE_PERSON = [
 const markerKeyOf = (tenantId: string): string =>
   `accounts/${deriveAccountConfigId(tenantId)}/mail-restore`;
 
-const restoredOf = ({ kv }: DurableObjectStorage): Restored | undefined =>
+/** The restore this database last went through. */
+export const restoredOf = ({ kv }: DurableObjectStorage): Restored | undefined =>
   kv.get<Restored>(RESTORED_KEY);
 
-/** The restore this database last went through, stamped on every job that sends a mail. */
+/** Its id, stamped on every job that sends a mail. */
 export const lastRestoreOf = (storage: DurableObjectStorage): string | undefined =>
   restoredOf(storage)?.attempt;
 
@@ -61,10 +62,8 @@ export const lastRestoreOf = (storage: DurableObjectStorage): string | undefined
  * When the last restore happened, as long as it can still be undone. Until then a
  * draft file from before it may belong to a draft that the undo brings back.
  */
-export const undoableSince = (storage: DurableObjectStorage): number | undefined => {
-  const restored = restoredOf(storage);
-  return restored !== undefined && Date.now() < restored.at + HISTORY_MS ? restored.at : undefined;
-};
+export const undoableSince = (restored: Restored | undefined): number | undefined =>
+  restored !== undefined && Date.now() < restored.at + HISTORY_MS ? restored.at : undefined;
 
 /**
  * Keeps the files an undo needs when their draft is deleted, sent or loses a file.

@@ -8,7 +8,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { type AppDb, openAppDb } from "../db/client";
 import { tenantAccountConfigs, tenantKeys } from "../db/schema";
-import type { Env } from "../env";
+import type { MailEnv } from "../env";
 
 const MASTER_KEY_VERSION = 1;
 const MASTER_KEY_BYTES = 32;
@@ -27,7 +27,7 @@ const decodeBase64 = (value: string): Uint8Array =>
 const wrapContext = (tenantId: string, keyVersion: number): Uint8Array =>
   encoder.encode(`tenant_key:${tenantId}:${keyVersion}`);
 
-type MasterKeyEnv = Pick<Env, "MASTER_KEY">;
+type MasterKeyEnv = Pick<MailEnv, "MASTER_KEY">;
 
 const importMasterKey = async (env: MasterKeyEnv): Promise<CryptoKey> => {
   const raw = decodeBase64(await env.MASTER_KEY.get());
@@ -107,11 +107,11 @@ const openDataKey = async (
   return new Uint8Array(plaintext);
 };
 
-export const bootstrapTenant = async (env: Env, tenantId: string): Promise<void> => {
+export const bootstrapTenant = async (env: MailEnv, tenantId: string): Promise<void> => {
   await ensureTenantKey(openAppDb(env.DB), await importMasterKey(env), tenantId);
 };
 
-const tenantDataKeys = (env: Env, tenantId: string): DataKeyProvider => ({
+const tenantDataKeys = (env: MailEnv, tenantId: string): DataKeyProvider => ({
   generateDataKey: async () => {
     const masterKey = await importMasterKey(env);
     const encrypted = sealedKeyOf(await ensureTenantKey(openAppDb(env.DB), masterKey, tenantId));
@@ -120,7 +120,7 @@ const tenantDataKeys = (env: Env, tenantId: string): DataKeyProvider => ({
   decryptDataKey: async (encrypted) => openDataKey(await importMasterKey(env), tenantId, encrypted),
 });
 
-export const tenantSecrets = (env: Env, tenantId: string): SecretsService =>
+export const tenantSecrets = (env: MailEnv, tenantId: string): SecretsService =>
   createSecretsService(createCachedDataKeyProvider(tenantDataKeys(env, tenantId)));
 
 export interface SealedSecret {

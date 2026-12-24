@@ -15,6 +15,7 @@ export type ErrorKind =
   | "credential"
   | "interrupted"
   | "client"
+  | "otherRelease"
   | "unknown";
 
 export type HostPort = "oauth";
@@ -26,6 +27,21 @@ export class NotComposedError extends Error {
     super(`the ${port} port is not composed on this host: ${reason}`);
     this.name = "NotComposedError";
     this.port = port;
+  }
+}
+
+export class OtherReleaseError extends Error {
+  constructor() {
+    super("the tenant object still runs a release this job does not fit");
+    this.name = "OtherReleaseError";
+  }
+}
+
+/** The mail database went back to an earlier point after this job began. */
+export class PutBackError extends Error {
+  constructor() {
+    super("the mail database was put back while this job ran");
+    this.name = "PutBackError";
   }
 }
 
@@ -64,6 +80,8 @@ export const errorKindOf = (thrown: unknown): ErrorKind => {
   const error = driverErrorOf(thrown);
   if (error instanceof ZodError) return "validation";
   if (error instanceof HostRefusedError) return "quota";
+  if (error instanceof OtherReleaseError) return "otherRelease";
+  if (error instanceof PutBackError) return "interrupted";
   if (error instanceof NotComposedError) return "notImplemented";
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   return MESSAGE_KINDS.find(([pattern]) => pattern.test(text))?.[1] ?? "unknown";

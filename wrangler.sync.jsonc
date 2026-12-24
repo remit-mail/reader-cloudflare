@@ -1,0 +1,225 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "reader-cloudflare-sync",
+  "main": "src/sync/index.ts",
+  "alias": {
+    "ajv": "./src/build/unused/ajv.ts",
+    "openapi-schema-validator": "./src/build/unused/openapi-schema-validator.ts",
+    "socks": "./src/build/unused/socks.ts"
+  },
+  "build": {
+    "command": "npm run commit && npm run build:schema"
+  },
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "minify": true,
+  "upload_source_maps": true,
+  "workers_dev": false,
+  "observability": {
+    "enabled": true,
+    // A trace holds the full address of every fetch, and a subscribed calendar's address is a secret.
+    "traces": {
+      "enabled": false
+    }
+  },
+  "limits": {
+    "cpu_ms": 300000
+  },
+  "vars": {
+    "PUBLIC_ORIGIN": "http://localhost:8790"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "reader-cloudflare",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MAIL",
+      "bucket_name": "reader-cloudflare-mail"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "SYNC",
+        "queue": "reader-cloudflare-sync"
+      },
+      {
+        "binding": "MUTATION_QUEUE",
+        "queue": "reader-cloudflare-mutation"
+      },
+      {
+        "binding": "SMTP_QUEUE",
+        "queue": "reader-cloudflare-smtp"
+      },
+      {
+        "binding": "FANOUT_QUEUE",
+        "queue": "reader-cloudflare-fanout"
+      },
+      {
+        "binding": "BODY_QUEUE",
+        "queue": "reader-cloudflare-body"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "reader-cloudflare-sync",
+        "max_batch_size": 1,
+        "max_batch_timeout": 0,
+        "max_concurrency": 2,
+        "max_retries": 3,
+        "dead_letter_queue": "reader-cloudflare-dlq"
+      },
+      {
+        "queue": "reader-cloudflare-body",
+        "max_batch_size": 1,
+        "max_batch_timeout": 0,
+        "max_concurrency": 1,
+        "max_retries": 3,
+        "dead_letter_queue": "reader-cloudflare-dlq"
+      },
+      {
+        "queue": "reader-cloudflare-mutation",
+        "max_batch_size": 10,
+        "max_batch_timeout": 0,
+        "max_retries": 3,
+        "dead_letter_queue": "reader-cloudflare-dlq"
+      }
+    ]
+  },
+  "durable_objects": {
+    // A running object restarts on the new code at once: a mail job that is cut off runs again.
+    "code_update_strategy": { "mode": "immediate" },
+    "bindings": [
+      {
+        "name": "TENANT_SYNC",
+        "class_name": "TenantSync"
+      },
+      {
+        "name": "TENANT_MAIL",
+        "class_name": "TenantMailV3",
+        "script_name": "reader-cloudflare"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["TenantSync"]
+    }
+  ],
+  "secrets_store_secrets": [
+    {
+      "binding": "MASTER_KEY",
+      "store_id": "00000000000000000000000000000000",
+      "secret_name": "MASTER_KEY"
+    }
+  ],
+  "env": {
+    "e2e": {
+      "build": {
+        "command": "npm run commit"
+      },
+      // npm-scripts/e2e.mjs adds the vars a run decides, in a rendered copy.
+      "vars": {
+        "PUBLIC_ORIGIN": "http://127.0.0.1:8790",
+        "PLAINTEXT_MAIL_HOSTS": "127.0.0.1"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "reader-cloudflare",
+          "database_id": "00000000-0000-0000-0000-000000000000"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "MAIL",
+          "bucket_name": "reader-cloudflare-mail"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "SYNC",
+            "queue": "reader-cloudflare-sync"
+          },
+          {
+            "binding": "MUTATION_QUEUE",
+            "queue": "reader-cloudflare-mutation"
+          },
+          {
+            "binding": "SMTP_QUEUE",
+            "queue": "reader-cloudflare-smtp"
+          },
+          {
+            "binding": "FANOUT_QUEUE",
+            "queue": "reader-cloudflare-fanout"
+          },
+          {
+            "binding": "BODY_QUEUE",
+            "queue": "reader-cloudflare-body"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "reader-cloudflare-sync",
+            "max_batch_size": 1,
+            "max_batch_timeout": 0,
+            "max_concurrency": 2,
+            "max_retries": 3,
+            "dead_letter_queue": "reader-cloudflare-dlq"
+          },
+          {
+            "queue": "reader-cloudflare-body",
+            "max_batch_size": 1,
+            "max_batch_timeout": 0,
+            "max_concurrency": 1,
+            "max_retries": 3,
+            "dead_letter_queue": "reader-cloudflare-dlq"
+          },
+          {
+            "queue": "reader-cloudflare-mutation",
+            "max_batch_size": 10,
+            "max_batch_timeout": 0,
+            "max_retries": 3,
+            "dead_letter_queue": "reader-cloudflare-dlq"
+          }
+        ]
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "TENANT_SYNC",
+            "class_name": "TenantSync"
+          },
+          {
+            "name": "TENANT_MAIL",
+            "class_name": "TenantMailV3",
+            "script_name": "reader-cloudflare-e2e"
+          }
+        ]
+      },
+      "secrets_store_secrets": [
+        {
+          "binding": "MASTER_KEY",
+          "store_id": "00000000000000000000000000000000",
+          "secret_name": "MASTER_KEY"
+        },
+        {
+          "binding": "MSOAUTH_CLIENT_SECRET",
+          "store_id": "00000000000000000000000000000000",
+          "secret_name": "MSOAUTH_CLIENT_SECRET"
+        },
+        {
+          "binding": "CLASSIFICATION_DEFAULT_API_KEY",
+          "store_id": "00000000000000000000000000000000",
+          "secret_name": "CLASSIFICATION_DEFAULT_API_KEY"
+        }
+      ]
+    }
+  }
+}
