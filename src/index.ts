@@ -1,4 +1,5 @@
 import { api } from "@remit/backend/api";
+import { isApiDoorPath } from "@remit/mcp-server/app";
 import {
   identityOf,
   isOperator,
@@ -442,6 +443,7 @@ const routeOf = (method: string, url: URL): Promise<string> => {
   if (url.pathname === REMOVED_MAILBOX_COUNT_PATH) return Promise.resolve("removed-mailbox-count");
   if (url.pathname === MCP_API_PATH) return Promise.resolve("mcp-api");
   if (isMcpUploadPath(url.pathname)) return Promise.resolve("mcp-upload");
+  if (isApiDoorPath(url.pathname)) return Promise.resolve("command-line");
   if (isMcpMachinePath(url.pathname)) return Promise.resolve("mcp");
   if (isMcpPagePath(url.pathname)) return Promise.resolve("mcp-page");
   if (url.pathname.startsWith("/api/")) return Promise.resolve(operationOf(method, url));

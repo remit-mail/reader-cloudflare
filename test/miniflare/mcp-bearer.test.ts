@@ -16,6 +16,7 @@ import { tenantOfFeedToken } from "../../src/tenant-directory";
 import { enrolTenant, tenantOfEmail } from "../../src/tenant-email";
 import { toolCall } from "../fixtures/mcp-tool-call";
 import { login } from "../fixtures/operator-worker";
+import { press } from "../fixtures/sign-in";
 
 const ORIGIN = "http://localhost";
 const OWNER = "owner@remit.test";
@@ -46,30 +47,6 @@ const workerEnv = (): Env =>
 const json = async (response: Response): Promise<Record<string, unknown>> => {
   expect(response.status, await response.clone().text()).toBeLessThan(400);
   return response.json();
-};
-
-/** What a browser posts when a person ticks every box of the page's form and presses the button. */
-const press = async (page: Response, label: string): Promise<URLSearchParams> => {
-  const fields: [string, string][] = [];
-  const buttons: { field: [string, string]; text: string }[] = [];
-  const fieldOf = (element: Element): [string, string] => [
-    element.getAttribute("name") ?? "",
-    (element.getAttribute("value") ?? "").replaceAll("&amp;", "&"),
-  ];
-  await new HTMLRewriter()
-    .on('form[method="post"] input', { element: (input) => void fields.push(fieldOf(input)) })
-    .on('form[method="post"] button[type="submit"]', {
-      element: (button) => void buttons.push({ field: fieldOf(button), text: "" }),
-      text: ({ text }) => {
-        const button = buttons.at(-1);
-        if (button) button.text += text;
-      },
-    })
-    .transform(page)
-    .arrayBuffer();
-  const button = buttons.find(({ text }) => text === label);
-  if (button === undefined) throw new Error(`the page has no ${label} button`);
-  return new URLSearchParams([...fields, button.field].filter(([name]) => name !== ""));
 };
 
 const issueBearer = async (env: Env, scopes: readonly string[] = MCP_SCOPES) => {
