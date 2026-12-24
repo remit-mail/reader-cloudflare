@@ -315,6 +315,13 @@ export const renderJobsWrangler = (base, outputs, config, stage, settings = STAG
     ...renderBesideApp(JOBS_WORKER, base, outputs, config, settings),
     name,
     services: [{ ...only(base.services, "SELF", "service"), service: name }],
+    // An account holds one Workflow of a name, so each stage has its own.
+    workflows: [
+      {
+        ...only(base.workflows, "CALENDAR_JOBS", "Workflow"),
+        name: `${outputs.worker_name}-calendar-jobs`,
+      },
+    ],
   };
 };
 

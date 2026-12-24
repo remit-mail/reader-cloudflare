@@ -23,17 +23,18 @@ export type JobsFamily = "fanout" | "calendar";
 export const isJobsFamily = (family: QueueFamily): family is JobsFamily =>
   family === "fanout" || family === "calendar";
 
-export interface QueuedJob {
-  readonly kind: "Queued";
+/** A job that a consumer of a queue or the Workflow of a calendar job hands to this Worker. */
+export interface HandedJob {
+  readonly kind: "Queued" | "InWorkflow";
   readonly family: JobsFamily;
   readonly envelope: QueueEnvelope;
   readonly attempt: number;
 }
 
 /** Runs one job over the mail port. All it holds ends with the job. */
-export const runQueuedJob = (
+export const runJob = (
   env: JobsEnv,
-  { family, envelope, attempt }: QueuedJob,
+  { family, envelope, attempt }: HandedJob,
 ): Promise<ConsumeReport> => {
   const job = newMailJob();
   const { tenantId } = envelope;
