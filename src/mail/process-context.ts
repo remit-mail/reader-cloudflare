@@ -17,7 +17,7 @@ import type {
   SendMessageContext,
   SmtpDataPorts,
 } from "@remit/smtp-worker/process";
-import { microsoftTokens } from "../api/config";
+import { accessTokens } from "../api/config";
 import {
   BODY_BATCH_SIZE,
   BODY_PROCESS_BYTES_IN_FLIGHT,
@@ -89,7 +89,7 @@ export const processContext = (
   metrics,
   config,
   log: logger,
-  oauth: microsoftTokens,
+  oauth: accessTokens,
   accountObjects: r2AccountObjects(env.MAIL),
 });
 
@@ -116,7 +116,7 @@ export const sendContext = (
   secrets: client.secrets,
   storage: client.storage,
   messageManagement: queueProducer<"Standard", AppendSentMessageEvent>("Standard", env, tenantId),
-  tokenService: microsoftTokens,
+  tokenService: accessTokens,
   getSocket: workersSmtpSocket,
   maxAttempts: attemptsOn("smtp"),
   turns: new Map(),
