@@ -12,11 +12,7 @@ import {
   updateUserSettingsFor,
   userSettingsDepsOf,
 } from "@remit/backend/user-settings-operations";
-import {
-  isSentCopyFiled,
-  type SpamPipeline,
-  spamPipelineFromEnv,
-} from "@remit/data-ports";
+import { isSentCopyFiled, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { isNotFoundError } from "@remit/data-ports/errors";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";

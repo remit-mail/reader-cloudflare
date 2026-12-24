@@ -8,26 +8,25 @@ import {
   calendarOperationsListCalendars,
   calendarOperationsRefreshCalendars,
 } from "@remit/api-http-client";
-import { CALENDAR_FEED_ROOT } from "../src/api/paths.ts";
+import { CALENDAR_FEED_ROOT, HANGING_FEED_ROOT } from "../src/api/paths.ts";
 import { must, succeeds } from "./dev-api.ts";
 
 const PUBLISHED = "smoke-published";
 const SUBSCRIBED = "smoke-subscribed";
-const EVENT = {
-  summary: "Smoke refresh",
-  start: "2026-01-05T09:00:00+00:00",
-  end: "2026-01-05T09:30:00+00:00",
-};
-// Together 47 s: the Worker gives up on a feed after 30 s.
-const READS = 8;
-const FIRST_WAIT_MS = 1_000;
-const MAX_WAIT_MS = 8_000;
+const HANGING = "smoke-hanging";
+const DAY = { from: "2026-01-05T00:00:00+00:00", to: "2026-01-06T00:00:00+00:00" };
+const LOOK_EVERY_MS = 500;
+// The jobs Worker gives up on a feed after 30 s.
+const SHOWN_WITHIN_MS = 47_000;
+const HANGS_AFTER_MS = 5_000;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A calendar takes its events and its feed address with it.
 const removeCalendars = async (): Promise<void> => {
   const { items } = await must("smoke calendars", calendarOperationsListCalendars());
   for (const { calendarId, urlSegment } of items) {
-    if (urlSegment !== PUBLISHED && urlSegment !== SUBSCRIBED) continue;
+    if (![PUBLISHED, SUBSCRIBED, HANGING].includes(urlSegment)) continue;
     await succeeds(
       `delete ${urlSegment}`,
       calendarDetailOperationsDeleteCalendar({ path: { calendarId } }),
@@ -35,22 +34,56 @@ const removeCalendars = async (): Promise<void> => {
   }
 };
 
-const waitForRead = async (calendarId: string, requestedAt: number): Promise<void> => {
-  for (let read = 0; read < READS; read++) {
-    const waitMs = Math.min(FIRST_WAIT_MS * 2 ** read, MAX_WAIT_MS);
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
-    const calendar = await must(
-      "subscribed calendar",
-      calendarDetailOperationsGetCalendar({ path: { calendarId } }),
+const subscribe = (urlSegment: string, subscriptionUrl: string) =>
+  must(
+    `subscribe to ${urlSegment}`,
+    calendarOperationsCreateCalendar({
+      body: { displayName: urlSegment, urlSegment, subscriptionUrl },
+    }),
+  );
+
+/** Adds an event to the published calendar, asks for a refresh, and waits until the other shows it. */
+const shows = async (what: string, publishedId: string, subscribedId: string): Promise<void> => {
+  const summary = `Smoke refresh, ${what}`;
+  await must(
+    "change published calendar",
+    calendarEventOperationsCreateCalendarEvent({
+      body: {
+        calendarId: publishedId,
+        summary,
+        start: "2026-01-05T09:00:00+00:00",
+        end: "2026-01-05T09:30:00+00:00",
+      },
+    }),
+  );
+  const asked = Date.now();
+  await must("refresh calendars", calendarOperationsRefreshCalendars());
+  for (;;) {
+    const { items } = await must(
+      "subscribed events",
+      calendarEventOperationsListCalendarEvents({ query: { ...DAY, calendarId: [subscribedId] } }),
     );
-    if (calendar.subscriptionCheckedAt < requestedAt) continue;
-    if (calendar.subscriptionError === "") return;
-    throw new Error(`calendar refresh: ${calendar.subscriptionError}`);
+    const tookMs = Date.now() - asked;
+    if (items.some((event) => event.summary === summary)) {
+      console.log(`calendar refresh: ${what}: ok in ${tookMs}ms`);
+      return;
+    }
+    if (tookMs > SHOWN_WITHIN_MS) {
+      const calendar = await must(
+        "subscribed calendar",
+        calendarDetailOperationsGetCalendar({ path: { calendarId: subscribedId } }),
+      );
+      throw new Error(`calendar refresh: ${what}: not shown, "${calendar.subscriptionError}"`);
+    }
+    await wait(LOOK_EVERY_MS);
   }
-  throw new Error(`calendar refresh: the feed was not read again after ${READS} looks`);
 };
 
-/** Subscribes to a calendar that this Worker publishes itself, and has a refresh bring in its new event. */
+/**
+ * Subscribes to a calendar that this Worker publishes itself, and has a refresh bring in each change.
+ * Then does it again beside a feed that hangs: in the job that waits for that feed, and in the next
+ * job, which starts while the first is still running.
+ */
 export const checkCalendarRefresh = async (appUrl: string): Promise<void> => {
   await removeCalendars();
   const published = await must(
@@ -61,33 +94,15 @@ export const checkCalendarRefresh = async (appUrl: string): Promise<void> => {
     "publish calendar",
     calendarDetailOperationsPutCalendarFeed({ path: { calendarId: published.calendarId } }),
   );
-  const subscribed = await must(
-    "subscribe to calendar",
-    calendarOperationsCreateCalendar({
-      body: {
-        displayName: SUBSCRIBED,
-        urlSegment: SUBSCRIBED,
-        subscriptionUrl: new URL(`${CALENDAR_FEED_ROOT}${feedToken}.ics`, appUrl).href,
-      },
-    }),
-  );
-  await must(
-    "change published calendar",
-    calendarEventOperationsCreateCalendarEvent({
-      body: { ...EVENT, calendarId: published.calendarId },
-    }),
-  );
-  const { requestedAt } = await must("refresh calendars", calendarOperationsRefreshCalendars());
-  await waitForRead(subscribed.calendarId, requestedAt);
-  const { items } = await must(
-    "subscribed events",
-    calendarEventOperationsListCalendarEvents({
-      query: { from: EVENT.start, to: EVENT.end, calendarId: [subscribed.calendarId] },
-    }),
-  );
-  if (!items.some(({ summary }) => summary === EVENT.summary)) {
-    throw new Error("calendar refresh: the new event is not in the subscribed calendar");
-  }
+  const feed = new URL(`${CALENDAR_FEED_ROOT}${feedToken}.ics`, appUrl).href;
+  const subscribed = await subscribe(SUBSCRIBED, feed);
+  const shown = (what: string) => shows(what, published.calendarId, subscribed.calendarId);
+  await shown("a change");
+
+  const hangsFrom = Date.now() + HANGS_AFTER_MS;
+  await subscribe(HANGING, new URL(`${HANGING_FEED_ROOT}${hangsFrom}.ics`, appUrl).href);
+  await wait(hangsFrom - Date.now());
+  await shown("beside a feed that hangs");
+  await shown("in the next job, while that feed still hangs");
   await removeCalendars();
-  console.log("calendar refresh: ok");
 };

@@ -22,7 +22,7 @@ export const SIGNING_SECRET = { get: async () => "a-test-secret-of-at-least-32-c
 
 /**
  * A signed-in person whose queued jobs are kept here until a test runs them. `fanoutIn` is the
- * Worker that takes the fanout queue.
+ * Worker that takes the fanout queue. The jobs Worker takes the calendar queue.
  */
 export const personWith = async (
   tenantId: string,
@@ -51,6 +51,7 @@ export const personWith = async (
     MUTATION_QUEUE: queue,
     SMTP_QUEUE: queue,
     FANOUT_QUEUE: queue,
+    CALENDAR_QUEUE: queue,
   };
   const jobsEnv: JobsEnv = {
     ...env,
@@ -79,6 +80,7 @@ export const personWith = async (
   return {
     accountConfigId,
     jobs,
+    jobsEnv,
     /** The arguments of each `message.retry` a delivery ended with. */
     retries,
     inObject,
@@ -122,7 +124,7 @@ export const personWith = async (
       // The queue result of the test pool leaves the delay out.
       const retry = vi.spyOn(message, "retry");
       await bindQueues();
-      await (queue === "fanout" && fanoutIn === "JobsWorker"
+      await (queue === "calendar" || (queue === "fanout" && fanoutIn === "JobsWorker")
         ? jobsWorker.queue(batch, jobsEnv)
         : worker.queue(batch, env));
       retries.push(...retry.mock.calls);
