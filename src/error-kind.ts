@@ -76,7 +76,14 @@ export const errorKindOfCode = (status: number, code: string): ErrorKind => {
 const driverErrorOf = (error: unknown): unknown =>
   error instanceof DrizzleQueryError && error.cause !== undefined ? error.cause : error;
 
+// Several things failed and each error says which one, with the reason as its cause.
+const faultsOf = (error: unknown): readonly unknown[] =>
+  error instanceof AggregateError ? error.errors : [];
+
 export const errorKindOf = (thrown: unknown): ErrorKind => {
+  const [fault] = faultsOf(thrown);
+  if (fault !== undefined)
+    return errorKindOf(fault instanceof Error ? (fault.cause ?? fault) : fault);
   const error = driverErrorOf(thrown);
   if (error instanceof ZodError) return "validation";
   if (error instanceof HostRefusedError) return "quota";
@@ -89,7 +96,8 @@ export const errorKindOf = (thrown: unknown): ErrorKind => {
 
 export const messageOf = (thrown: unknown): string => {
   const error = driverErrorOf(thrown);
-  return error instanceof Error ? error.message : String(error);
+  const text = error instanceof Error ? error.message : String(error);
+  return [text, ...faultsOf(error).map(messageOf)].join("; ");
 };
 
 export const quotaRefusal = (reason: string): string =>

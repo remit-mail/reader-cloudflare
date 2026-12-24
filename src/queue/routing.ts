@@ -9,20 +9,20 @@ export type QueueName = keyof ClientQueues;
 
 export type EventOn<Q extends QueueName> = Parameters<ClientQueues[Q]["send"]>[0]["body"];
 
-export type CalendarRefresh = Extract<EventOn<"accountFanout">, { type: "CalendarRefresh" }>;
-
-/** The events that go over a queue. A calendar refresh does not: the mail object runs it itself. */
-export type ReaderEvent = Exclude<
-  EventOn<QueueName> | WorkerEvent | AccountFinalizeEvent,
-  CalendarRefresh
->;
+export type ReaderEvent = EventOn<QueueName> | WorkerEvent | AccountFinalizeEvent;
 
 export type ReaderEventType = ReaderEvent["type"];
 
-export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout";
+export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout" | "calendar";
+
+// Only the jobs Worker consumes this queue, on every stage. No job on it touches the mail rows.
+export const CALENDAR_FAMILY = "calendar";
 
 // The families that work on the mailbox. mailJobs in npm-scripts/stages.mjs names their Worker.
 export type JobFamily = "sync" | "body" | "mutation";
+
+export const isJobFamily = (family: QueueFamily): family is JobFamily =>
+  family === "sync" || family === "body" || family === "mutation";
 
 export const FAMILY_OF = {
   SYNC_MAILBOXES: "sync",
@@ -48,6 +48,7 @@ export const FAMILY_OF = {
   OrganizeJob: "fanout",
   SenderCategoryBackApply: "fanout",
   SenderNeverSpamBackApply: "fanout",
+  CalendarRefresh: "calendar",
 } as const satisfies Record<ReaderEventType, QueueFamily>;
 
 export const MAX_RETRIES = {
@@ -56,6 +57,7 @@ export const MAX_RETRIES = {
   mutation: 3,
   smtp: 2,
   fanout: 3,
+  calendar: 2,
 } as const satisfies Record<QueueFamily, number>;
 
 export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] + 1;
