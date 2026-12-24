@@ -94,15 +94,24 @@ const pointsBetween = (sweep: readonly Asked[], from: number, to: number): numbe
 const verdict = ({ rows, last }: Landed, expected: number): string =>
   `expected rows 1 to ${expected}, found ${rows} rows up to ${last}: ${rows === expected && last === expected ? "exact" : "NOT EXACT"}`;
 
+const restore = async (bookmark: string, rowsBefore: number): Promise<Landed> => {
+  const landed = await step<Landed>({ kind: "Restore", bookmark });
+  // Without this, a restart that never came reads as a restore to the wrong point.
+  if (landed.rows === rowsBefore) {
+    throw new Error(`time lookup: the restore did not happen, there are still ${rowsBefore} rows`);
+  }
+  return landed;
+};
+
 const tryRestore = async (
   what: string,
   bookmark: string,
   expected: number,
   all: number,
 ): Promise<void> => {
-  const landed = await step<Landed>({ kind: "Restore", bookmark });
+  const landed = await restore(bookmark, all);
   report(`restore to ${what}: ${verdict(landed, expected)}`);
-  const undone = await step<Landed>({ kind: "Restore", bookmark: landed.undoBookmark });
+  const undone = await restore(landed.undoBookmark, landed.rows);
   report(`undo of it: ${verdict(undone, all)}`);
 };
 
@@ -163,14 +172,15 @@ const measure = async (): Promise<void> => {
 
   const middle = busy[Math.floor(busy.length / 2)] as Written;
   await tryRestore("an exact bookmark", middle.bookmark, middle.row, last.row);
-  // Rows up to here have a bookmark each, so the rows after a restore check the comparison above.
+  // Only a point from the busy part tells something about mail that keeps coming in. Each row there
+  // has a bookmark, so the rows after this restore also check the comparison above.
   const known = (busy.at(-1) as Written).row;
   const found = sweep.flatMap((asked) => {
     const row = lastIn(writes, asked.bookmark)?.row;
-    return row === undefined || row >= known ? [] : [{ ...asked, row }];
+    return row === undefined || row === quiet.row || row >= known ? [] : [{ ...asked, row }];
   });
   const looked = found[Math.floor(found.length / 2)];
-  if (looked === undefined) report("restore to a time: no lookup gave a point to try");
+  if (looked === undefined) report("restore to a time: no lookup gave a point in the busy part");
   else await tryRestore(`the time ${clock(looked.time)}`, looked.bookmark, looked.row, last.row);
 
   const after = await ask(times);
