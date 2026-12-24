@@ -63,13 +63,14 @@ export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] +
 // Reader finishes a half-done folder delete on redelivery, folder sync reads
 // stored bodies, and a clean-up can run before its mailbox is marked as removed,
 // so what they wait for needs time before the tries run out: 10 s, then 100 s,
-// then 1000 s for sync and 100 s again for a mutation, whose failure a person waits for.
+// then 1000 s for sync and 100 s again for a mutation or a fanout job, whose failure a person
+// waits for.
 const backoffSeconds = (family: QueueFamily, attempt: number): number =>
   10 ** (family === "sync" ? attempt : Math.min(attempt, 2));
 
 // As long as a running object may keep its old code. A refusal uses up a try, so when such
-// releases follow each other closely, a job is refused once for each: a mutation has a try more
-// for that.
+// releases follow each other closely, a job is refused once for each: a mutation and a fanout job
+// have a try more for that.
 const OTHER_RELEASE_DELAY_SECONDS = 300;
 
 export const retryOptionsOf = (

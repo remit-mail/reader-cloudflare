@@ -188,6 +188,9 @@ const main = async () => {
   // The old place stays the way back, so E2E_MAIL_JOBS=AppWorker runs every spec there.
   const runsJobs = process.env.E2E_MAIL_JOBS ?? STAGES[PROD].mailJobs;
   if (!MAIL_JOBS.includes(runsJobs)) throw new Error(`unknown E2E_MAIL_JOBS ${runsJobs}`);
+  // E2E_JOBS_QUEUES=fanout runs every spec with that queue in the jobs Worker, as on dev.
+  const jobsQueues =
+    process.env.E2E_JOBS_QUEUES?.split(",").filter(Boolean) ?? STAGES[PROD].jobsQueues;
   const started = Date.now();
   fetchReader();
   const readerEnv = readEnvFile(join(readerDir, "deploy/vps/e2e.env"));
@@ -382,6 +385,8 @@ const main = async () => {
       configs.app,
       "--config",
       configs.sync,
+      "--config",
+      configs.jobs,
       ...(durableQueues ? ["--config", configs.queues] : []),
       "--env",
       "e2e",
@@ -401,7 +406,7 @@ const main = async () => {
     const startWrangler = async (query = new URLSearchParams()) => {
       const switchedTo = query.get("mailJobs");
       const durableQueues = switchedTo !== null;
-      writeWranglerE2e(configs, vars, switchedTo ?? runsJobs);
+      writeWranglerE2e(configs, vars, { mailJobs: switchedTo ?? runsJobs, jobsQueues });
       if (durableQueues) {
         writeDurableQueuesE2e(configs, switchedTo, query.get("silentQueue"), harnessControlPort);
       }

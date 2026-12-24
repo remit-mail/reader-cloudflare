@@ -149,15 +149,6 @@
             "binding": "BODY_QUEUE",
             "queue": "reader-cloudflare-body"
           }
-        ],
-        "consumers": [
-          {
-            "queue": "reader-cloudflare-fanout",
-            "max_batch_size": 10,
-            "max_batch_timeout": 0,
-            "max_retries": 3,
-            "dead_letter_queue": "reader-cloudflare-dlq"
-          }
         ]
       },
       "durable_objects": {

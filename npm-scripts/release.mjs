@@ -78,7 +78,7 @@ export const releaseWorkers = async ({
         await deploy(worker);
       } catch (error) {
         console.error(
-          `deploy: STOPPED at ${worker.name}. No queue is paused. A queue of this Worker that another one had until now can be without a consumer: ${worker.consumes.join(", ")}. Its jobs wait there until a deploy finishes. Merge a fix or run npm run builds:retry.`,
+          `deploy: STOPPED at ${worker.name}. No queue is paused. A queue that moves to this Worker can be without a consumer, and its jobs then wait until a deploy finishes: ${worker.consumes.join(", ") || "none"}. Merge a fix or run npm run builds:retry.`,
         );
         throw error;
       }
