@@ -5,8 +5,6 @@ import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { mailContract } from "../../src/commit";
 import type { Env } from "../../src/env";
 import { reportedJob } from "../../src/mail/mail-jobs";
-import { consumeBatch } from "../../src/queue/consume";
-import { envelopeOf } from "../../src/queue/routing";
 import {
   type MailCall,
   type MailJob,
@@ -14,8 +12,10 @@ import {
   mailCaller,
   newMailJob,
   runOverMail,
-} from "../../src/sync/mail-call";
-import { openMailStore } from "../../src/sync/mail-store";
+} from "../../src/mail-port/mail-call";
+import { openMailStore } from "../../src/mail-port/mail-store";
+import { consumeBatch } from "../../src/queue/consume";
+import { envelopeOf } from "../../src/queue/routing";
 
 const callOver = (
   stub: () => MailSqlStub,

@@ -461,7 +461,7 @@ export class TenantMail extends DurableObject<Env> {
     );
   }
 
-  /** Runs SQL for the sync object, unless its release has another contract or it began before a restore. */
+  /** Runs SQL for the mail port, unless the caller has another contract or began before a restore. */
   async mailSql(units: MailUnit[], caller: MailCaller): Promise<MailAnswer> {
     if (caller.contract !== mailContract) return { state: "OtherRelease" };
     await this.settleRestore(caller.tenantId);
