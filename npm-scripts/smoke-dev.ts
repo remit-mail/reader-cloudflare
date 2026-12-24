@@ -37,7 +37,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const SMOKE_SUBJECT = "MCP smoke ";
 // One mail may carry 25 MiB of files, and a From change holds one file in memory at a time.
-// Not the prefix the smoke cleans up by: the check on that mail removes what earlier runs left.
+// Not the prefix the smoke cleans up by: a mail that a cut-off check left can't be deleted.
 const LARGE_MAIL_SUBJECT = "Large mail smoke";
 const LARGE_FILE = Buffer.alloc(25 * 1024 * 1024, "smoke\n");
 

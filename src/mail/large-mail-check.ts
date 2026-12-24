@@ -1,5 +1,4 @@
 import { Duplex } from "node:stream";
-import { APPENDED_UID_NONE } from "@remit/data-ports";
 import { OutboxMessageStatus } from "@remit/domain-enums";
 import { type ConnectionPool, type ProcessContext, processEvent } from "@remit/imap-worker/process";
 import {
@@ -65,8 +64,6 @@ const replacing = <T extends object>(target: T, part: { [K in keyof T]?: unknown
 /**
  * Sends a draft twice and files its copy for Sent, as the queue jobs do. Both mail
  * servers are in memory, so nothing here can reach a real one. Filing removes the draft.
- * A run that was cut off can start again on the same draft, and removes the drafts with
- * the same subject that earlier runs left.
  */
 export const checkLargeMail = async (
   context: { readonly process: ProcessContext; readonly send: SendMessageContext },
@@ -75,16 +72,9 @@ export const checkLargeMail = async (
 ): Promise<LargeMailCheck> => {
   const { client } = context.process;
   const { ports } = context.send;
-  const { accountId, subject } = await ports.outboxMessage.get(accountConfigId, outboxMessageId);
-  const { items } = await ports.outboxMessage.listByAccount(accountId);
-  for (const left of items) {
-    if (left.subject !== subject || left.outboxMessageId === outboxMessageId) continue;
-    await client.outboxAttachment.discardAll(accountConfigId, accountId, left.outboxMessageId);
-    await ports.outboxMessage.delete(accountConfigId, left.outboxMessageId);
-  }
+  const { accountId } = await ports.outboxMessage.get(accountConfigId, outboxMessageId);
   await ports.outboxMessage.update(accountConfigId, outboxMessageId, {
     status: OutboxMessageStatus.queued,
-    appendedUid: APPENDED_UID_NONE,
   });
 
   const { mails, getSocket } = mailServerInMemory();

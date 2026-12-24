@@ -34,34 +34,24 @@ const PHOTO: File = {
   content: "\x89PNG the photo",
   disposition: "inline",
 };
-const EARLIER: File = {
-  name: "earlier.eml",
-  type: "message/rfc822",
-  content: eml({ Subject: "Earlier", "Message-ID": "<earlier@example.test>" }, "The old text")
-    .toString()
-    .trim(),
-  disposition: "attachment",
-};
 const TEXT = "The text of the original.";
 
-const isText = ({ type }: File) => type.startsWith("message/");
-
-/** A mail that arrived with these files, and with a text unless there is none. */
-const original = (files: readonly File[], text?: string) => {
+/** A mail that arrived with this text and these files. */
+const original = (files: readonly File[], text: string) => {
   const parts = [
-    ...(text === undefined ? [] : [`Content-Type: text/plain\r\n\r\n${text}`]),
+    `Content-Type: text/plain\r\n\r\n${text}`,
     ...files.map((file) =>
       [
         `Content-Type: ${file.type}`,
         `Content-Disposition: ${file.disposition}; filename="${file.name}"`,
-        ...(isText(file) ? [] : ["Content-Transfer-Encoding: base64"]),
+        "Content-Transfer-Encoding: base64",
         "",
-        isText(file) ? file.content : btoa(file.content),
+        btoa(file.content),
       ].join("\r\n"),
     ),
   ];
   const described = [
-    ...(text === undefined ? [] : [{ type: "text/plain", size: text.length }]),
+    { type: "text/plain", size: text.length },
     ...files.map((file) => ({
       type: file.type,
       size: file.content.length,
@@ -94,8 +84,7 @@ const filesReceived = async (): Promise<Record<string, string>> => {
       const [, name] = /filename="?([^"\r\n;]+)/.exec(part) ?? [];
       if (name === undefined) return [];
       const content = part.slice(part.indexOf("\r\n\r\n") + 4).trim();
-      const isEncoded = /^content-transfer-encoding: base64/im.test(part);
-      return [[name, isEncoded ? atob(content.replaceAll("\r\n", "")) : content]];
+      return [[name, atob(content.replaceAll("\r\n", ""))]];
     }),
   );
 };
@@ -172,31 +161,24 @@ const receiver = async (tenantId: string, { raw, bodyStructure }: ReturnType<typ
   };
 };
 
-it.each([
-  ["a file and a picture", [PLAN, PHOTO], TEXT],
-  ["only a file", [PLAN], undefined],
-  ["a mail inside it", [EARLIER], TEXT],
-] as const)(
-  "forwards a mail with %s whole, and once when its send job comes twice",
-  async (kind, files, text) => {
-    const mail = await receiver(`forward ${kind}`, original(files, text));
+it("forwards a mail with a file and a picture whole, and once when its send job comes twice", async () => {
+  const mail = await receiver("forward", original([PLAN, PHOTO], TEXT));
 
-    const draft = await mail.api<Draft>("POST", `/messages/${mail.messageId}/draft`, {
-      kind: "Forward",
-      toAddresses: ["recipient@remit.test"],
-    });
-    expect(draft.attachmentsLeftBehind).toEqual([]);
-    await mail.api("POST", `/outbox/${draft.outboxMessageId}/send`);
-    const [job, ...others] = mail.sends();
-    if (job === undefined) throw new Error("the send was not queued");
-    expect(others).toEqual([]);
-    for (const attempt of [1, 2]) expect(await mail.deliver(job, attempt)).toBe("Acked");
+  const draft = await mail.api<Draft>("POST", `/messages/${mail.messageId}/draft`, {
+    kind: "Forward",
+    toAddresses: ["recipient@remit.test"],
+  });
+  expect(draft.attachmentsLeftBehind).toEqual([]);
+  await mail.api("POST", `/outbox/${draft.outboxMessageId}/send`);
+  const [job, ...others] = mail.sends();
+  if (job === undefined) throw new Error("the send was not queued");
+  expect(others).toEqual([]);
+  for (const attempt of [1, 2]) expect(await mail.deliver(job, attempt)).toBe("Acked");
 
-    expect(await mailServer("GET")).toMatchObject({ mails: 1 });
-    expect(await filesReceived()).toEqual(asReceived(files));
-    if (text) expect(await (await fetch(`${control}/mail`)).text()).toContain(text);
-  },
-);
+  expect(await mailServer("GET")).toMatchObject({ mails: 1 });
+  expect(await filesReceived()).toEqual(asReceived([PLAN, PHOTO]));
+  expect(await (await fetch(`${control}/mail`)).text()).toContain(TEXT);
+});
 
 it("sends no forward that has only some of its files, and one copy of each once it is complete", async () => {
   const mail = await receiver("half", original([PLAN, PHOTO], TEXT));

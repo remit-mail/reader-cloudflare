@@ -1,6 +1,5 @@
 import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { OutboxMessageStatus } from "@remit/domain-enums";
 import { afterEach, expect, inject, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
@@ -171,45 +170,32 @@ it("sends a large mail once and files one copy, in memory and on dev only", asyn
     smtpStartTls: false,
   });
   const file = Buffer.alloc(300_000, "smoke\n");
-  // Both were cut off in an earlier run: one of another run, and one that starts again.
-  const cutOff = async (outboxAttachmentId: string): Promise<string> => {
-    const { outboxMessageId } = await api<{ outboxMessageId: string }>("POST", "/outbox", {
-      accountId,
-      toAddresses: ["smoke@example.com"],
-      subject: "Large mail",
-      textBody: "Never sent.",
-    });
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    const room = { maxTotalBytes: file.length, maxCount: 1, nowSeconds };
-    await person.inObject(async ({ mail, storage }) => {
-      const { accountConfigId } = person;
-      const owner = { accountConfigId, accountId, outboxMessageId, outboxAttachmentId };
-      await mail.outboxAttachment.reserve(
-        {
-          ...owner,
-          filename: "large.txt",
-          contentType: "text/plain",
-          sizeBytes: file.length,
-          storageKey: outboxAttachmentId,
-          reservationExpiresAt: nowSeconds + 60,
-        },
-        room,
-      );
-      await storage.storeOutboxAttachment({ ...owner, content: file });
-      await mail.outboxAttachment.markStored(
-        accountConfigId,
-        outboxAttachmentId,
-        file.length,
-        room,
-      );
-      await mail.outboxMessage.update(accountConfigId, outboxMessageId, {
-        status: OutboxMessageStatus.sending,
-      });
-    });
-    return outboxMessageId;
-  };
-  await cutOff("left");
-  const outboxMessageId = await cutOff("again");
+  const { outboxMessageId } = await api<{ outboxMessageId: string }>("POST", "/outbox", {
+    accountId,
+    toAddresses: ["smoke@example.com"],
+    subject: "Large mail",
+    textBody: "Never sent.",
+  });
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const room = { maxTotalBytes: file.length, maxCount: 1, nowSeconds };
+  await person.inObject(async ({ mail, storage }) => {
+    const { accountConfigId } = person;
+    const outboxAttachmentId = "large";
+    const owner = { accountConfigId, accountId, outboxMessageId, outboxAttachmentId };
+    await mail.outboxAttachment.reserve(
+      {
+        ...owner,
+        filename: "large.txt",
+        contentType: "text/plain",
+        sizeBytes: file.length,
+        storageKey: outboxAttachmentId,
+        reservationExpiresAt: nowSeconds + 60,
+      },
+      room,
+    );
+    await storage.storeOutboxAttachment({ ...owner, content: file });
+    await mail.outboxAttachment.markStored(accountConfigId, outboxAttachmentId, file.length, room);
+  });
   const checked = async () =>
     post(mailerEnv, LARGE_MAIL, await accessToken({ sub: "", common_name: MAILER }), {
       outboxMessageId,
