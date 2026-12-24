@@ -175,5 +175,5 @@ exitOnFailure(npmRun("smoke:dev", devTarget));
 
 await deployStage(PROD);
 
-// After prod, so that it neither delays a release nor stops one.
+// After prod is live, so that it can neither hold up nor stop this release.
 exitOnFailure(npmRun("measure:time-lookup", devTarget));
