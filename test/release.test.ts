@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { releaseWorkers } from "../npm-scripts/release.mjs";
-import { MAIL_SERVER_FAMILIES, STAGES } from "../npm-scripts/stages.mjs";
+import { PAUSED_FAMILIES, STAGES } from "../npm-scripts/stages.mjs";
 import {
+  JOBS_WRANGLER_CONFIG,
   readJsonc,
+  renderJobsWrangler,
   renderSyncWrangler,
   renderWrangler,
   SYNC_WRANGLER_CONFIG,
@@ -12,18 +14,21 @@ import {
 
 type MailJobs = "None" | "AppWorker" | "SyncWorker";
 
-const families: string[] = [...MAIL_SERVER_FAMILIES, "fanout", "dlq"];
 const outputs = {
   worker_name: "app",
-  queues: Object.fromEntries(families.map((family) => [family, `app-${family}`])),
+  queues: Object.fromEntries(PAUSED_FAMILIES.map((family) => [family, `app-${family}`])),
 };
-const mail: string[] = MAIL_SERVER_FAMILIES.map((family: string) => `app-${family}`);
+const queues: string[] = PAUSED_FAMILIES.map((family: string) => `app-${family}`);
 const sendQueue = "app-smtp";
-const others = mail.filter((queue) => queue !== sendQueue);
-// Whoever has the other three, the app Worker has the send queue.
-const heldBy = (worker: string) => ({
-  ...Object.fromEntries(others.map((queue) => [queue, worker])),
+const others = queues.filter((queue) => queue !== sendQueue);
+const mailJobQueues = ["app-sync", "app-body", "app-mutation"];
+const fanout = "app-fanout";
+// Whoever has the mail jobs and the fanout jobs, the app Worker has the other two queues.
+const heldBy = (mailJobs: string, fanoutJobs = "app") => ({
+  ...Object.fromEntries(mailJobQueues.map((queue) => [queue, mailJobs])),
   [sendQueue]: "app",
+  [fanout]: fanoutJobs,
+  "app-dlq": "app",
 });
 
 // Stands in for wrangler and the account behind it: a queue takes one consumer, and a
@@ -49,8 +54,8 @@ const account = (consumers: Record<string, string> = {}) => {
     if (!paused.has(sendQueue)) waiting = 0;
   };
 
-  const release = async (mailJobs: MailJobs) => {
-    const settings = { ...STAGES.prod, mailJobs };
+  const release = async (mailJobs: MailJobs, jobsQueues: string[] = []) => {
+    const settings = { ...STAGES.prod, mailJobs, jobsQueues };
     const config = { operator_emails: [] };
     const rendered = {
       "app.jsonc": renderWrangler(readJsonc(WRANGLER_CONFIG), outputs, config, "prod", settings),
@@ -61,14 +66,26 @@ const account = (consumers: Record<string, string> = {}) => {
         "prod",
         settings,
       ),
+      "jobs.jsonc": renderJobsWrangler(
+        readJsonc(JOBS_WRANGLER_CONFIG),
+        outputs,
+        config,
+        "prod",
+        settings,
+      ),
     };
+    const worker = (config: keyof typeof rendered) => ({
+      name: rendered[config].name,
+      config,
+      consumes: rendered[config].queues.consumers.map(({ queue }: { queue: string }) => queue),
+    });
     log.length = 0;
     await releaseWorkers({
-      mailJobs,
-      queues: mail,
+      queues,
       sendQueue,
-      app: { name: rendered["app.jsonc"].name, config: "app.jsonc" },
-      sync: { name: rendered["sync.jsonc"].name, config: "sync.jsonc" },
+      app: worker("app.jsonc"),
+      sync: worker("sync.jsonc"),
+      jobs: worker("jobs.jsonc"),
       run: (args: string[]) => {
         const command = args.slice(0, -2);
         const path = args.at(-1) as keyof typeof rendered;
@@ -82,7 +99,7 @@ const account = (consumers: Record<string, string> = {}) => {
           }
           return;
         }
-        const queue = command.find((arg) => mail.includes(arg)) ?? "";
+        const queue = command.find((arg) => queues.includes(arg)) ?? "";
         if (command[1] === "pause-delivery") paused.add(queue);
         else if (command[1] === "resume-delivery") paused.delete(queue);
         else {
@@ -126,7 +143,7 @@ const account = (consumers: Record<string, string> = {}) => {
     state: () => ({
       paused: [...paused],
       consumers: Object.fromEntries(
-        mail.filter((queue) => consumers[queue]).map((queue) => [queue, consumers[queue]]),
+        queues.filter((queue) => consumers[queue]).map((queue) => [queue, consumers[queue]]),
       ),
     }),
   };
@@ -138,15 +155,16 @@ const moves: { from: string; to: MailJobs; consumer: string }[] = [
 ];
 
 for (const { from, to, consumer } of moves) {
-  test(`to ${to}: pauses, hands over the other three queues, deploys, waits, resumes`, async () => {
+  test(`to ${to}: pauses, hands over the mail job queues, deploys, waits, resumes`, async () => {
     const cloudflare = account(heldBy(from));
     await cloudflare.release(to);
     assert.deepEqual(cloudflare.log, [
       `queues pause-delivery ${sendQueue}`,
       ...[sendQueue, ...others].map((queue) => `queues pause-delivery ${queue}`),
-      ...others.map((queue) => `queues consumer worker remove ${queue} ${from}`),
+      ...mailJobQueues.map((queue) => `queues consumer worker remove ${queue} ${from}`),
       "deploy app.jsonc",
       "deploy sync.jsonc",
+      "deploy jobs.jsonc",
       "await the release",
       ...[...others, sendQueue].map((queue) => `queues resume-delivery ${queue}`),
     ]);
@@ -178,8 +196,9 @@ for (const { from, to, consumer } of moves) {
 
   test(`to ${to}: a second deploy finishes one that stopped at any step`, async (t) => {
     const said = t.mock.method(console, "error", () => undefined);
-    const steps = 3 * mail.length + 3;
-    for (let at = 0; at < steps; at++) {
+    const whole = account(heldBy(from));
+    await whole.release(to);
+    for (let at = 0; at < whole.log.length; at++) {
       const cloudflare = account(heldBy(from));
       cloudflare.stop(at);
       await assert.rejects(() => cloudflare.release(to), /^Error: stopped at/);
@@ -187,7 +206,7 @@ for (const { from, to, consumer } of moves) {
       cloudflare.stop(Number.POSITIVE_INFINITY);
       // The queue took a mail while it stood still. The Workers can be on two releases
       // now, so it must wait for the end of the next deploy.
-      const mixed = cloudflare.state().paused.length === mail.length;
+      const mixed = cloudflare.state().paused.length === queues.length;
       if (mixed) cloudflare.queueOne();
       await cloudflare.release(to);
       assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) }, `at ${at}`);
@@ -207,10 +226,13 @@ test("a consumer of the Worker that mailJobs names stays", async () => {
   );
 });
 
-test("None leaves no consumer on the four queues", async () => {
+test("None leaves no consumer on the mail queues", async () => {
   const cloudflare = account(heldBy("app"));
   await cloudflare.release("None");
-  assert.deepEqual(cloudflare.state(), { paused: [], consumers: {} });
+  assert.deepEqual(cloudflare.state(), {
+    paused: [],
+    consumers: { [fanout]: "app", "app-dlq": "app" },
+  });
 });
 
 test("the same contract pauses nothing, also while a send is under way", async () => {
@@ -218,11 +240,11 @@ test("the same contract pauses nothing, also while a send is under way", async (
   cloudflare.keepContract();
   cloudflare.send(Number.POSITIVE_INFINITY);
   await cloudflare.release("SyncWorker");
-  assert.deepEqual(cloudflare.log, ["deploy sync.jsonc", "deploy app.jsonc"]);
+  assert.deepEqual(cloudflare.log, ["deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"]);
 });
 
 test("the same contract: a stop leaves the queues running, and the next release finishes", async () => {
-  for (const at of [0, 1]) {
+  for (const at of [0, 1, 2]) {
     const cloudflare = account(heldBy("app-sync"));
     cloudflare.keepContract();
     cloudflare.stop(at);
@@ -230,9 +252,66 @@ test("the same contract: a stop leaves the queues running, and the next release 
     assert.deepEqual(cloudflare.state().paused, [], `at ${at}`);
     cloudflare.stop(Number.POSITIVE_INFINITY);
     await cloudflare.release("SyncWorker");
-    assert.deepEqual(cloudflare.log, ["deploy sync.jsonc", "deploy app.jsonc"], `at ${at}`);
+    assert.deepEqual(
+      cloudflare.log,
+      ["deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"],
+      `at ${at}`,
+    );
   }
 });
+
+const fanoutMoves = [
+  {
+    to: "the jobs Worker",
+    from: "app",
+    consumer: "app-jobs",
+    jobsQueues: ["fanout"],
+    order: [
+      "deploy sync.jsonc",
+      `queues consumer worker remove ${fanout} app`,
+      "deploy jobs.jsonc",
+      "deploy app.jsonc",
+    ],
+  },
+  {
+    to: "the app Worker",
+    from: "app-jobs",
+    consumer: "app",
+    jobsQueues: [],
+    order: [
+      "deploy sync.jsonc",
+      "deploy jobs.jsonc",
+      `queues consumer worker remove ${fanout} app-jobs`,
+      "deploy app.jsonc",
+    ],
+  },
+];
+
+for (const { to, from, consumer, jobsQueues, order } of fanoutMoves) {
+  test(`the fanout queue moves to ${to}, and no other queue stops at any step`, async (t) => {
+    t.mock.method(console, "error", () => undefined);
+    for (let at = 0; at <= order.length; at++) {
+      const cloudflare = account(heldBy("app-sync", from));
+      cloudflare.keepContract();
+      if (at < order.length) {
+        cloudflare.stop(at);
+        await assert.rejects(() => cloudflare.release("SyncWorker", jobsQueues), /stopped at/);
+        const { paused, consumers } = cloudflare.state();
+        assert.deepEqual(paused, [], `at ${at}`);
+        const { [fanout]: _moving, ...running } = heldBy("app-sync");
+        const { [fanout]: _moved, ...left } = consumers;
+        assert.deepEqual(left, running, `at ${at}`);
+        cloudflare.stop(Number.POSITIVE_INFINITY);
+      }
+      await cloudflare.release("SyncWorker", jobsQueues);
+      if (at === order.length) assert.deepEqual(cloudflare.log, order);
+      assert.deepEqual(cloudflare.state(), {
+        paused: [],
+        consumers: heldBy("app-sync", consumer),
+      });
+    }
+  });
+}
 
 test("a queue that stands still takes the long way, whatever the contract is", async (t) => {
   t.mock.method(console, "error", () => undefined);

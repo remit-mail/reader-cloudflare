@@ -5,7 +5,7 @@ import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { mailContract } from "../../src/commit";
 import type { Env } from "../../src/env";
 import { OtherReleaseError, PutBackError } from "../../src/error-kind";
-import { mailCaller, newMailJob, runOverMail } from "../../src/mail-port/mail-call";
+import { askObject, mailCaller, newMailJob, runOverMail } from "../../src/mail-port/mail-call";
 import { openMailStore } from "../../src/mail-port/mail-store";
 import { restoreMail } from "../../src/mail-restore";
 import { personWith } from "../fixtures/person";
@@ -75,5 +75,22 @@ it("never starts a job whose release has another contract than the mail database
   await expect(job.run(handle)).rejects.toBeInstanceOf(OtherReleaseError);
 
   expect(handle).not.toHaveBeenCalled();
+  expect(await folder()).toBe("INBOX");
+});
+
+it("never empties a mail database that was put back, or for a job of another release", async () => {
+  const tenantId = "one-job-wipe";
+  const { putBack, folder } = await personWithFolder(tenantId);
+  await putBack();
+  const wipe = (caller: { contract: string; restore: string | null }) =>
+    askObject(newMailJob(), () =>
+      env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId)).wipe({ tenantId, ...caller }),
+    );
+
+  await expect(wipe({ contract: mailContract, restore: null })).rejects.toThrow(PutBackError);
+  await expect(wipe({ contract: "another contract", restore: null })).rejects.toThrow(
+    OtherReleaseError,
+  );
+
   expect(await folder()).toBe("INBOX");
 });

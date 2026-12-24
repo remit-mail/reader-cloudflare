@@ -93,15 +93,16 @@ const queries = [
   {
     name: "queue consumes by family",
     description:
-      "Queue deliveries per Worker, family, event type and outcome, with p95 durationMs, poolWaitMs and slowestMailCallMs.",
+      "Queue deliveries per Worker, family, event type and outcome, with p95 durationMs, poolWaitMs and slowestMailCallMs, and the median of medianMailCallMs.",
     filters: [eq("event", "queue.consume")],
     calculations: [
       count,
       of("p95", "durationMs"),
       of("p95", "poolWaitMs"),
       of("p95", "slowestMailCallMs"),
+      of("median", "medianMailCallMs"),
     ],
-    groupBys: ["$metadata.service", "family", "type", "outcome"],
+    groupBys: ["$metadata.service", "place", "family", "type", "outcome"],
     orderBy: "count",
   },
   {

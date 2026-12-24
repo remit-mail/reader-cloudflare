@@ -14,6 +14,7 @@ const COUNT = "/api/dev/removed-mailbox-count";
 const POINTS = "/api/dev/mail-points";
 const RESTORE = "/api/dev/mail-restore";
 const LARGE_MAIL = "/api/dev/large-mail-check";
+const MADE_UP = "/api/dev/made-up-mails";
 
 const env = testEnv as unknown as Env;
 const devEnv = {
@@ -86,13 +87,13 @@ afterEach(() => {
 
 const agent = () => accessToken({ sub: "", common_name: AGENT });
 
-it("lets nobody but the agent token on dev count, find points, restore or check a large mail", async () => {
+it("lets nobody but the agent token on dev count, find points, restore, check a large mail or make up mails", async () => {
   const others = [
     [undefined, 401],
     [await accessToken({ sub: "person", email: "operator@remit.test" }), 401],
     [await accessToken({ sub: "", common_name: "another.access" }), 403],
   ] as const;
-  for (const path of [COUNT, POINTS, RESTORE, LARGE_MAIL]) {
+  for (const path of [COUNT, POINTS, RESTORE, LARGE_MAIL, MADE_UP]) {
     for (const [token, status] of others) {
       expect((await post(devEnv, path, token, {})).status).toBe(status);
     }

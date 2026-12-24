@@ -106,6 +106,7 @@ export const reportedJob = (
     d1Queries: d1Queries(),
     mailCalls: mail.mailCalls,
     slowestMailCallMs: mail.slowestMailCallMs,
+    medianMailCallMs: mail.medianMailCallMs,
   });
   const fields = { correlationId, tenantId, family, attempt, ...accountOf(event) };
   return withLogContext(fields, () =>

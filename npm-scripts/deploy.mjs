@@ -16,15 +16,18 @@ import { oauthClientUpsertSql } from "./oauth-client.mjs";
 import { releaseWorkers } from "./release.mjs";
 import { repairFilterFromDomain } from "./repair-filter-from-domain.mjs";
 import { grantRunner } from "./runner-grant.mjs";
-import { DEV, MAIL_SERVER_FAMILIES, PROD, STAGES } from "./stages.mjs";
+import { DEV, PAUSED_FAMILIES, PROD } from "./stages.mjs";
 import { ensureStoreSecret } from "./store-secret.mjs";
 import { BUILDER_SECRETS_BUCKET, requireEnv, tofuEnv, tofuInit, tofuRunner } from "./tofu.mjs";
 import {
+  JOBS_WRANGLER_DEPLOY_CONFIG,
   LOGIN_WRANGLER_DEPLOY_CONFIG,
   loginAuthSecretName,
   mcpAuthSecretName,
   SYNC_WRANGLER_DEPLOY_CONFIG,
   WRANGLER_DEPLOY_CONFIG,
+  writeFirstJobsWranglerDeploy,
+  writeJobsWranglerDeploy,
   writeLoginWranglerDeploy,
   writeSyncWranglerDeploy,
   writeWranglerDeploy,
@@ -119,6 +122,11 @@ const sameContract = async ({ APP_URL, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SEC
   return live?.headers.get("x-remit-mail-contract") === mailContractOf();
 };
 
+const workerExists = async (name) =>
+  (
+    await cfApi(objects.CLOUDFLARE_TOFU_TOKEN, "GET", `/accounts/${accountId}/workers/scripts`)
+  ).some(({ id }) => id === name);
+
 const upsertOAuthClient = (outputs) => {
   const sql = oauthClientUpsertSql({
     clientId: outputs.login_oidc_client_id,
@@ -172,6 +180,13 @@ const deployStage = async (stage) => {
   console.log(`rendered ${WRANGLER_DEPLOY_CONFIG} for ${rendered.name} on ${outputs.app_hostname}`);
   const sync = writeSyncWranglerDeploy(outputs, config, stage);
   console.log(`rendered ${SYNC_WRANGLER_DEPLOY_CONFIG} for ${sync.name}`);
+  const jobs = writeJobsWranglerDeploy(outputs, config, stage);
+  if (!(await workerExists(jobs.name))) {
+    writeFirstJobsWranglerDeploy(jobs);
+    exitOnFailure(wrangler(["deploy", "--config", JOBS_WRANGLER_DEPLOY_CONFIG]));
+    writeJobsWranglerDeploy(outputs, config, stage);
+  }
+  console.log(`rendered ${JOBS_WRANGLER_DEPLOY_CONFIG} for ${jobs.name}`);
   const login = writeLoginWranglerDeploy(outputs, config, stage);
   console.log(
     `rendered ${LOGIN_WRANGLER_DEPLOY_CONFIG} for ${login.name} on ${outputs.login_hostname}`,
@@ -188,12 +203,17 @@ const deployStage = async (stage) => {
     CF_ACCESS_CLIENT_ID: outputs.agent_client_id,
     CF_ACCESS_CLIENT_SECRET: outputs.agent_client_secret,
   };
+  const released = ({ name, queues }, path) => ({
+    name,
+    config: path,
+    consumes: queues.consumers.map(({ queue }) => queue),
+  });
   await releaseWorkers({
-    mailJobs: STAGES[stage].mailJobs,
-    queues: MAIL_SERVER_FAMILIES.map((family) => outputs.queues[family]),
+    queues: PAUSED_FAMILIES.map((family) => outputs.queues[family]),
     sendQueue: outputs.queues.smtp,
-    app: { name: rendered.name, config: WRANGLER_DEPLOY_CONFIG },
-    sync: { name: sync.name, config: SYNC_WRANGLER_DEPLOY_CONFIG },
+    app: released(rendered, WRANGLER_DEPLOY_CONFIG),
+    sync: released(sync, SYNC_WRANGLER_DEPLOY_CONFIG),
+    jobs: released(jobs, JOBS_WRANGLER_DEPLOY_CONFIG),
     run: (args) => throwOnFailure(`wrangler ${args.join(" ")}`, wrangler(args)),
     output: wranglerOutput,
     queueState,

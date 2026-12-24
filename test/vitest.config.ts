@@ -27,7 +27,10 @@ export default defineConfig(async () => ({
         outboundService: (request) => {
           const url = new URL(request.url);
           // The request is of miniflare's own class, which fetch takes only beside its address.
-          return url.hostname === "calendar.example" ? calendarFeed(url) : fetch(url, request);
+          if (url.hostname === "calendar.example") return calendarFeed(url);
+          // The address the jobs Worker asks where it runs.
+          if (url.hostname === "cloudflare.com") return new Response("fl=1\ncolo=AMS\n");
+          return fetch(url, request);
         },
         bindings: {
           PLAINTEXT_MAIL_HOSTS: "127.0.0.1",

@@ -14,7 +14,8 @@ import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { mailContract } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
 import { migrateDurableObject } from "../../src/db/durable-migrate";
-import type { Env } from "../../src/env";
+import type { Env, JobsEnv } from "../../src/env";
+import { runQueuedJob } from "../../src/jobs/run";
 import { SEARCH_FILL_KEY, SEARCH_LAYOUT } from "../../src/mail/search-fill";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { envelopeOf, type QueueEnvelope } from "../../src/queue/routing";
@@ -123,76 +124,88 @@ it("finishes a fill that was cut off after a page and lost its alarm", async () 
   expect(await mail.found()).toEqual(everyUid);
 });
 
-it("keeps a job that changes the mail it finds until the index is filled", async () => {
-  const mail = tenant("waiting-job");
-  await mail.beforeRelease();
-  await mail.restart();
-  await mail.filled();
-  const setAt = 1;
-  const handedBack: QueueEnvelope[] = [];
-  await mail.inObject(async ({ storage }, object) => {
-    let isDown = true;
-    Object.defineProperty(object, "env", {
-      value: {
-        MAIL,
-        FANOUT_QUEUE: {
-          send: async (envelope: QueueEnvelope) => {
-            if (!isDown) return void handedBack.push(envelope);
-            isDown = false;
-            throw new Error("the queue is down");
+it.each(["AppWorker", "JobsWorker"] as const)(
+  "keeps a job that changes the mail it finds until the index is filled, in the %s",
+  async (worker) => {
+    const tenantId = `waiting-job-${worker}`;
+    const mail = tenant(tenantId);
+    await mail.beforeRelease();
+    await mail.restart();
+    await mail.filled();
+    const setAt = 1;
+    const handedBack: QueueEnvelope[] = [];
+    await mail.inObject(async ({ storage }, object) => {
+      let isDown = true;
+      Object.defineProperty(object, "env", {
+        value: {
+          MAIL,
+          FANOUT_QUEUE: {
+            send: async (envelope: QueueEnvelope) => {
+              if (!isDown) return void handedBack.push(envelope);
+              isDown = false;
+              throw new Error("the queue is down");
+            },
           },
         },
+      });
+      storage.sql.exec(
+        "INSERT INTO address (address_id, account_config_id, local_part, domain, normalized_email, normalized_compound, flags, created_at, updated_at) VALUES ('address', ?, 'sender', 'example.test', 'sender@example.test', 'sender@example.test', ?, 0, 0)",
+        mail.accountConfigId,
+        JSON.stringify({ category: { value: "newsletter", setAt } }),
+      );
+      storage.sql.exec(
+        "INSERT INTO message (message_id, mailbox_id, uid, sequence_number, rfc822_size, internal_date, envelope_id, root_body_part_id, created_at, updated_at) VALUES ('message1', 'inbox', 1, 1, 1, 0, '', '', 0, 0)",
+      );
+      storage.sql.exec(
+        "UPDATE thread_message SET from_email = 'sender@example.test' WHERE message_id = 'message1'",
+      );
+      storage.sql.exec("DELETE FROM thread_message_fts");
+      await storage.put(SEARCH_FILL_KEY, {
+        layout: SEARCH_LAYOUT,
+        state: "Filling",
+        startedAt: 0,
+        indexed: 0,
+      });
+      await storage.setAlarm(Date.now() + HOUR_MS);
+    });
+    const deliver = (envelope: QueueEnvelope) =>
+      worker === "AppWorker"
+        ? mail.inObject((_, object) => object.consume("fanout", envelope, 1, mailContract))
+        : runQueuedJob(env as unknown as JobsEnv, {
+            kind: "Queued",
+            family: "fanout",
+            envelope,
+            attempt: 1,
+          });
+    const category = () =>
+      mail.inObject(({ storage }) =>
+        storage.sql
+          .exec(
+            "SELECT category FROM message WHERE uid = 1 UNION SELECT category FROM thread_message WHERE uid = 1",
+          )
+          .toArray(),
+      );
+    const job = envelopeOf(
+      { tenantId, correlationId: "job" },
+      {
+        type: "SenderCategoryBackApply",
+        accountConfigId: mail.accountConfigId,
+        addressId: "address",
+        normalizedEmail: "sender@example.test",
+        category: "newsletter",
+        categorySetAt: setAt,
       },
-    });
-    storage.sql.exec(
-      "INSERT INTO address (address_id, account_config_id, local_part, domain, normalized_email, normalized_compound, flags, created_at, updated_at) VALUES ('address', ?, 'sender', 'example.test', 'sender@example.test', 'sender@example.test', ?, 0, 0)",
-      mail.accountConfigId,
-      JSON.stringify({ category: { value: "newsletter", setAt } }),
     );
-    storage.sql.exec(
-      "INSERT INTO message (message_id, mailbox_id, uid, sequence_number, rfc822_size, internal_date, envelope_id, root_body_part_id, created_at, updated_at) VALUES ('message1', 'inbox', 1, 1, 1, 0, '', '', 0, 0)",
-    );
-    storage.sql.exec(
-      "UPDATE thread_message SET from_email = 'sender@example.test' WHERE message_id = 'message1'",
-    );
-    storage.sql.exec("DELETE FROM thread_message_fts");
-    await storage.put(SEARCH_FILL_KEY, {
-      layout: SEARCH_LAYOUT,
-      state: "Filling",
-      startedAt: 0,
-      indexed: 0,
-    });
-    await storage.setAlarm(Date.now() + HOUR_MS);
-  });
-  const deliver = (envelope: QueueEnvelope) =>
-    mail.inObject((_, object) => object.consume("fanout", envelope, 1, mailContract));
-  const category = () =>
-    mail.inObject(({ storage }) =>
-      storage.sql
-        .exec(
-          "SELECT category FROM message WHERE uid = 1 UNION SELECT category FROM thread_message WHERE uid = 1",
-        )
-        .toArray(),
-    );
-  const job = envelopeOf(
-    { tenantId: "waiting-job", correlationId: "job" },
-    {
-      type: "SenderCategoryBackApply",
-      accountConfigId: mail.accountConfigId,
-      addressId: "address",
-      normalizedEmail: "sender@example.test",
-      category: "newsletter",
-      categorySetAt: setAt,
-    },
-  );
 
-  expect(await deliver(job)).toMatchObject({ outcome: "Acked" });
-  expect(await category()).toEqual([{ category: "uncategorized" }]);
+    expect(await deliver(job)).toMatchObject({ outcome: "Acked" });
+    expect(await category()).toEqual([{ category: "uncategorized" }]);
 
-  await mail.inObject(({ storage }) => storage.setAlarm(Date.now()));
-  await vi.waitFor(() => expect(handedBack).toEqual([job]), 20_000);
-  expect(await category()).toEqual([{ category: "uncategorized" }]);
+    await mail.inObject(({ storage }) => storage.setAlarm(Date.now()));
+    await vi.waitFor(() => expect(handedBack).toEqual([job]), 20_000);
+    expect(await category()).toEqual([{ category: "uncategorized" }]);
 
-  expect(await deliver(job)).toMatchObject({ outcome: "Acked" });
-  expect(await category()).toEqual([{ category: "newsletter" }]);
-}, 30_000);
+    expect(await deliver(job)).toMatchObject({ outcome: "Acked" });
+    expect(await category()).toEqual([{ category: "newsletter" }]);
+  },
+  30_000,
+);

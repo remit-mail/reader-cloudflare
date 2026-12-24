@@ -1,24 +1,34 @@
-import { CONSUMER_SETTINGS, CPU_MS_PER_INVOCATION } from "../src/api/host-limits.ts";
+import {
+  CONSUMER_SETTINGS,
+  CPU_MS_PER_INVOCATION,
+  JOBS_CONSUMER_SETTINGS,
+} from "../src/api/host-limits.ts";
 import { DEAD_LETTER_SUFFIX, MAX_RETRIES, queueFamilyOf } from "../src/queue/routing.ts";
-import { MAIL_SERVER_FAMILIES, SEND_FAMILY } from "./stages.mjs";
-import { readJsonc, SYNC_WRANGLER_CONFIG, WRANGLER_CONFIG } from "./wrangler-config.mjs";
+import {
+  JOBS_WRANGLER_CONFIG,
+  readJsonc,
+  SYNC_WRANGLER_CONFIG,
+  WRANGLER_CONFIG,
+} from "./wrangler-config.mjs";
 
 const config = readJsonc(WRANGLER_CONFIG);
 const families = [...Object.keys(MAX_RETRIES), DEAD_LETTER_SUFFIX];
 const sync = readJsonc(SYNC_WRANGLER_CONFIG);
+const jobs = readJsonc(JOBS_WRANGLER_CONFIG);
 const consumersOf = (scope) => scope.queues?.consumers ?? [];
-const staysInApp = ({ queue }) => {
-  const family = queueFamilyOf(queue);
-  return family === SEND_FAMILY || !MAIL_SERVER_FAMILIES.includes(family);
-};
-// Each scope is what one deployment consumes, over both Workers.
+// A Worker beside the app Worker takes every queue its config lists, and the app Worker the rest.
+const beside = ({ limits, queues: { consumers } }) => [
+  { limits, ratelimits: config.ratelimits },
+  [
+    ...consumersOf(config).filter(({ queue }) => !consumers.some((taken) => taken.queue === queue)),
+    ...consumers,
+  ],
+];
+// Each scope is what one deployment consumes, over the Workers in it.
 const scopes = [
   ["top level", config, consumersOf(config)],
-  [
-    "the sync Worker",
-    { limits: sync.limits, ratelimits: config.ratelimits },
-    [...consumersOf(config).filter(staysInApp), ...consumersOf(sync)],
-  ],
+  ["the sync Worker", ...beside(sync)],
+  ["the jobs Worker", ...beside(jobs)],
   ...Object.entries(config.env ?? {}).map(([name, scope]) => [
     `env.${name}`,
     scope,
@@ -68,21 +78,23 @@ for (const [scope, { limits, ratelimits }, consumed] of scopes) {
         `${scope}: ${queue} has max_retries ${consumer.max_retries}, MAX_RETRIES.${family} in src/queue/routing.ts is ${MAX_RETRIES[family]}`,
       );
     }
-    const settings = CONSUMER_SETTINGS[family];
+    const [list, settings] = jobs.queues.consumers.includes(consumer)
+      ? ["JOBS_CONSUMER_SETTINGS", JOBS_CONSUMER_SETTINGS[family]]
+      : ["CONSUMER_SETTINGS", CONSUMER_SETTINGS[family]];
     if (consumer.max_batch_size !== settings.maxBatchSize) {
       problems.push(
-        `${scope}: ${queue} has max_batch_size ${consumer.max_batch_size}, CONSUMER_SETTINGS.${family} in src/api/host-limits.ts is ${settings.maxBatchSize}`,
+        `${scope}: ${queue} has max_batch_size ${consumer.max_batch_size}, ${list}.${family} in src/api/host-limits.ts is ${settings.maxBatchSize}`,
       );
     }
     if (consumer.max_batch_timeout !== settings.maxBatchTimeoutSeconds) {
       problems.push(
-        `${scope}: ${queue} has max_batch_timeout ${consumer.max_batch_timeout}, CONSUMER_SETTINGS.${family} in src/api/host-limits.ts is ${settings.maxBatchTimeoutSeconds}`,
+        `${scope}: ${queue} has max_batch_timeout ${consumer.max_batch_timeout}, ${list}.${family} in src/api/host-limits.ts is ${settings.maxBatchTimeoutSeconds}`,
       );
     }
     const concurrency = consumer.max_concurrency ?? "Auto";
     if (concurrency !== settings.maxConcurrency) {
       problems.push(
-        `${scope}: ${queue} has max_concurrency ${concurrency}, CONSUMER_SETTINGS.${family} in src/api/host-limits.ts is ${settings.maxConcurrency}`,
+        `${scope}: ${queue} has max_concurrency ${concurrency}, ${list}.${family} in src/api/host-limits.ts is ${settings.maxConcurrency}`,
       );
     }
     if (consumer.dead_letter_queue !== deadLetter) {

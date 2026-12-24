@@ -28,6 +28,7 @@ import {
 } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
+import { checkJobs } from "./smoke-jobs.ts";
 import { checkLargeMail } from "./smoke-large-mail.ts";
 import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
@@ -315,6 +316,7 @@ check(
   `the file at the new id answered ${kept.status}, or holds other bytes`,
 );
 await checkLargeMail(target, moved.outboxMessageId, LARGE_FILE.length);
+await checkJobs(target, movedFrom);
 await succeeds(
   "remove the account the draft moved from",
   accountDetailOperationsDeleteAccount({ path: { accountId: movedFrom } }),

@@ -87,14 +87,21 @@ interface QueueFailure {
 export interface MailCost {
   mailCalls: number;
   slowestMailCallMs: number;
+  readonly medianMailCallMs: number;
 }
 
 // A job inside the tenant object reaches the mail rows without a call.
-export const noMailCalls = (): MailCost => ({ mailCalls: 0, slowestMailCallMs: 0 });
+export const noMailCalls = (): MailCost => ({
+  mailCalls: 0,
+  slowestMailCallMs: 0,
+  medianMailCallMs: 0,
+});
 
 interface ConsumeCost extends Readonly<MailCost> {
   readonly poolWaitMs: number;
   readonly d1Queries: number;
+  /** The data centre a run of the jobs Worker was in. */
+  readonly place?: string | undefined;
 }
 
 export type ConsumeReport =
