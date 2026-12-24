@@ -8,8 +8,9 @@ import { env as testEnv } from "cloudflare:workers";
 import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { vi } from "vitest";
-import type { Env } from "../../src/env";
+import type { Env, JobsEnv } from "../../src/env";
 import worker from "../../src/index";
+import jobsWorker from "../../src/jobs/index";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { FAMILY_OF, type QueueEnvelope } from "../../src/queue/routing";
 import { storesOf, type TenantStores } from "./tenant-mail";
@@ -19,8 +20,14 @@ const env = testEnv as unknown as Env;
 /** Signs upload links and sign-ins, so the Worker of a test and the object have to share it. */
 export const SIGNING_SECRET = { get: async () => "a-test-secret-of-at-least-32-characters" };
 
-/** A signed-in person whose queued jobs are kept here until a test runs them. */
-export const personWith = async (tenantId: string) => {
+/**
+ * A signed-in person whose queued jobs are kept here until a test runs them. `fanoutIn` is the
+ * Worker that takes the fanout queue.
+ */
+export const personWith = async (
+  tenantId: string,
+  fanoutIn: "AppWorker" | "JobsWorker" = "AppWorker",
+) => {
   // A stopped object breaks its stub, so each call takes a new one.
   const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
   const accountConfigId = deriveAccountConfigId(tenantId);
@@ -38,16 +45,28 @@ export const personWith = async (tenantId: string) => {
       void jobs.push(...batch.map(({ body }) => body)),
   };
 
+  const queues = {
+    SYNC: queue,
+    BODY_QUEUE: queue,
+    MUTATION_QUEUE: queue,
+    SMTP_QUEUE: queue,
+    FANOUT_QUEUE: queue,
+  };
+  const jobsEnv: JobsEnv = {
+    ...env,
+    ...(queues as unknown as Pick<JobsEnv, keyof typeof queues>),
+    SELF: {
+      fetch: async (url: string, init: RequestInit) =>
+        jobsWorker.fetch(new Request(url, init), jobsEnv),
+    } as unknown as Fetcher,
+  };
+
   const inObject = <T>(
     run: (stores: TenantStores, state: DurableObjectState) => T | Promise<T>,
   ): Promise<T> =>
     runInDurableObject(stub(), (object: TenantMail, state) => {
       Object.assign((object as unknown as { env: object }).env, {
-        SYNC: queue,
-        BODY_QUEUE: queue,
-        MUTATION_QUEUE: queue,
-        SMTP_QUEUE: queue,
-        FANOUT_QUEUE: queue,
+        ...queues,
         MCP_AUTH_SECRET: SIGNING_SECRET,
       });
       return run(storesOf(object), state);
@@ -103,7 +122,9 @@ export const personWith = async (tenantId: string) => {
       // The queue result of the test pool leaves the delay out.
       const retry = vi.spyOn(message, "retry");
       await bindQueues();
-      await worker.queue(batch, env);
+      await (queue === "fanout" && fanoutIn === "JobsWorker"
+        ? jobsWorker.queue(batch, jobsEnv)
+        : worker.queue(batch, env));
       retries.push(...retry.mock.calls);
       const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
       return explicitAcks.length === 1 ? "Acked" : "Retried";
