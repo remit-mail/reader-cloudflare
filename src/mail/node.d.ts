@@ -26,7 +26,7 @@ declare module "node:buffer" {
 
 declare module "node:stream" {
   export class Readable implements AsyncIterable<Uint8Array> {
-    static from(chunks: Iterable<Uint8Array>): Readable;
+    static fromWeb(stream: ReadableStream<Uint8Array>): Readable;
     [Symbol.asyncIterator](): AsyncIterator<Uint8Array>;
   }
 }

@@ -205,7 +205,7 @@ const mcpDeps = (
 ): McpDeps =>
   mcpDepsOf(client, {
     apiConfig,
-    calendarClient: (userId) => apiClient(userId, false),
+    apiClient: (userId) => apiClient(userId, false),
     logger,
     operatorClient: (userId) => apiClient(userId, true),
     settle: {
