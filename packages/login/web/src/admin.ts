@@ -95,7 +95,6 @@ const googleClientOf = (form: HTMLFormElement): Record<string, unknown> => {
 };
 
 const settingsOf = (form: HTMLFormElement): Record<string, unknown> => {
-  if (form.dataset.action === "RestoreMail") return { moment: new FormData(form).get("moment") };
   if (form.dataset.action === "SetGoogleClient") return { googleClient: googleClientOf(form) };
   if (
     form.dataset.action !== "SetClassification" &&
@@ -118,7 +117,7 @@ const settingsOf = (form: HTMLFormElement): Record<string, unknown> => {
 
 const runAction = async (form: HTMLFormElement): Promise<void> => {
   const action = form.dataset.action ?? "";
-  const input = form.querySelector<HTMLInputElement | HTMLSelectElement>("[name=targetEmail]");
+  const input = form.querySelector<HTMLInputElement>("input[name=targetEmail]");
   const targetEmail = input ? input.value : (form.dataset.target ?? "");
   const opened = await postJson("/app/admin/challenge", { action, targetEmail });
   if (opened.status !== 200) {

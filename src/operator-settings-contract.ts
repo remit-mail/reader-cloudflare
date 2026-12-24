@@ -32,22 +32,6 @@ export type ClassificationWrite =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string };
 
-export type MailRestore =
-  | {
-      readonly ok: true;
-      readonly bookmark: string;
-      readonly undoBookmark: string;
-      /** Mails that waited to go out at that moment and now say "May have been sent". */
-      readonly stoppedMails: number;
-      readonly migrationsRunAgain: readonly string[];
-    }
-  | {
-      readonly ok: false;
-      /** The restore was started and did not finish. It can still happen. */
-      readonly armed: boolean;
-      readonly message: string;
-    };
-
 export interface StepCount {
   readonly step: string;
   /** Rows the step deletes or changes. */
@@ -111,7 +95,6 @@ export interface OperatorSettingsService {
   ): Promise<ClassificationWrite>;
   clearTenantClassification(email: string): Promise<void>;
   revokePersonCredentials(email: string, disabled: boolean): Promise<void>;
-  restoreMail(email: string, moment: string): Promise<MailRestore>;
   countRemovedMailboxes(): Promise<RemovedMailboxCount>;
   readGoogleClient(): Promise<GoogleClientView>;
   writeGoogleClient(input: GoogleClientInput, operatorEmail: string): Promise<GoogleClientWrite>;

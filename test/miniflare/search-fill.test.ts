@@ -18,7 +18,7 @@ import { SEARCH_FILL_KEY, SEARCH_LAYOUT } from "../../src/mail/search-fill";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { envelopeOf, type QueueEnvelope } from "../../src/queue/routing";
 
-const { DB, MAIL, TENANT_MAIL } = env as unknown as Env;
+const { DB, TENANT_MAIL } = env as unknown as Env;
 
 const MESSAGES = 130;
 
@@ -133,7 +133,6 @@ it("keeps a job that changes the mail it finds until the index is filled", async
     let isDown = true;
     Object.defineProperty(object, "env", {
       value: {
-        MAIL,
         FANOUT_QUEUE: {
           send: async (envelope: QueueEnvelope) => {
             if (!isDown) return void handedBack.push(envelope);

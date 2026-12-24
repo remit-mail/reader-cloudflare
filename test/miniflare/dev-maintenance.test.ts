@@ -1,20 +1,19 @@
 import { env as testEnv } from "cloudflare:workers";
+import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
-import { person } from "../fixtures/mailbox-owner";
-import { remember } from "../fixtures/point-in-time";
+import { personWith } from "../fixtures/person";
 
 const TEAM = "team.example.com";
 const AGENT = "agent.access";
-const RESTORE = "/api/dev/mail-restore";
 const COUNT = "/api/dev/removed-mailbox-count";
 
-const base = testEnv as unknown as Env;
+const env = testEnv as unknown as Env;
 const devEnv = {
-  DB: base.DB,
-  MAIL: base.MAIL,
-  TENANT_MAIL: base.TENANT_MAIL,
+  DB: env.DB,
+  MAIL: env.MAIL,
+  TENANT_MAIL: env.TENANT_MAIL,
   ACCESS_TEAM_DOMAIN: TEAM,
   ACCESS_AUD: "app",
   AGENT_TENANT: AGENT,
@@ -59,15 +58,14 @@ const accessToken = async (who: Record<string, string>): Promise<string> => {
   return `${signed}.${base64Url(new Uint8Array(signature))}`;
 };
 
-const post = async (env: unknown, path: string, token?: string, body?: unknown) => {
+const count = async (env: unknown, token?: string) => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
     Response.json({ keys: [{ ...jwk, kid: "key", alg: "RS256", use: "sig" }] }),
   );
   return worker.fetch(
-    new Request(`http://localhost${path}`, {
+    new Request(`http://localhost${COUNT}`, {
       method: "POST",
       headers: token === undefined ? {} : { "cf-access-jwt-assertion": token },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }),
     env as Env,
   );
@@ -79,32 +77,36 @@ afterEach(() => {
 
 const agent = () => accessToken({ sub: "", common_name: AGENT });
 
-it("lets nobody but the agent token on dev restore or count", async () => {
+it("lets nobody but the agent token on dev count", async () => {
   const others = [
     [undefined, 401],
     [await accessToken({ sub: "person", email: "operator@remit.test" }), 401],
     [await accessToken({ sub: "", common_name: "another.access" }), 403],
   ] as const;
-  for (const path of [RESTORE, COUNT]) {
-    for (const [token, status] of others) {
-      expect((await post(devEnv, path, token, {})).status).toBe(status);
-    }
-    expect((await post(prodEnv, path, await agent(), {})).status).toBe(404);
-  }
+  for (const [token, status] of others) expect((await count(devEnv, token)).status).toBe(status);
+  expect((await count(prodEnv, await agent())).status).toBe(404);
 });
 
-it("puts back the agent's own mail database, and counts", async () => {
-  const owner = person(AGENT);
-  const moment = await owner.inObject((_object, _storage, state) =>
-    Promise.resolve(remember(state)),
-  );
+it("counts, and answers with the error of a mail database that it cannot read", async () => {
+  const { inObject } = await personWith(AGENT);
+  await env.DB.prepare(
+    "INSERT INTO tenant_key (tenant_id, key_version, wrapped_key, iv) VALUES (?, 1, x'00', x'00')",
+  )
+    .bind(AGENT)
+    .run();
+  expect(await (await count(devEnv, await agent())).json()).toMatchObject({ missing: 1 });
 
-  const restored = await post(devEnv, RESTORE, await agent(), { moment });
-  expect(restored.status).toBe(200);
-  expect(await restored.json()).toMatchObject({ bookmark: moment, stoppedMails: 0 });
-  expect((await post(devEnv, RESTORE, await agent(), { moment: "yesterday" })).status).toBe(400);
-  expect((await post(devEnv, RESTORE, await agent(), {})).status).toBe(400);
+  await env.DB.prepare(
+    "INSERT INTO tenant_account_config (account_config_id, tenant_id) VALUES (?, ?)",
+  )
+    .bind(deriveAccountConfigId(AGENT), AGENT)
+    .run();
+  const counted = await count(devEnv, await agent());
+  expect(counted.status).toBe(200);
+  expect(await counted.json()).toMatchObject({ expected: 1, counted: 1, missing: 0 });
 
-  const counted = await post(devEnv, COUNT, await agent());
-  expect(await counted.json()).toMatchObject({ expected: 0, missing: 0 });
+  await inObject((_, { storage }) => storage.sql.exec("DROP TABLE mailbox_flag"));
+  const failed = await count(devEnv, await agent());
+  expect(failed.status).toBe(500);
+  expect(await failed.text()).toContain("no such table: mailbox_flag");
 });

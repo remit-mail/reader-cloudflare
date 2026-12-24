@@ -1,6 +1,5 @@
 import http from "node:http";
 import https from "node:https";
-import { setTimeout } from "node:timers/promises";
 import {
   accountDetailOperationsDeleteAccount,
   calendarEventDetailOperationsDeleteCalendarEvent,
@@ -30,14 +29,13 @@ import {
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
+import { checkRemovedMailboxCount } from "./smoke-removed-mailboxes.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const SMOKE_SUBJECT = "MCP smoke ";
 // One mail may carry 25 MiB of files, and a From change holds one file in memory at a time.
 const LARGE_FILE = Buffer.alloc(24 * 1024 * 1024, "smoke\n");
-// Cloudflare finds a moment only approximately, so nothing changes this long around it.
-const AROUND_MOMENT_MS = 15_000;
 
 // fetch overwrites Sec-Fetch-Mode with its own mode (cors), so a real
 // navigation goes through node:http. Like redirect: "manual", get never follows.
@@ -362,58 +360,7 @@ await succeeds(
   }),
 );
 
-const post = async (path: string, body?: unknown): Promise<unknown> => {
-  const response = await fetch(new URL(path, target.appUrl), {
-    method: "POST",
-    headers: { ...accessHeaders(target), "content-type": "application/json" },
-    redirect: "manual",
-    ...(body !== undefined && { body: JSON.stringify(body) }),
-  });
-  const text = await response.text();
-  check(path, response.status === 200, `POST ${path} answered ${response.status} ${text}`);
-  return JSON.parse(text);
-};
-const writeDraft = async (label: string): Promise<string> => {
-  const written = await callTool(agentMcp, "create_outbox_message", {
-    accountId: accountOf(ACCOUNT.email),
-    toAddresses: ["smoke@example.com"],
-    subject: `${SMOKE_SUBJECT}restore ${label} ${started}`,
-    textBody: "Never sent.\n",
-  });
-  return String(written.outboxMessageId);
-};
-const checkDrafts = async (step: string, there: string, gone: string): Promise<void> => {
-  const { items } = await must("outbox list", outboxOperationsListOutboxMessages());
-  const ids = items.map((item) => item.outboxMessageId);
-  check(
-    step,
-    ids.includes(there) && !ids.includes(gone),
-    `expected draft ${there} and not ${gone}, found ${ids.join(", ")}`,
-  );
-};
-
-const draftA = await writeDraft("A");
-await setTimeout(AROUND_MOMENT_MS);
-const moment = new Date().toISOString();
-await setTimeout(AROUND_MOMENT_MS);
-await callTool(agentMcp, "delete_outbox_message", { outboxMessageId: draftA });
-const draftB = await writeDraft("B");
-const restored = (await post("/api/dev/mail-restore", { moment })) as { undoBookmark: string };
-await checkDrafts("a restore puts the mail database back", draftA, draftB);
-await post("/api/dev/mail-restore", { moment: restored.undoBookmark });
-await checkDrafts("the undo bookmark undoes the restore", draftB, draftA);
-await callTool(agentMcp, "delete_outbox_message", { outboxMessageId: draftB });
-
-const count = (await post("/api/dev/removed-mailbox-count")) as {
-  expected: number;
-  missing: number;
-};
-check(
-  "the count of removed mailboxes misses nobody",
-  count.expected > 0 && count.missing === 0,
-  `${count.missing} of ${count.expected} people are missing`,
-);
-
 await checkCalendarRefresh(target.appUrl);
+await checkRemovedMailboxCount(target);
 
 console.log(`smoke:dev passed in ${Date.now() - started}ms`);

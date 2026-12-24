@@ -3,6 +3,7 @@ import {
   createBetterAuthTokenVerifier,
   type McpAuth,
   type McpPrincipal,
+  mcpResource,
 } from "@remit/mcp-server/app";
 import { hasOperatorGrant, type Tenant } from "../access";
 import type { Env } from "../env";
@@ -22,7 +23,10 @@ export const verifyMcpBearer = async (
   auth: McpAuth,
   env: Env,
 ): Promise<McpBearerResult> => {
-  const verification = await createBetterAuthTokenVerifier(auth, env.PUBLIC_ORIGIN).verify(bearer);
+  const verification = await createBetterAuthTokenVerifier(auth).verify(
+    bearer,
+    mcpResource(env.PUBLIC_ORIGIN),
+  );
   if (!verification.ok) return { ok: false, reason: verification.description };
   const subject = verification.principal.userId;
   const email = await emailOfTenant(env.DB, subject);
