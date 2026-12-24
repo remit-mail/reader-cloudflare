@@ -1,6 +1,3 @@
-import { readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 import { ImapFlow } from "imapflow";
 import { z } from "zod";
@@ -13,6 +10,7 @@ import {
   listServerSubjects,
   type Message,
 } from "../.reader/packages/e2e/src/imap.js";
+import { deadLettersOf } from "./local-store.js";
 import {
   connectImapAccount,
   type ImapAccount,
@@ -126,24 +124,6 @@ const syncUntil = async (
   throw new Error(`timed out waiting for ${what}`);
 };
 
-const countSchema = z.object({ rows: z.number() });
-
-const deadLetterRows = (): number => {
-  const log = process.env.E2E_WRANGLER_LOG;
-  if (log === undefined) throw new Error("E2E_WRANGLER_LOG is not set; run `npm run e2e`");
-  const dir = join(dirname(log), "v3", "d1", "miniflare-D1DatabaseObject");
-  const [file] = readdirSync(dir).filter(
-    (name) => name.endsWith(".sqlite") && name !== "metadata.sqlite",
-  );
-  if (file === undefined) throw new Error(`no local D1 store under ${dir}`);
-  const db = new DatabaseSync(join(dir, file), { readOnly: true });
-  try {
-    return countSchema.parse(db.prepare("select count(*) as rows from dead_letter").get()).rows;
-  } finally {
-    db.close();
-  }
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
@@ -219,7 +199,6 @@ test.describe("IMAP faults", () => {
     const tenant = newTenant();
     const { json } = tenant;
     const account = await connectImapAccount(json, proxied);
-    const deadLettersBefore = deadLetterRows();
     await appendMessages(account.imapUser, letters("Drop", SEEDED_COUNT));
     const onServer = (await listServerSubjects(account.imapUser)).sort();
     expect(onServer).toHaveLength(SEEDED_COUNT);
@@ -258,7 +237,7 @@ test.describe("IMAP faults", () => {
     console.log(
       `drop: ${(await proxy("GET", "/state")).bytesToClient - armed.bytesToClient} bytes relayed in all`,
     );
-    expect(deadLetterRows()).toBe(deadLettersBefore);
+    expect(deadLettersOf(tenant.identity)).toEqual([]);
   });
 
   test("a folder recreated under a new UIDVALIDITY lists and serves only its new mail", async () => {

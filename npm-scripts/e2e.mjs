@@ -7,6 +7,8 @@ import { createServer } from "node:net";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readEnvFile } from "./env.mjs";
+import { MAIL_JOBS, PROD, STAGES } from "./stages.mjs";
+import { e2eConfigsOf, writeDurableQueuesE2e, writeWranglerE2e } from "./wrangler-config.mjs";
 
 const READER_REPO = "https://github.com/remit-mail/reader.git";
 const READER_REF = "518d0c0cdcb322f615fdd419c490c71479d824f0";
@@ -32,6 +34,7 @@ const slot = (
   .slice(0, 40);
 const project = `rcf-e2e-${slot}`;
 const stateDir = join(root, ".tmp", "e2e", slot);
+const configs = e2eConfigsOf(slot);
 const wranglerLog = join(stateDir, "wrangler.log");
 const loginStateDir = join(stateDir, "login");
 
@@ -144,29 +147,47 @@ const stop = async (child, marker) => {
 };
 
 // A spec restarts `wrangler dev` through this loopback server to evict every
-// Durable Object mid-run; the restart keeps the same --persist-to and ports.
+// Durable Object mid-run; the restart keeps the same --persist-to and ports. With
+// ?mailJobs= that Worker runs the mail jobs from there on, and the queues keep
+// their messages from the first such restart to the one without it. ?silentQueue=
+// names a queue that takes a message and never answers, so its sender hangs.
+// POST /queues/pause?queue= and /queues/resume?queue= pause and resume a queue of
+// e2e/durable-queues.ts, which reads GET /queues/paused before each delivery.
 const serveControl = (port, restartWrangler) =>
   new Promise((resolve, reject) => {
     let restarting = Promise.resolve();
+    const paused = new Set();
     const server = createHttpServer((request, response) => {
       const reply = (status, body) => {
         response.writeHead(status, { "content-type": "application/json" });
         response.end(JSON.stringify(body));
       };
-      if (request.method !== "POST" || request.url !== "/wrangler/restart") {
+      const url = new URL(request.url, "http://127.0.0.1");
+      if (url.pathname.startsWith("/queues/")) {
+        const queue = url.searchParams.get("queue");
+        if (url.pathname === "/queues/pause") paused.add(queue);
+        if (url.pathname === "/queues/resume") paused.delete(queue);
+        return reply(200, [...paused]);
+      }
+      if (request.method !== "POST" || url.pathname !== "/wrangler/restart") {
         return reply(404, { error: `no ${request.method} ${request.url}` });
       }
       const started = Date.now();
-      restarting = restarting.then(restartWrangler).then(
-        () => reply(200, { restartedInMs: Date.now() - started }),
-        (error) => reply(500, { error: error instanceof Error ? error.message : String(error) }),
-      );
+      restarting = restarting
+        .then(() => restartWrangler(url.searchParams))
+        .then(
+          () => reply(200, { restartedInMs: Date.now() - started }),
+          (error) => reply(500, { error: error instanceof Error ? error.message : String(error) }),
+        );
     });
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => resolve(server));
   });
 
 const main = async () => {
+  // The old place stays the way back, so E2E_MAIL_JOBS=AppWorker runs every spec there.
+  const runsJobs = process.env.E2E_MAIL_JOBS ?? STAGES[PROD].mailJobs;
+  if (!MAIL_JOBS.includes(runsJobs)) throw new Error(`unknown E2E_MAIL_JOBS ${runsJobs}`);
   const started = Date.now();
   fetchReader();
   const readerEnv = readEnvFile(join(readerDir, "deploy/vps/e2e.env"));
@@ -348,11 +369,20 @@ const main = async () => {
         }),
       );
     }
+    const vars = {
+      PUBLIC_ORIGIN: env.E2E_BASE_URL,
+      LOGIN_ORIGIN: env.E2E_LOGIN_BASE_URL,
+      MSOAUTH_CLIENT_ID: readerEnv.MSOAUTH_CLIENT_ID,
+      MSOAUTH_OVERRIDES: JSON.stringify(msOAuthOverrides),
+    };
     log = openSync(wranglerLog, "w");
-    const [command, args] = withCap(bin("wrangler"), [
+    const wranglerArgs = (durableQueues) => [
       "dev",
       "--config",
-      "wrangler.jsonc",
+      configs.app,
+      "--config",
+      configs.sync,
+      ...(durableQueues ? ["--config", configs.queues] : []),
       "--env",
       "e2e",
       "--ip",
@@ -363,21 +393,19 @@ const main = async () => {
       String(inspectorPort),
       "--persist-to",
       stateDir,
-      "--var",
-      `PUBLIC_ORIGIN:${env.E2E_BASE_URL}`,
-      "--var",
-      `LOGIN_ORIGIN:${env.E2E_LOGIN_BASE_URL}`,
-      "--var",
-      `MSOAUTH_CLIENT_ID:${readerEnv.MSOAUTH_CLIENT_ID}`,
-      "--var",
-      `MSOAUTH_OVERRIDES:${JSON.stringify(msOAuthOverrides)}`,
       "--show-interactive-dev-session=false",
       "--test-scheduled",
-    ]);
+    ];
     const spawnWrangler = (command, args) =>
       spawn(command, args, { cwd: root, env, detached: true, stdio: ["ignore", log, log, "ipc"] });
-    const startWrangler = async () => {
-      wrangler = spawnWrangler(command, args);
+    const startWrangler = async (query = new URLSearchParams()) => {
+      const switchedTo = query.get("mailJobs");
+      const durableQueues = switchedTo !== null;
+      writeWranglerE2e(configs, vars, switchedTo ?? runsJobs);
+      if (durableQueues) {
+        writeDurableQueuesE2e(configs, switchedTo, query.get("silentQueue"), harnessControlPort);
+      }
+      wrangler = spawnWrangler(...withCap(bin("wrangler"), wranglerArgs(durableQueues)));
       await waitForReady(`${env.E2E_BASE_URL}/`, wrangler);
     };
     await startWrangler();
@@ -405,9 +433,9 @@ const main = async () => {
       ]),
     );
     await waitForReady(`${env.E2E_LOGIN_BASE_URL}/sign-in`, login);
-    control = await serveControl(harnessControlPort, async () => {
+    control = await serveControl(harnessControlPort, async (query) => {
       await stop(wrangler, `--inspector-port ${inspectorPort}`);
-      await startWrangler();
+      await startWrangler(query);
     });
     await runAsync(
       ...withCap(bin("playwright"), [

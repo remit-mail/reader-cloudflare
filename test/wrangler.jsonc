@@ -21,8 +21,11 @@
   "durable_objects": {
     "bindings": [
       { "name": "TENANTS", "class_name": "DefaultTenant" },
-      { "name": "TENANT_MAIL", "class_name": "TenantMail" }
+      { "name": "TENANT_MAIL", "class_name": "TenantMail" },
+      { "name": "TENANT_SYNC", "class_name": "TenantSync" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DefaultTenant", "TenantMail"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DefaultTenant", "TenantMail", "TenantSync"] }
+  ]
 }
