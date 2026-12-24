@@ -11,7 +11,8 @@
     "command": "npm run commit && npm run build:schema"
   },
   "compatibility_date": "2026-10-01",
-  "compatibility_flags": ["nodejs_compat"],
+  // The second one ends a batch when its consumer returns. A calendar job then goes on in `waitUntil`.
+  "compatibility_flags": ["nodejs_compat", "queue_consumer_no_wait_for_wait_until"],
   "minify": true,
   "upload_source_maps": true,
   "workers_dev": false,
@@ -66,6 +67,10 @@
       {
         "binding": "BODY_QUEUE",
         "queue": "reader-cloudflare-body"
+      },
+      {
+        "binding": "CALENDAR_QUEUE",
+        "queue": "reader-cloudflare-calendar"
       }
     ],
     "consumers": [
@@ -74,6 +79,13 @@
         "max_batch_size": 1,
         "max_batch_timeout": 0,
         "max_retries": 3,
+        "dead_letter_queue": "reader-cloudflare-dlq"
+      },
+      {
+        "queue": "reader-cloudflare-calendar",
+        "max_batch_size": 1,
+        "max_batch_timeout": 0,
+        "max_retries": 2,
         "dead_letter_queue": "reader-cloudflare-dlq"
       }
     ]
@@ -148,6 +160,10 @@
           {
             "binding": "BODY_QUEUE",
             "queue": "reader-cloudflare-body"
+          },
+          {
+            "binding": "CALENDAR_QUEUE",
+            "queue": "reader-cloudflare-calendar"
           }
         ]
       },

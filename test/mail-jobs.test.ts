@@ -19,7 +19,9 @@ import {
 
 const outputs = {
   worker_name: "app",
-  queues: Object.fromEntries(PAUSED_FAMILIES.map((family) => [family, `app-${family}`])),
+  queues: Object.fromEntries(
+    [...PAUSED_FAMILIES, "calendar"].map((family) => [family, `app-${family}`]),
+  ),
 };
 const config = { operator_emails: [] };
 
@@ -73,10 +75,10 @@ test("a mailJobs nobody knows never renders a config without consumers", () => {
   assert.throws(() => render("SyncWorkr"), /unknown mailJobs/);
 });
 
-test("a queue on the list of the jobs Worker leaves the app Worker", () => {
+test("a queue on the list of the jobs Worker leaves the app Worker, and the calendar queue is always there", () => {
   const { app, jobs } = render("SyncWorker", ["fanout"]);
-  assert.deepEqual({ app, jobs }, { app: [send, "app-dlq"], jobs: ["app-fanout"] });
-  assert.deepEqual(render("SyncWorker").jobs, []);
+  assert.deepEqual({ app, jobs }, { app: [send, "app-dlq"], jobs: ["app-fanout", "app-calendar"] });
+  assert.deepEqual(render("SyncWorker").jobs, ["app-calendar"]);
 });
 
 test("a queue that the jobs Worker can't take never loses its consumer", () => {

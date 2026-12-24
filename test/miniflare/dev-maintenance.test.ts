@@ -101,6 +101,14 @@ it("lets nobody but the agent token on dev count, find points, restore, check a 
   }
 });
 
+it("serves the feed that hangs on dev only", async () => {
+  const feed = `http://localhost/api/feeds/calendar/hangs-from-${Date.now() + 60_000}.ics`;
+  const read = async (env: unknown) => (await worker.fetch(new Request(feed), env as Env)).status;
+
+  expect(await read(devEnv)).toBe(200);
+  expect(await read(prodEnv)).toBe(404);
+});
+
 it("gives the points of the agent's own mail database, and puts it back only to a bookmark", async () => {
   const { inObject } = await personWith(AGENT);
   await inObject((_, state) => remember(state));

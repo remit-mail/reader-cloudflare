@@ -1,4 +1,4 @@
-import { createRemitClient, type RemitClientDeps } from "@remit/backend/create-remit-client";
+import { createRemitClient } from "@remit/backend/create-remit-client";
 import { spamPipelineFromEnv } from "@remit/data-ports";
 import { mailContract } from "../commit";
 import type { JobsEnv } from "../env";
@@ -12,14 +12,16 @@ import { clientDeps, clientQueues } from "../mail/remit-client";
 import { changesWhatSearchFinds } from "../mail/search-fill";
 import { askObject, mailCaller, newMailJob, runOverMail } from "../mail-port/mail-call";
 import { openRepositories } from "../mail-port/repositories";
-import { queueProducer } from "../queue/producer";
-import type { CalendarRefresh, EventOn, QueueEnvelope } from "../queue/routing";
+import type { QueueEnvelope, QueueFamily } from "../queue/routing";
 import { tenantMail } from "../stubs";
+import { runCalendarJob } from "./calendar-jobs";
 
-type FanoutEvent = Exclude<EventOn<"accountFanout">, CalendarRefresh>;
+// The queues this Worker can take. It always takes the calendar queue, and the stage's list in
+// npm-scripts/stages.mjs says which of the others it does.
+export type JobsFamily = "fanout" | "calendar";
 
-// The queues this Worker can take. The stage's list in npm-scripts/stages.mjs says which it does.
-export type JobsFamily = "fanout";
+export const isJobsFamily = (family: QueueFamily): family is JobsFamily =>
+  family === "fanout" || family === "calendar";
 
 export interface QueuedJob {
   readonly kind: "Queued";
@@ -52,16 +54,10 @@ export const runQueuedJob = (
         meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport)),
         spamPipelineFromEnv(env),
       ),
-      queues: {
-        ...clientQueues(env, tenantId, () => restored()?.attempt),
-        // No job here asks for a calendar refresh, which goes over no queue yet.
-        accountFanout: queueProducer<"Standard", FanoutEvent>(
-          "Standard",
-          env,
-          tenantId,
-        ) as RemitClientDeps["queues"]["accountFanout"],
-      },
+      queues: clientQueues(env, tenantId, () => restored()?.attempt),
     });
+    // The calendars are in D1, so such a job asks the mail object for nothing.
+    if (family === "calendar") return runCalendarJob(envelope.event, client);
     const purge = purgeContext(env, tenantId, client, stores, async () => {
       await askObject(job, () => stub().wipe(caller()));
     });

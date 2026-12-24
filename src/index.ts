@@ -12,6 +12,7 @@ import {
   API_ROOT,
   CALENDAR_FEED_ROOT,
   CLIENT_ERROR_PATH,
+  HANGING_FEED_ROOT,
   LOGIN_MAIL_PATH,
   MAIL_POINTS_PATH,
   MAIL_RESTORE_PATH,
@@ -22,7 +23,7 @@ import { commit, mailContract } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
-import { isDevMaintenancePath, serveDevMaintenance } from "./dev-maintenance";
+import { isDevMaintenancePath, serveDevMaintenance, serveHangingFeed } from "./dev-maintenance";
 import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import {
@@ -275,6 +276,9 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   if (isPwaAssetPath(url.pathname)) return servePwaAsset(request, env);
   // Unknown icons stay behind Access and must not reach Assets' SPA fallback.
   if (url.pathname.startsWith("/icons/")) return new Response(null, { status: 404 });
+  if (env.DEV_MAINTENANCE !== undefined && url.pathname.startsWith(HANGING_FEED_ROOT)) {
+    return serveHangingFeed(url);
+  }
   if (url.pathname.startsWith(CALENDAR_FEED_ROOT)) {
     const tokenHash = calendarFeedTokenHash(url);
     if (tokenHash === undefined) return feedNotFound();
@@ -440,7 +444,7 @@ export default {
 
   async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
     const role = roleOfQueue(batch.queue);
-    if (role.kind === "consumed") {
+    if (role.kind === "consumed" && role.family !== "calendar") {
       const { family } = role;
       await consumeBatch(batch, family, (envelope, attempt) =>
         tenantMail(env, envelope.tenantId).consume(family, envelope, attempt, mailContract),

@@ -2,6 +2,9 @@ export const API_ROOT = "/api";
 
 export const CALENDAR_FEED_ROOT = `${API_ROOT}/feeds/calendar/`;
 
+/** On dev, a calendar that answers until the moment in its address and hangs from then on. */
+export const HANGING_FEED_ROOT = `${CALENDAR_FEED_ROOT}hangs-from-`;
+
 /** Where a provider sends the browser back to after a sign-in. */
 export const oauthCallbackPath = (providerKey: string): string =>
   `${API_ROOT}/accounts/oauth/${providerKey}/callback`;
