@@ -89,6 +89,8 @@ export const errorKindOf = (thrown: unknown): ErrorKind => {
   if (error instanceof HostRefusedError) return "quota";
   if (error instanceof OtherReleaseError) return "otherRelease";
   if (error instanceof PutBackError) return "interrupted";
+  // What `AbortSignal.timeout` ends a call with.
+  if (error instanceof DOMException && error.name === "TimeoutError") return "interrupted";
   if (error instanceof NotComposedError) return "notImplemented";
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   return MESSAGE_KINDS.find(([pattern]) => pattern.test(text))?.[1] ?? "unknown";

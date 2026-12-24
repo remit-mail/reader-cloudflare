@@ -46,6 +46,10 @@ The jobs Worker `<project>-jobs` takes one job at a time from a queue (`JOBS_CON
 - **`limits.subrequests` is far above Cloudflare's 10,000**, because each call to the mail port, D1, R2 and a queue counts, and moving 100 mails takes about 1,800.
 - **An `OrganizeJob` or `SenderCategoryBackApply` asks `TenantMail.keepUntilSearchable` first.** Only the object knows whether its search index is full. Until then it keeps the job and queues it again later.
 - **Deleting a Remit account empties the object with `TenantMail.wipe`**, which refuses a caller the way `mailSql` does.
+- **The Workflow `<project>-calendar-jobs` is for the jobs of connected calendars, and nothing starts it yet.** Each job gets a run of its own and goes on no queue, so a long one holds up nobody else's. The class is `CalendarJob` in `src/jobs/calendar-workflow.ts`, and `wrangler deploy` makes the Workflow. A job gets three tries, 10 s and 100 s apart, and then a last step for what is left.
+- **The limit of 15 minutes for a try sits on the `fetch`, never on the step alone.** A step that runs out of time leaves its run going, and then two runs of one job work side by side. For the same reason a run that a Workflow asked for is never in a `waitUntil`. When Cloudflare restarts a Workflow, the try it was in starts again, so a job has to bear a fourth.
+- **The Workflow keeps ids and the kind of an error, for one day after a job that ended well and seven after one that failed.** A step throws only the `errorKind`, because Cloudflare stores what it throws.
+- **To go back while nothing starts it, revert the pull request that added it.** A deploy never removes a Workflow. So the empty one stays in the account on both stages, runs nothing, and a later deploy with the same name takes it up again. `wrangler workflows delete <name>` removes it, with all its jobs, and needs a token that may write Workers.
 - A new family needs a branch in `src/jobs/index.ts` and `src/jobs/run.ts`, a consumer in `wrangler.jobs.jsonc`, and its place on the list.
 
 ## Where mail jobs run, and how to go back
