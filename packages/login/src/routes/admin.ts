@@ -439,6 +439,7 @@ export const unlistedMessage = ({
       : `Mails on the mail server that Remit doesn't list: at least ${unlisted}.`,
     "A mail can be missing without showing here, because an old entry of a mail that is gone can hide it.",
     "A move or a sync that is still running shifts a number for a moment, so count again after some minutes.",
+    "A mail that Remit could not read is counted too.",
     `Mailboxes counted: ${mailboxes}.`,
     ...(unreachable > 0 ? [`Mailboxes that could not be counted: ${unreachable}.`] : []),
     ...folders.map(
