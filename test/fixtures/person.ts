@@ -15,6 +15,9 @@ import { storesOf, type TenantStores } from "./tenant-mail";
 
 const env = testEnv as unknown as Env;
 
+/** Signs upload links and sign-ins, so the Worker of a test and the object have to share it. */
+export const SIGNING_SECRET = { get: async () => "a-test-secret-of-at-least-32-characters" };
+
 /** A signed-in person whose queued jobs are kept here until a test runs them. */
 export const personWith = async (tenantId: string) => {
   // A stopped object breaks its stub, so each call takes a new one.
@@ -43,6 +46,7 @@ export const personWith = async (tenantId: string) => {
         MUTATION_QUEUE: queue,
         SMTP_QUEUE: queue,
         FANOUT_QUEUE: queue,
+        MCP_AUTH_SECRET: SIGNING_SECRET,
       });
       return run(storesOf(object), state);
     });

@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import type { ApiConfig } from "@remit/backend/serve";
 import { AccountService } from "@remit/domain-enums";
 import { createAccessTokenService, type ProviderList } from "@remit/mail-oauth-service";
+import { API_PATH } from "@remit/mcp-server/app";
 import { type MicrosoftOverrides, microsoftProvider } from "@remit/provider-microsoft";
 import { z } from "zod";
 import { commit } from "../commit";
@@ -67,6 +68,13 @@ export const apiConfig: ApiConfig = {
   responseValidation: "Skip",
   textMemoryBytes: TEXT_MEMORY_BYTES,
   calendarFeedMaxBytes: CALENDAR_FEED_MAX_BYTES,
+};
+
+/** The command line has no Access session, so the links it gets lead through its own door. */
+export const COMMAND_LINE_ORIGIN = `${env.PUBLIC_ORIGIN}${API_PATH}`;
+export const commandLineConfig: ApiConfig = {
+  ...apiConfig,
+  contentDeliveryDomain: COMMAND_LINE_ORIGIN,
 };
 
 export const accessTokens = createAccessTokenService(providers);

@@ -82,6 +82,24 @@ export const contentLengthOf = (request: Request): number | undefined => {
   return Number(header);
 };
 
+/** The request with a body of at most `maxBytes`, or nothing. It reads a body that declares no size. */
+export const withinBodyLimit = async (
+  request: Request,
+  maxBytes: number,
+): Promise<Request | undefined> => {
+  if (request.body === null) return request;
+  const declared = contentLengthOf(request);
+  if (declared !== undefined) return declared > maxBytes ? undefined : request;
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  for await (const chunk of request.body) {
+    size += chunk.byteLength;
+    if (size > maxBytes) return undefined;
+    chunks.push(chunk);
+  }
+  return new Request(request, { body: new Blob(chunks) });
+};
+
 export const refusedApiBody = (request: Request): Response | undefined => {
   if (request.body === null) return undefined;
   const size = contentLengthOf(request);
