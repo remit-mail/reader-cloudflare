@@ -18,6 +18,10 @@ export type McpBearerResult =
     }
   | { readonly ok: false; readonly reason: string };
 
+export const bearerOf = (request: Request): string | undefined =>
+  /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+
+/** Verifies an assistant's token. The command line's is for another resource, and refused here. */
 export const verifyMcpBearer = async (
   bearer: string,
   auth: McpAuth,

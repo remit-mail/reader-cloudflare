@@ -44,6 +44,9 @@ export const CALENDAR_FEED_MAX_BYTES = 2 * 1024 * 1024;
 
 export const API_BODY_MAX_BYTES = 1024 * 1024;
 
+// A call of an assistant can carry a file of 5 MiB as base64. The same as on a self-hosted server.
+export const MCP_BODY_MAX_BYTES = 10 * 1024 * 1024;
+
 // config.js tells the app to leave out a quote whose text and HTML take more than this as JSON. The
 // rest of the request is for what the person writes, so that can be saved beside the largest quote.
 export const QUOTE_MAX_BYTES = 768 * 1024;
