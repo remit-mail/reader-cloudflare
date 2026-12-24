@@ -99,7 +99,19 @@
       }
     ]
   },
-  // Placement moves only a `fetch` near the data, so the queue consumer calls this Worker itself.
+  // Nothing starts it yet. A job that ended well has nothing left to look up, and a failed one does.
+  "workflows": [
+    {
+      "binding": "CALENDAR_JOBS",
+      "name": "reader-cloudflare-calendar-jobs",
+      "class_name": "CalendarJob",
+      "default_retention": {
+        "success_retention": "1 day",
+        "error_retention": "7 days"
+      }
+    }
+  ],
+  // Placement moves only a `fetch` near the data, so a queue consumer and a Workflow call this Worker itself.
   "placement": {
     "region": "azure:westeurope"
   },
@@ -176,6 +188,13 @@
           }
         ]
       },
+      "workflows": [
+        {
+          "binding": "CALENDAR_JOBS",
+          "name": "reader-cloudflare-calendar-jobs-e2e",
+          "class_name": "CalendarJob"
+        }
+      ],
       "services": [
         {
           "binding": "SELF",

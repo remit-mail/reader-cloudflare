@@ -3,7 +3,8 @@ import type { RemitClient } from "@remit/backend/client";
 import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { personSettingsRoute, serveUserRequest } from "../../src/api/serve";
-import type { Env, SyncEnv } from "../../src/env";
+import type { Env, JobsEnv, SyncEnv } from "../../src/env";
+import jobsWorker from "../../src/jobs/index";
 import { TenantMail as ProductionTenantMail } from "../../src/mail/tenant-mail";
 import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
 import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
@@ -61,6 +62,8 @@ export const login = {
     }
   },
 };
+
+export { CalendarJob } from "../../src/jobs/index";
 
 /** The production object, on the bindings a local Worker cannot declare. */
 export class TenantMail extends ProductionTenantMail {
@@ -137,7 +140,10 @@ export class DefaultTenant extends DurableObject<TestEnv> {
 }
 
 export default {
-  fetch(request: Request, env: TestEnv): Promise<Response> {
+  fetch(request: Request, env: TestEnv, ctx: ExecutionContext): Promise<Response> {
+    if (new URL(request.url).hostname === "jobs.internal") {
+      return jobsWorker.fetch(request, env as unknown as JobsEnv, ctx);
+    }
     if (isMcpMachinePath(new URL(request.url).pathname)) {
       return serveMcpMachine(request, mcpEnv(env));
     }
