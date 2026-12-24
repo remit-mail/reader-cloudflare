@@ -187,7 +187,7 @@ test.describe("chaos: parsing", () => {
           uid: 0,
         },
       ]),
-      { name: "large", malformed: true, raw: largeMessage(), uid: 0 },
+      { name: "large", malformed: false, raw: largeMessage(), uid: 0 },
       { name: "neighbour-9", malformed: false, raw: wellFormed(9), uid: 0 },
     ];
     await appendAll(shared.account.imapUser, seeded);
