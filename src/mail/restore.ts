@@ -125,11 +125,11 @@ export const mailPoints = async (
       : { bookmark, at: (await changeTowards(asked - HISTORY_MS)).same };
   const pointAfter = async (): Promise<MailPoint | undefined> => {
     if ((await storage.getBookmarkForTime(asked)) === bookmark) return undefined;
-    const { other: at } = await changeTowards(asked);
+    const { same, other: at } = await changeTowards(asked);
+    if ((await lookup(same)) !== bookmark) throw twoAnswers();
     return { bookmark: await storage.getBookmarkForTime(at), at };
   };
   const [before, after] = await Promise.all([pointBefore(), pointAfter()]);
-  if ((await lookup(time)) !== bookmark) throw twoAnswers();
   return { now, ...(before && { before }), ...(after && { after }) };
 };
 

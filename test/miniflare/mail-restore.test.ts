@@ -437,31 +437,35 @@ it("gives a point that is older than Cloudflare can look back the oldest time it
 });
 
 it.each([
-  ["halfway", HOUR_MS],
-  ["at the asked time", 0],
-])("gives no point rather than a wrong one when a lookup fails %s", async (_when, youngest) => {
-  const owner = await person(`failing-lookup-${youngest}`);
-  await owner.inObject((_, state) => remember(state, Date.now() - 24 * HOUR_MS));
-  await owner.inObject((_, { storage }) => {
-    const lookup = storage.getBookmarkForTime;
-    let failed = false;
-    Object.defineProperty(storage, "getBookmarkForTime", {
-      value: async (time: number) => {
-        const age = Date.now() - time;
-        // Only a time that has the point: that answer is wrong when it is lost.
-        if (!failed && age < 23 * HOUR_MS && age > youngest) {
-          failed = true;
-          throw new Error("Cloudflare is away");
-        }
-        return lookup(time);
-      },
+  ["halfway", MINUTE_MS, HOUR_MS],
+  ["at the asked time", MINUTE_MS, 0],
+  ["halfway from a time before the first point", 40 * HOUR_MS, HOUR_MS],
+])(
+  "gives no point rather than a wrong one when a lookup fails %s",
+  async (when, askedAgo, youngest) => {
+    const owner = await person(`failing-lookup ${when}`);
+    await owner.inObject((_, state) => remember(state, Date.now() - 24 * HOUR_MS));
+    await owner.inObject((_, { storage }) => {
+      const lookup = storage.getBookmarkForTime;
+      let failed = false;
+      Object.defineProperty(storage, "getBookmarkForTime", {
+        value: async (time: number) => {
+          const age = Date.now() - time;
+          // Only a time that has the point: that answer is wrong when it is lost.
+          if (!failed && age < 23 * HOUR_MS && age > youngest) {
+            failed = true;
+            throw new Error("Cloudflare is away");
+          }
+          return lookup(time);
+        },
+      });
     });
-  });
 
-  await expect(
-    findMailPoints(env, owner.tenantId, new Date(Date.now() - MINUTE_MS).toISOString()),
-  ).rejects.toThrow("two answers");
-});
+    await expect(
+      findMailPoints(env, owner.tenantId, new Date(Date.now() - askedAgo).toISOString()),
+    ).rejects.toThrow("two answers");
+  },
+);
 
 it("sets the alarm once the database went back, also when nobody checks it", async () => {
   const owner = await person("alarm");
