@@ -12,23 +12,20 @@ import {
   lastKnownSnapshot,
 } from "./classification-default";
 import { isHttpsUrl, keyChoiceOf } from "./classification-key";
-import {
-  openClassificationKey,
-  type SealedSecret,
-  sealClassificationKey,
-  sealsEmptyKey,
-} from "./crypto/envelope";
+import { openSecret, type SealedSecret, sealSecret, sealsEmptyKey } from "./crypto/envelope";
 import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { classificationDefaults } from "./db/schema";
 import type { Env } from "./env";
-import { restoreMail } from "./mail-restore";
+import { clearGoogleClient, readGoogleClient, writeGoogleClient } from "./google-client";
 import type {
   ClassificationInput,
   ClassificationPresetOption,
   ClassificationView,
   ClassificationWrite,
-  MailRestore,
+  GoogleClientInput,
+  GoogleClientView,
+  GoogleClientWrite,
   OperatorSettingsService,
   RemovedMailboxCount,
   TenantClassification,
@@ -38,6 +35,7 @@ import { tenantMail } from "./stubs";
 import { mailTenantEmails, mailTenantOfEmail, tenantOfEmail } from "./tenant-email";
 
 const DEPLOYMENT = "Deployment";
+const CLASSIFICATION = "classification_default";
 
 type ClassificationRow = typeof classificationDefaults.$inferSelect;
 type ClassificationSetting = Awaited<ReturnType<ClassificationDefaultStore["get"]>>;
@@ -71,7 +69,7 @@ export const classificationDefaultOf = async (
     presetId: row.presetId,
     model: row.model,
     baseUrl: row.baseUrl,
-    apiKey: await openClassificationKey(env, secretOf(row)),
+    apiKey: await openSecret(env, CLASSIFICATION, secretOf(row)),
     enabled: row.enabled,
     dailyLimit: row.dailyLimit,
   });
@@ -117,13 +115,13 @@ export const writeClassification = async (
   const choice = keyChoiceOf(await rowOf(env), input);
   if (choice.kind === "Refused") return refused(choice.message);
   const kept = choice.kind === "Keep" ? secretOf(choice.stored) : null;
-  const apiKey = kept === null ? input.apiKey : await openClassificationKey(env, kept);
+  const apiKey = kept === null ? input.apiKey : await openSecret(env, CLASSIFICATION, kept);
   const parsed = parseClassificationDefault({ ...input, apiKey });
   if (!parsed.ok) return refused(parsed.message);
   if (parsed.value.state !== "Configured") return refused("The classifier default is not set.");
   const value = parsed.value;
   if (!isHttpsUrl(value.baseUrl)) return refused(`baseUrl=${value.baseUrl} must be an https URL.`);
-  const secret = kept ?? (await sealClassificationKey(env, apiKey));
+  const secret = kept ?? (await sealSecret(env, CLASSIFICATION, apiKey));
   const settings = {
     presetId: value.presetId,
     model: value.model,
@@ -237,11 +235,19 @@ export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorS
     await db.batch(personCredentialDeletes(db, tenantId, { disabled }));
   }
 
-  async restoreMail(email: string, moment: string): Promise<MailRestore> {
-    return restoreMail(this.env, await mailTenantOf(this.env, email), moment);
-  }
-
   countRemovedMailboxes(): Promise<RemovedMailboxCount> {
     return countRemovedMailboxes(this.env);
+  }
+
+  readGoogleClient(): Promise<GoogleClientView> {
+    return readGoogleClient(this.env);
+  }
+
+  writeGoogleClient(input: GoogleClientInput, operatorEmail: string): Promise<GoogleClientWrite> {
+    return writeGoogleClient(this.env, input, operatorEmail);
+  }
+
+  clearGoogleClient(): Promise<void> {
+    return clearGoogleClient(this.env);
   }
 }

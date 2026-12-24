@@ -1,7 +1,6 @@
 import { SETTING_NAME_SEPARATOR } from "@remit/data-ports/account-settings";
 import { AccountSettingName } from "@remit/domain-enums";
 import type { Env } from "../env";
-import { errorKindOf } from "../error-kind";
 import { log } from "../log";
 import type { RemovedMailboxCount, StepCount } from "../operator-settings-contract";
 import { tenantsOf } from "../scheduler";
@@ -187,8 +186,8 @@ const MAIL_STEPS = [
   "app: delete settings of folders that are gone",
 ];
 
-// One SELECT, so that each person's mail database is read once.
-const MAIL_QUERY = `SELECT ${[
+/** One SELECT, so that each person's mail database is read once. */
+export const MAIL_QUERY = `SELECT ${[
   ...DELETES.map(
     ({ table, condition }) => `(SELECT count(*) FROM \`${table}\` WHERE ${condition})`,
   ),
@@ -201,11 +200,10 @@ const MAIL_QUERY = `SELECT ${[
     WHERE mailbox_id NOT IN (SELECT mailbox_id FROM mailbox)) AS mails_without_folder`;
 
 const mailCountOf = async (env: Env, person: Person): Promise<MailCount> => {
-  const [row] = await tenantMail(env, person.tenantId).readRows(MAIL_QUERY, [
+  const row: Row = await tenantMail(env, person.tenantId).countRemovedMailboxes(
     person.folderSettings,
     person.removed,
-  ]);
-  if (row === undefined) throw new Error("a mail database answered no count");
+  );
   return {
     steps: MAIL_STEPS.map((step, at) => ownerless(step, numberOf(row[`step_${at}`]), person)),
     unfinished: numberOf(row.unfinished),
@@ -215,11 +213,7 @@ const mailCountOf = async (env: Env, person: Person): Promise<MailCount> => {
 
 /** What the clean-up of removed mailboxes would delete or change, for everybody. It only reads. */
 export const countRemovedMailboxes = async (env: Env): Promise<RemovedMailboxCount> => {
-  const app: AppReader = async (sql) => {
-    const { results, meta } = await env.DB.prepare(sql).all();
-    if (meta.rows_written > 0) throw new Error("a count may not write");
-    return results;
-  };
+  const app: AppReader = async (sql) => (await env.DB.prepare(sql).all<Row>()).results;
   const ofApp = await appSteps(app);
   const expected = await tenantsOf(env);
   const people = new Map((await peopleOf(app)).map((person) => [person.tenantId, person]));
@@ -229,21 +223,16 @@ export const countRemovedMailboxes = async (env: Env): Promise<RemovedMailboxCou
     mailsWithoutFolder: 0,
   };
   let counted = 0;
-  try {
-    for (const tenantId of expected) {
-      const person = people.get(tenantId);
-      if (person === undefined) continue;
-      const { steps, unfinished, mailsWithoutFolder } = await mailCountOf(env, person);
-      total = {
-        steps: total.steps.map((step, at) => added(step, steps[at] ?? step)),
-        unfinished: total.unfinished + unfinished,
-        mailsWithoutFolder: total.mailsWithoutFolder + mailsWithoutFolder,
-      };
-      counted += 1;
-    }
-  } catch (error) {
-    // The message may hold a person's id. The people left out show up as missing.
-    log.error("removed mailboxes count stopped", { errorKind: errorKindOf(error) });
+  for (const tenantId of expected) {
+    const person = people.get(tenantId);
+    if (person === undefined) continue;
+    const { steps, unfinished, mailsWithoutFolder } = await mailCountOf(env, person);
+    total = {
+      steps: total.steps.map((step, at) => added(step, steps[at] ?? step)),
+      unfinished: total.unfinished + unfinished,
+      mailsWithoutFolder: total.mailsWithoutFolder + mailsWithoutFolder,
+    };
+    counted += 1;
   }
   const count = {
     expected: expected.length,

@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import type {
   ClassificationInput,
   ClassificationView,
+  GoogleClientInput,
   OperatorSettingsService,
   TenantClassification,
 } from "../../../src/operator-settings-contract";
@@ -40,11 +41,8 @@ export const tenantClassificationWrites: Array<{
   readonly email: string;
   readonly input: ClassificationInput;
 }> = [];
-export const UNFINISHED = "a moment whose restore does not finish, Z";
-export const CUT_OFF = "a moment whose restore is cut off, Z";
-export const mailRestores: Array<{ readonly email: string; readonly moment: string }> = [];
 export const tenantClassificationClears: string[] = [];
-export const mailTenants: string[] = [];
+export const googleClients: GoogleClientInput[] = [];
 export const tenantClassifications: TenantClassification[] = [];
 
 const NO_CLASSIFIER: ClassificationView = { state: "None", presets: [] };
@@ -58,12 +56,8 @@ const operatorSettings: OperatorSettingsService = {
   clearClassification: async () => {
     classificationClears.push("cleared");
   },
-  listTenantEmails: async () => [
-    ...tenantClassifications.map(({ email }) => email),
-    ...mailTenants,
-  ],
-  hasTenant: async (email) =>
-    mailTenants.includes(email) || tenantClassifications.some((tenant) => tenant.email === email),
+  listTenantEmails: async () => tenantClassifications.map(({ email }) => email),
+  hasTenant: async (email) => tenantClassifications.some((tenant) => tenant.email === email),
   readTenantClassification: async (email) => {
     const tenant = tenantClassifications.find((candidate) => candidate.email === email);
     if (tenant === undefined) throw new Error(`tenant ${email} was not found`);
@@ -77,18 +71,25 @@ const operatorSettings: OperatorSettingsService = {
     tenantClassificationClears.push(email);
   },
   revokePersonCredentials: async () => {},
-  restoreMail: async (email, moment) => {
-    mailRestores.push({ email, moment });
-    if (!moment.endsWith("Z")) return { ok: false, armed: false, message: "Give a UTC time." };
-    if (moment === UNFINISHED) return { ok: false, armed: true, message: "It can still happen." };
-    if (moment === CUT_OFF) throw new Error("the call was cut off");
+  readGoogleClient: async () => {
+    const [stored] = googleClients;
+    if (stored === undefined) return { state: "None" };
+    const { clientId, services } = stored;
     return {
-      ok: true,
-      bookmark: "bookmark",
-      undoBookmark: "undo-bookmark",
-      stoppedMails: 2,
-      migrationsRunAgain: ["a_migration"],
+      state: "Configured",
+      clientId,
+      services,
+      updatedAt: Date.UTC(2026, 11, 23, 17, 40),
+      updatedBy: OPERATOR,
     };
+  },
+  writeGoogleClient: async (input) => {
+    if (input.clientSecret === "") return { ok: false, message: "Enter the client secret." };
+    googleClients.splice(0, 1, input);
+    return { ok: true };
+  },
+  clearGoogleClient: async () => {
+    googleClients.splice(0);
   },
   countRemovedMailboxes: async () => ({
     expected: 3,

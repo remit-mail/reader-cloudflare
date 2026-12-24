@@ -1,17 +1,33 @@
-import { z } from "zod";
 import { requireServiceTenant } from "./access";
-import { MAIL_RESTORE_PATH } from "./api/paths";
+import { TIME_LOOKUP_PATH } from "./api/paths";
 import type { Env } from "./env";
 import { apiError, notFound, unauthorized } from "./http";
 import { log } from "./log";
-import { restoreMail } from "./mail-restore";
+import {
+  type TimeLookupAnswer,
+  type TimeLookupStep,
+  timeLookupStep,
+} from "./mail/time-lookup-step";
 import { countRemovedMailboxes } from "./removed-mailboxes/count";
+import { tenantMail } from "./stubs";
 
-const restoreBody = z.object({ moment: z.string().max(100) });
+const measure = async (
+  env: Env,
+  tenantId: string,
+  step: TimeLookupStep,
+): Promise<TimeLookupAnswer> => {
+  const answer = await tenantMail(env, tenantId).timeLookup(step);
+  if (step.kind !== "Restore") return answer;
+  // The restart breaks its own call. The rows after it tell where the database landed.
+  await tenantMail(env, tenantId)
+    .restart()
+    .catch(() => {});
+  return { ...answer, ...(await tenantMail(env, tenantId).timeLookup({ kind: "Rows" })) };
+};
 
 /**
- * What an operator does on /admin, for the agent service token on dev: that token
- * is no person there. It restores its own mail database only.
+ * What only the agent service token on dev may do: run the operator's count of /admin,
+ * where that token is no person, and measure the lookup by time on its own mail database.
  */
 export const serveDevMaintenance = async (
   request: Request,
@@ -28,9 +44,8 @@ export const serveDevMaintenance = async (
   if (tenantId !== env.AGENT_TENANT) {
     return apiError(403, "Forbidden", "Only the agent service token runs maintenance on dev");
   }
-  if (path !== MAIL_RESTORE_PATH) return Response.json(await countRemovedMailboxes(env));
-  const body = restoreBody.safeParse(await request.json().catch(() => undefined));
-  if (!body.success) return apiError(400, "InvalidRequest", "Send the moment to go back to");
-  const restored = await restoreMail(env, tenantId, body.data.moment);
-  return restored.ok ? Response.json(restored) : apiError(400, "InvalidRequest", restored.message);
+  if (path !== TIME_LOOKUP_PATH) return Response.json(await countRemovedMailboxes(env));
+  const step = timeLookupStep.safeParse(await request.json().catch(() => undefined));
+  if (!step.success) return apiError(400, "InvalidRequest", "Send one step of the measurement");
+  return Response.json(await measure(env, tenantId, step.data));
 };

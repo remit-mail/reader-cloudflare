@@ -62,7 +62,7 @@ const capturesLoginMail = (stage) => {
 const opensDevMaintenance = (stage) => {
   const { devMaintenance } = STAGES[stage];
   if (devMaintenance && stage === PROD) {
-    throw new Error("an operator restores mail on prod from /admin; devMaintenance must stay off");
+    throw new Error("prod has real mail; devMaintenance must stay off for prod");
   }
   return devMaintenance;
 };
@@ -72,6 +72,7 @@ export const mcpAuthSecretName = (stage) =>
 
 export const renderWrangler = (base, outputs, config, stage) => {
   const { mailSync, codeUpdate } = STAGES[stage];
+  const devMaintenance = opensDevMaintenance(stage);
   const captureLoginMail = capturesLoginMail(stage);
   const { env: _environments, routes: _routes, ...portable } = base;
   const queueOf = (queue) => {
@@ -106,7 +107,7 @@ export const renderWrangler = (base, outputs, config, stage) => {
       ...(microsoft && { MSOAUTH_CLIENT_ID: microsoft.client_id }),
       ...(classification && { CLASSIFICATION_DEFAULT_PRESET: classification.preset }),
       AGENT_TENANT: outputs.agent_client_id,
-      ...(opensDevMaintenance(stage) && { DEV_MAINTENANCE: "on" }),
+      ...(devMaintenance && { DEV_MAINTENANCE: "on" }),
     },
     services: [
       {

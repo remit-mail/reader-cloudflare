@@ -84,8 +84,9 @@ export const adminChallenges = sqliteTable(
         | "ClearClassification"
         | "SetTenantClassification"
         | "ClearTenantClassification"
-        | "RestoreMail"
         | "CountRemovedMailboxes"
+        | "SetGoogleClient"
+        | "ClearGoogleClient"
       >()
       .notNull(),
     targetEmail: text("target_email").notNull(),
@@ -148,8 +149,9 @@ export const auditEvents = sqliteTable(
         | "ClassificationCleared"
         | "SettingsUpdated"
         | "PeopleRequestRefused"
-        | "MailRestored"
         | "RemovedMailboxesCounted"
+        | "GoogleClientSet"
+        | "GoogleClientCleared"
       >()
       .notNull(),
     outcome: text("outcome").$type<"Succeeded" | "Refused">().notNull(),

@@ -5,6 +5,7 @@ import {
   readCalendarFeedToken,
   redactCalendarFeedPath,
 } from "@remit/calendar-service";
+import { providerByKey } from "@remit/mail-oauth-service";
 import { apiConfig } from "./api/config";
 import { API_ROOT } from "./api/paths";
 import type { Env } from "./env";
@@ -39,10 +40,9 @@ export const feedRateLimited = (periodSeconds: number): Response =>
   );
 
 export const microsoftCallbackTenant = async (env: Env, url: URL): Promise<CallbackTenant> => {
-  const { msOAuth } = apiConfig;
-  if (msOAuth.mode === "Disabled") return { ok: false, oauthError: "config_error" };
-  const { clientSecret } = await msOAuth.credentials();
-  const state = await verifyState(url.searchParams.get("state") ?? "", clientSecret).then(
+  const { client } = await providerByKey(apiConfig.providers, "microsoft");
+  if (client === undefined) return { ok: false, oauthError: "config_error" };
+  const state = await verifyState(url.searchParams.get("state") ?? "", client.clientSecret).then(
     (verified) => verified,
     () => undefined,
   );

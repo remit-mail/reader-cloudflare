@@ -11,14 +11,13 @@ const render = (stage: string) =>
     stage,
   );
 
-it("opens dev maintenance on dev only, and refuses the flag for production", (t) => {
+it("opens dev maintenance on dev only", () => {
   assert.equal(render(DEV).vars.DEV_MAINTENANCE, "on");
   assert.equal("DEV_MAINTENANCE" in render(PROD).vars, false);
+});
 
-  const prod = STAGES[PROD];
-  t.after(() => {
-    STAGES[PROD] = prod;
-  });
-  STAGES[PROD] = { ...prod, devMaintenance: true };
-  assert.throws(() => render(PROD), /devMaintenance must stay off/);
+it("refuses to render dev maintenance for prod", (t) => {
+  t.after(() => Object.assign(STAGES[PROD], { devMaintenance: false }));
+  Object.assign(STAGES[PROD], { devMaintenance: true });
+  assert.throws(() => render(PROD), /must stay off for prod/);
 });
