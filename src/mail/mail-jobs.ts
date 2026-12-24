@@ -1,9 +1,14 @@
 import { type ProcessContext, processEvent } from "@remit/imap-worker/process";
-import type { SendMessageEvent } from "@remit/smtp-worker/process";
 import { d1Queries, withD1Meter } from "../db/client";
 import { errorKindOf, messageOf } from "../error-kind";
 import { type ConsumeReport, type MailCost, withLogContext } from "../log";
-import type { JobFamily, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
+import {
+  attemptsOn,
+  type JobFamily,
+  type QueueEnvelope,
+  type QueueFamily,
+  type ReaderEvent,
+} from "../queue/routing";
 import { metered } from "./pool";
 
 export class UnservedEventError extends Error {
@@ -18,13 +23,6 @@ export class UnservedEventError extends Error {
   }
 }
 
-export type SendMail = (event: SendMessageEvent, attempts: number) => Promise<void>;
-
-export interface MailJobContexts {
-  readonly process: ProcessContext;
-  readonly send: SendMail;
-}
-
 const consumeSync = (
   event: ReaderEvent,
   context: ProcessContext,
@@ -33,7 +31,7 @@ const consumeSync = (
   switch (event.type) {
     case "SYNC_MAILBOXES":
     case "SYNC_MESSAGES":
-      return processEvent(event, context, attempts);
+      return processEvent(event, context, attempts, async () => attemptsOn("sync"));
     default:
       throw new UnservedEventError("sync", event.type);
   }
@@ -46,7 +44,7 @@ const consumeBody = (
 ): Promise<void> => {
   switch (event.type) {
     case "SYNC_MESSAGE_BODY":
-      return processEvent(event, context, attempts);
+      return processEvent(event, context, attempts, async () => attemptsOn("body"));
     default:
       throw new UnservedEventError("body", event.type);
   }
@@ -69,36 +67,25 @@ const consumeMutation = (
     case "EMPTY_TRASH":
     case "APPEND_SENT_MESSAGE":
     case "DELETE_ACCOUNT_OBJECTS":
-      return processEvent(event, context, attempts);
+      return processEvent(event, context, attempts, async () => attemptsOn("mutation"));
     default:
       throw new UnservedEventError("mutation", event.type);
-  }
-};
-
-const consumeSmtp = (event: ReaderEvent, send: SendMail, attempts: number): Promise<void> => {
-  switch (event.type) {
-    case "SEND_MESSAGE":
-      return send(event, attempts);
-    default:
-      throw new UnservedEventError("smtp", event.type);
   }
 };
 
 export const runMailJob = async (
   family: JobFamily,
   event: ReaderEvent,
-  { process, send }: MailJobContexts,
+  context: ProcessContext,
   attempts: number,
 ): Promise<void> => {
   switch (family) {
     case "sync":
-      return consumeSync(event, process, attempts);
+      return consumeSync(event, context, attempts);
     case "body":
-      return consumeBody(event, process, attempts);
+      return consumeBody(event, context, attempts);
     case "mutation":
-      return consumeMutation(event, process, attempts);
-    case "smtp":
-      return consumeSmtp(event, send, attempts);
+      return consumeMutation(event, context, attempts);
   }
 };
 

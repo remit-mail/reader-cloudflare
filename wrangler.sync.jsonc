@@ -16,7 +16,11 @@
   "upload_source_maps": true,
   "workers_dev": false,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    // A trace holds the full address of every fetch, and a subscribed calendar's address is a secret.
+    "traces": {
+      "enabled": false
+    }
   },
   "limits": {
     "cpu_ms": 300000
@@ -80,13 +84,6 @@
       {
         "queue": "reader-cloudflare-mutation",
         "max_batch_size": 10,
-        "max_batch_timeout": 0,
-        "max_retries": 2,
-        "dead_letter_queue": "reader-cloudflare-dlq"
-      },
-      {
-        "queue": "reader-cloudflare-smtp",
-        "max_batch_size": 1,
         "max_batch_timeout": 0,
         "max_retries": 2,
         "dead_letter_queue": "reader-cloudflare-dlq"
@@ -188,13 +185,6 @@
           {
             "queue": "reader-cloudflare-mutation",
             "max_batch_size": 10,
-            "max_batch_timeout": 0,
-            "max_retries": 2,
-            "dead_letter_queue": "reader-cloudflare-dlq"
-          },
-          {
-            "queue": "reader-cloudflare-smtp",
-            "max_batch_size": 1,
             "max_batch_timeout": 0,
             "max_retries": 2,
             "dead_letter_queue": "reader-cloudflare-dlq"

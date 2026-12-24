@@ -71,15 +71,19 @@ describe("installation asset responses", () => {
     const expected = [
       "/api/feeds/calendar/*",
       "/api/accounts/oauth/microsoft/callback",
+      "/api/accounts/oauth/google/callback",
+      "/api/calendar-notifications/google",
       "/.well-known/oauth-authorization-server",
       "/.well-known/oauth-protected-resource",
       "/.well-known/oauth-protected-resource/mcp",
+      "/.well-known/oauth-protected-resource/mcp/api",
       "/auth/oauth2/token",
       "/auth/oauth2/register",
       "/auth/oauth2/revoke",
       "/auth/device/code",
       "/auth/jwks",
       "/mcp",
+      "/mcp/*",
       "/signout",
     ];
     assert.deepEqual(PUBLIC_PATHS, expected);

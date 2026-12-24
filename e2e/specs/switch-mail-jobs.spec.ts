@@ -236,7 +236,8 @@ const release = (from: MailWorker, to: MailWorker): Promise<void> => {
       if (action === "pause-delivery") await queues(`pause?queue=${queue}`);
       if (action === "resume-delivery") await queues(`resume?queue=${queue}`);
     },
-    output: () => JSON.stringify([{ script: from }]),
+    output: (args: string[]) =>
+      JSON.stringify([{ script: args.includes(SEND_QUEUE) ? "AppWorker" : from }]),
     queueState: async (queue: string) => ({
       paused: (await queues("paused")).includes(queue),
       backlog: backlogOf(queue),
@@ -246,8 +247,9 @@ const release = (from: MailWorker, to: MailWorker): Promise<void> => {
   });
 };
 
-// The mail server has the mail, and the job that sent it has not heard so yet. A reset
-// at that moment sends the mail again.
+// The app Worker sends before and after the switch. The mail server has the mail, and the
+// job that sent it has not heard so yet. A reset at that moment would leave the mail at
+// "May have been sent".
 test.describe("the mail jobs change Workers while the mail server answers a send", () => {
   const moves: [MailWorker, MailWorker][] = [
     ["AppWorker", "SyncWorker"],

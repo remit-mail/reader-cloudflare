@@ -20,7 +20,7 @@ const deliver = (family: QueueFamily, event: Partial<ReaderEvent>, release: stri
 // fails as unserved and never reaches a mail server.
 const unserved = { outcome: "Retried", error: expect.stringContaining("has no consumer for") };
 
-it.each<JobFamily>(["sync", "body", "mutation", "smtp"])(
+it.each<JobFamily>(["sync", "body", "mutation"])(
   "refuses a %s job of another release",
   async (family) => {
     const event = { type: "AccountExport" } as const;
@@ -33,8 +33,8 @@ it.each<JobFamily>(["sync", "body", "mutation", "smtp"])(
   },
 );
 
-it("takes a fanout job of another release", async () => {
-  expect(await deliver("fanout", { type: "SYNC_MAILBOXES" }, "another release")).toMatchObject(
+it.each<QueueFamily>(["fanout", "smtp"])("takes a %s job of another release", async (family) => {
+  expect(await deliver(family, { type: "SYNC_MAILBOXES" }, "another release")).toMatchObject(
     unserved,
   );
 });

@@ -6,9 +6,8 @@ const PAUSES = 8;
 
 class SendUnderWay extends Error {}
 
-// Pauses the send queue at a moment when no send is under way. A Worker that resets between
-// the answer of the mail server and `markSent` sends the mail again on the next delivery. A
-// message stays in its queue until its job ends, so a paused queue that is empty has no send
+// Pauses the send queue at a moment when no send is under way. A Worker that resets during a
+// send never sends that mail again, but can then only say that it may have arrived. A message stays in its queue until its job ends, so a paused queue that is empty has no send
 // under way. Cloudflare calls the count approximate, hence several empty reads in a row. A
 // message that only waits counts too, so the queue runs again between two pauses.
 const pauseSends = async ({ sendQueue, pause, resume, queueState, wait }) => {
@@ -28,7 +27,7 @@ const pauseSends = async ({ sendQueue, pause, resume, queueState, wait }) => {
     await wait(RUN_BETWEEN_PAUSES_MS);
   }
   throw new SendUnderWay(
-    `deploy: NOT STARTED. ${sendQueue} still holds a send after about five minutes, and a reset now could send that mail twice. Both mail Workers still run the old release and the mail queues run. Cloudflare ends a delivery after 15 minutes and the queue gives up after its last try, so run npm run builds:retry later. When that fails too, npm run logs -- 60 shows what the send waits for.`,
+    `deploy: NOT STARTED. ${sendQueue} still holds a send after about five minutes, and a reset now would leave that mail at "May have been sent". Both mail Workers still run the old release and the mail queues run. Cloudflare ends a delivery after 15 minutes and the queue gives up after its last try, so run npm run builds:retry later. When that fails too, npm run logs -- 60 shows what the send waits for.`,
   );
 };
 
@@ -47,7 +46,9 @@ export const releaseWorkers = async ({
   wait,
   awaitRelease,
 }) => {
-  const consumer = { AppWorker: app.name, SyncWorker: sync.name }[mailJobs];
+  const mailWorker = { AppWorker: app.name, SyncWorker: sync.name }[mailJobs];
+  // Only the app Worker sends, so the send queue never changes hands.
+  const consumerOf = (queue) => (queue === sendQueue && mailWorker ? app.name : mailWorker);
   const others = queues.filter((queue) => queue !== sendQueue);
   const onQueues = (...args) => ["queues", ...args, "--config", app.config];
   const pause = (queue) => run(onQueues("pause-delivery", queue));
@@ -66,7 +67,8 @@ export const releaseWorkers = async ({
     // `wrangler deploy` adds a consumer and never removes one, and a queue takes only one.
     for (const queue of queues) {
       for (const { script } of await consumersOf(queue)) {
-        if (script !== consumer) await run(onQueues("consumer", "worker", "remove", queue, script));
+        if (script !== consumerOf(queue))
+          await run(onQueues("consumer", "worker", "remove", queue, script));
       }
     }
     await run(["deploy", "--config", app.config]);

@@ -9,10 +9,9 @@ import { verifyAccessIdentity } from "../access";
 import { openAppDb } from "../db/client";
 import { mcpAccount, mcpUser } from "../db/schema";
 import type { Env } from "../env";
+import { CONNECTING_IP_HEADER } from "../http";
 import { log } from "../log";
 import { enrolTenant, isTenantDisabled, isTenantOperator } from "../tenant-email";
-
-const CONNECTING_IP_HEADER = "cf-connecting-ip";
 
 export const withConnectingIp = (request: Request): Request => {
   const headers = new Headers(request.headers);

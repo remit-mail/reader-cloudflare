@@ -129,31 +129,35 @@ export interface SealedSecret {
   readonly keyVersion: number;
 }
 
-const classificationContext = (keyVersion: number): Uint8Array =>
-  encoder.encode(`classification_default:${keyVersion}`);
+export type SecretPurpose = "classification_default" | "sign_in_client:google";
 
-export const sealClassificationKey = async (
+const secretContext = (purpose: SecretPurpose, keyVersion: number): Uint8Array =>
+  encoder.encode(`${purpose}:${keyVersion}`);
+
+export const sealSecret = async (
   env: MasterKeyEnv,
-  apiKey: string,
+  purpose: SecretPurpose,
+  value: string,
 ): Promise<SealedSecret> => {
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const sealed = await crypto.subtle.encrypt(
-    { name: AES_GCM, iv, additionalData: classificationContext(MASTER_KEY_VERSION) },
+    { name: AES_GCM, iv, additionalData: secretContext(purpose, MASTER_KEY_VERSION) },
     await importMasterKey(env),
-    encoder.encode(apiKey),
+    encoder.encode(value),
   );
   return { sealed: new Uint8Array(sealed), iv, keyVersion: MASTER_KEY_VERSION };
 };
 
-export const openClassificationKey = async (
+export const openSecret = async (
   env: MasterKeyEnv,
+  purpose: SecretPurpose,
   secret: SealedSecret,
 ): Promise<string> => {
   if (secret.keyVersion !== MASTER_KEY_VERSION) {
     throw new Error(`no master key for key_version ${secret.keyVersion}`);
   }
   const plaintext = await crypto.subtle.decrypt(
-    { name: AES_GCM, iv: secret.iv, additionalData: classificationContext(secret.keyVersion) },
+    { name: AES_GCM, iv: secret.iv, additionalData: secretContext(purpose, secret.keyVersion) },
     await importMasterKey(env),
     secret.sealed,
   );

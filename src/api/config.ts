@@ -3,6 +3,7 @@ import { type MsOAuthOverrides, microsoftTokenService } from "@remit/backend/mso
 import type { ApiConfig } from "@remit/backend/serve";
 import { z } from "zod";
 import { commit } from "../commit";
+import { CALENDAR_FEED_MAX_BYTES, TEXT_MEMORY_BYTES } from "./host-limits";
 import { MICROSOFT_OAUTH_CALLBACK } from "./paths";
 
 const NO_UPDATE_CONTROL = "";
@@ -54,6 +55,8 @@ export const apiConfig: ApiConfig = {
   updateControlDir: NO_UPDATE_CONTROL,
   commit,
   responseValidation: "Skip",
+  textMemoryBytes: TEXT_MEMORY_BYTES,
+  calendarFeedMaxBytes: CALENDAR_FEED_MAX_BYTES,
 };
 
 export const microsoftTokens = microsoftTokenService(apiConfig.msOAuth);

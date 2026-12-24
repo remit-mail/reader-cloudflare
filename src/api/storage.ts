@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { Readable } from "node:stream";
 import { ContentEncoding, StorageType } from "@remit/domain-enums";
 import {
+  type BodyPartWithin,
   buildBodyPartKey,
   buildDeduplicatedKey,
   buildExportArchiveKey,
@@ -98,29 +99,38 @@ const listFolders = async (bucket: R2Bucket, prefix: string): Promise<string[]> 
 };
 
 export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
-  const referenceOf = (key: string, content: Uint8Array): StorageReference => ({
+  const referenceOf = (key: string, content: Buffer): StorageReference => ({
     uri: buildStorageUri(StorageType.S3, STORAGE_URI_BUCKET_LABEL, key),
     storageType: StorageType.S3,
     storageLocation: STORAGE_URI_BUCKET_LABEL,
     storageKey: key,
     sizeBytes: content.byteLength,
-    checksumSha256: computeChecksum(Buffer.from(content)),
+    checksumSha256: computeChecksum(content),
     contentEncoding: ContentEncoding.None,
   });
 
   const put = async (
     key: string,
-    content: Uint8Array,
+    content: Buffer,
     options: R2PutOptions = {},
   ): Promise<StorageReference> => {
     await bucket.put(key, content, options);
     return referenceOf(key, content);
   };
 
-  const read = async (key: string): Promise<Buffer | null> => {
+  const readWithin = async (key: string, maxBytes: number): Promise<BodyPartWithin> => {
     const object = await bucket.get(key);
-    if (object === null) return null;
-    return Buffer.from(await object.arrayBuffer());
+    if (object === null) return { state: "Missing" };
+    if (object.size > maxBytes) {
+      await object.body.cancel();
+      return { state: "TooLarge" };
+    }
+    return { state: "Stored", content: Buffer.from(await object.arrayBuffer()) };
+  };
+
+  const read = async (key: string): Promise<Buffer | null> => {
+    const stored = await readWithin(key, Number.POSITIVE_INFINITY);
+    return stored.state === "Stored" ? stored.content : null;
   };
 
   const readExisting = async (key: string): Promise<Buffer> => {
@@ -160,6 +170,8 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
       null,
     retrieveBodyPart: (accountConfigId, accountId, messageId, partPath) =>
       read(buildBodyPartKey(accountConfigId, accountId, messageId, partPath)),
+    retrieveBodyPartWithin: (accountConfigId, accountId, messageId, partPath, maxBytes) =>
+      readWithin(buildBodyPartKey(accountConfigId, accountId, messageId, partPath), maxBytes),
     storeOutboxAttachment: ({
       accountConfigId,
       accountId,
@@ -241,13 +253,13 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
     retrieve: (uri) => readExisting(parseStorageUri(uri).storageKey),
     exists: async (uri) => (await bucket.head(parseStorageUri(uri).storageKey)) !== null,
     delete: (uri) => bucket.delete(parseStorageUri(uri).storageKey),
-    storeExportArchiveStream: async (accountConfigId, exportRequestId, body) => {
-      const key = buildExportArchiveKey(accountConfigId, exportRequestId);
+    storeExportArchiveStream: async (accountConfigId, archiveId, body) => {
+      const key = buildExportArchiveKey(accountConfigId, archiveId);
       await uploadInParts(bucket, key, body);
       return key;
     },
-    deleteExportArchive: (accountConfigId, exportRequestId) =>
-      bucket.delete(buildExportArchiveKey(accountConfigId, exportRequestId)),
+    deleteExportArchive: (accountConfigId, archiveId) =>
+      bucket.delete(buildExportArchiveKey(accountConfigId, archiveId)),
     getPresignedDownloadUrl: async (key) =>
       `${origin}${key.startsWith("exports/") ? "/" : CONTENT_PREFIX}${key}`,
   };

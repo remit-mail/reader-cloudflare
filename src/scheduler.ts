@@ -6,7 +6,8 @@ import { errorKindOf, messageOf } from "./error-kind";
 import { log, withLogContext } from "./log";
 import { tenantMail } from "./stubs";
 
-const tenantsOf = async (env: Env): Promise<readonly string[]> => {
+/** Everybody who has a mail database. */
+export const tenantsOf = async (env: Env): Promise<readonly string[]> => {
   const rows = await openAppDb(env.DB)
     .selectDistinct({ tenantId: tenantKeys.tenantId })
     .from(tenantKeys);

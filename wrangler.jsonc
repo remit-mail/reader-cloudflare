@@ -22,6 +22,7 @@
       "/exports/*",
       "/outbox-upload/*",
       "/mcp",
+      "/mcp/*",
       "/.well-known/*",
       "/auth/*",
       "/consent",
@@ -43,7 +44,11 @@
   "upload_source_maps": true,
   "workers_dev": false,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    // A trace holds the full address of every fetch, and a subscribed calendar's address is a secret.
+    "traces": {
+      "enabled": false
+    }
   },
   "limits": {
     "cpu_ms": 300000
@@ -251,6 +256,7 @@
           "/content/*",
           "/outbox-upload/*",
           "/mcp",
+          "/mcp/*",
           "/.well-known/*",
           "/auth/*",
           "/consent",
@@ -316,8 +322,15 @@
             "queue": "reader-cloudflare-body"
           }
         ],
-        // The sync Worker consumes the other four, in wrangler.sync.jsonc.
+        // The sync Worker consumes the other three, in wrangler.sync.jsonc.
         "consumers": [
+          {
+            "queue": "reader-cloudflare-smtp",
+            "max_batch_size": 1,
+            "max_batch_timeout": 0,
+            "max_retries": 2,
+            "dead_letter_queue": "reader-cloudflare-dlq"
+          },
           {
             "queue": "reader-cloudflare-fanout",
             "max_batch_size": 10,

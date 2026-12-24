@@ -20,7 +20,11 @@ const outputs = {
 const mail: string[] = MAIL_SERVER_FAMILIES.map((family: string) => `app-${family}`);
 const sendQueue = "app-smtp";
 const others = mail.filter((queue) => queue !== sendQueue);
-const each = (value: unknown) => Object.fromEntries(mail.map((queue) => [queue, value]));
+// Whoever has the other three, the app Worker has the send queue.
+const heldBy = (worker: string) => ({
+  ...Object.fromEntries(others.map((queue) => [queue, worker])),
+  [sendQueue]: "app",
+});
 
 // Stands in for wrangler and the account behind it: a queue takes one consumer, and a
 // deploy adds the consumers of its config and removes none.
@@ -127,34 +131,34 @@ const moves: { from: string; to: MailJobs; consumer: string }[] = [
 ];
 
 for (const { from, to, consumer } of moves) {
-  test(`to ${to}: pauses, hands over all four queues, deploys, waits, resumes`, async () => {
-    const cloudflare = account(each(from) as Record<string, string>);
+  test(`to ${to}: pauses, hands over the other three queues, deploys, waits, resumes`, async () => {
+    const cloudflare = account(heldBy(from));
     await cloudflare.release(to);
     assert.deepEqual(cloudflare.log, [
       `queues pause-delivery ${sendQueue}`,
       ...[sendQueue, ...others].map((queue) => `queues pause-delivery ${queue}`),
-      ...mail.map((queue) => `queues consumer worker remove ${queue} ${from}`),
+      ...others.map((queue) => `queues consumer worker remove ${queue} ${from}`),
       "deploy app.jsonc",
       "deploy sync.jsonc",
       "await the release",
       ...[...others, sendQueue].map((queue) => `queues resume-delivery ${queue}`),
     ]);
-    assert.deepEqual(cloudflare.state(), { paused: [], consumers: each(consumer) });
+    assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) });
   });
 
   test(`to ${to}: a send under way ends before a Worker resets`, async (t) => {
     t.mock.method(console, "log", () => undefined);
-    const cloudflare = account(each(from) as Record<string, string>);
+    const cloudflare = account(heldBy(from));
     cloudflare.send(100_000);
     cloudflare.queueOne();
     await cloudflare.release(to);
-    assert.deepEqual(cloudflare.state(), { paused: [], consumers: each(consumer) });
+    assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) });
   });
 
   test(`to ${to}: a send that hangs stops the deploy before it changes anything`, async (t) => {
     t.mock.method(console, "log", () => undefined);
     const said = t.mock.method(console, "error", () => undefined);
-    const cloudflare = account(each(from) as Record<string, string>);
+    const cloudflare = account(heldBy(from));
     cloudflare.send(Number.POSITIVE_INFINITY);
     await assert.rejects(() => cloudflare.release(to), /NOT STARTED. app-smtp still holds a send/);
     assert.equal(said.mock.callCount(), 0);
@@ -162,14 +166,14 @@ for (const { from, to, consumer } of moves) {
       [...new Set(cloudflare.log)],
       [`queues pause-delivery ${sendQueue}`, `queues resume-delivery ${sendQueue}`],
     );
-    assert.deepEqual(cloudflare.state(), { paused: [], consumers: each(from) });
+    assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(from) });
   });
 
   test(`to ${to}: a second deploy finishes one that stopped at any step`, async (t) => {
     const said = t.mock.method(console, "error", () => undefined);
-    const steps = 3 * mail.length + 4;
+    const steps = 3 * mail.length + 3;
     for (let at = 0; at < steps; at++) {
-      const cloudflare = account(each(from) as Record<string, string>);
+      const cloudflare = account(heldBy(from));
       cloudflare.stop(at);
       await assert.rejects(() => cloudflare.release(to), /^Error: stopped at/);
       assert.match(String(said.mock.calls.at(-1)?.arguments[0]), /app-sync, app-body/);
@@ -179,7 +183,7 @@ for (const { from, to, consumer } of moves) {
       const mixed = cloudflare.state().paused.length === mail.length;
       if (mixed) cloudflare.queueOne();
       await cloudflare.release(to);
-      assert.deepEqual(cloudflare.state(), { paused: [], consumers: each(consumer) }, `at ${at}`);
+      assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) }, `at ${at}`);
       const { log } = cloudflare;
       const resumed = log.indexOf(`queues resume-delivery ${sendQueue}`);
       if (mixed) assert.ok(resumed > log.indexOf("await the release"), `at ${at}`);
@@ -188,7 +192,7 @@ for (const { from, to, consumer } of moves) {
 }
 
 test("a consumer of the Worker that mailJobs names stays", async () => {
-  const cloudflare = account(each("app-sync") as Record<string, string>);
+  const cloudflare = account(heldBy("app-sync"));
   await cloudflare.release("SyncWorker");
   assert.deepEqual(
     cloudflare.log.filter((command) => command.includes("remove")),
@@ -197,7 +201,7 @@ test("a consumer of the Worker that mailJobs names stays", async () => {
 });
 
 test("None leaves no consumer on the four queues", async () => {
-  const cloudflare = account(each("app") as Record<string, string>);
+  const cloudflare = account(heldBy("app"));
   await cloudflare.release("None");
   assert.deepEqual(cloudflare.state(), { paused: [], consumers: {} });
 });

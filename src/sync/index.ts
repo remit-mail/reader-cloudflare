@@ -11,7 +11,8 @@ installRemitLogger();
 export default {
   async queue(batch: MessageBatch<unknown>, env: SyncEnv): Promise<void> {
     const role = roleOfQueue(batch.queue);
-    if (role.kind !== "consumed" || role.family === "fanout") return refuseQueue(batch);
+    if (role.kind !== "consumed" || role.family === "fanout" || role.family === "smtp")
+      return refuseQueue(batch);
     const { family } = role;
     await consumeBatch(batch, family, (envelope, attempt) =>
       tenantSync(env, envelope.tenantId).run(family, envelope, attempt),

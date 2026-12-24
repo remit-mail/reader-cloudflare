@@ -13,19 +13,23 @@ import {
   CLIENT_ERROR_PATH,
   LOGIN_MAIL_PATH,
   MICROSOFT_OAUTH_CALLBACK,
+  REMOVED_MAILBOX_COUNT_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
 import { commit } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
+import { serveDevMaintenance } from "./dev-maintenance";
 import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import {
   apiError,
+  dropTenantWork,
   quotaExceeded,
   rateLimited,
   refusedApiBody,
+  tenantWorkOf,
   unauthorized,
   withPartition,
 } from "./http";
@@ -47,6 +51,7 @@ import {
   serveMcpMachine,
   serveMcpPage,
 } from "./mcp/route";
+import { isMcpUploadPath, serveMcpUpload } from "./mcp/upload";
 import {
   calendarFeedTokenHash,
   feedNotFound,
@@ -63,7 +68,7 @@ import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
 import { tenantOfFeedToken } from "./tenant-directory";
-import { enrolTenant } from "./tenant-email";
+import { enrolTenant, recordIdentity, tenantOf } from "./tenant-email";
 
 export { TenantMail as TenantMailV3 } from "./mail/tenant-mail";
 export { OperatorSettings } from "./operator-settings";
@@ -95,7 +100,35 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
         }
       : { ...seen, type: "Unreadable", reason: parsed.reason },
   );
-  if (parsed.ok) await parkDeadLetter(env.DB, message.id, message.attempts, parsed.envelope);
+  if (parsed.ok) {
+    const { envelope } = parsed;
+    const { tenantId, event } = envelope;
+    // The last delivery of a folder create or a send can die before it writes its
+    // outcome, and nothing after the dead letter would settle the folder or the
+    // mail. One store being down must not keep the other from its write.
+    const results = await Promise.allSettled([
+      event.type === "MAILBOX_CREATE" &&
+        tenantMail(env, tenantId).failFolderCreate(event.accountId, event.mailboxId),
+      event.type === "SEND_MESSAGE" &&
+        tenantMail(env, tenantId).settleDeadSend(tenantId, event, envelope.correlationId),
+      parkDeadLetter(env.DB, message.id, message.attempts, envelope),
+    ]);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure !== undefined) {
+      log.error("dead letter failed", {
+        ...seen,
+        event: "queue.dlq.failed",
+        type: event.type,
+        tenantId,
+        correlationId: envelope.correlationId,
+        errorKind: errorKindOf(failure.reason),
+        error: messageOf(failure.reason),
+      });
+      // Nothing is behind this queue, so its four tries span about 19 minutes.
+      message.retry({ delaySeconds: 10 ** message.attempts });
+      return;
+    }
+  }
   message.ack();
 };
 
@@ -124,9 +157,9 @@ type Serve<Caller> = (request: Request, env: Env, caller: Caller) => Promise<Res
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // Access sends its cookie on cross-site requests, so a browser write must come
-// from this origin. A request without Origin goes on to authentication. The MCP
-// pages render no-referrer, so their own form posts send Origin: null; only
-// Sec-Fetch-Site, which no page can set, tells those from an opaque cross-site origin.
+// from this origin. A request without Origin goes on to authentication. An MCP
+// page opened before its referrer policy became same-origin posts Origin: null; only
+// Sec-Fetch-Site, which no page can set, tells that from an opaque cross-site origin.
 const crossOriginWrite = (request: Request): boolean => {
   if (SAFE_METHODS.has(request.method)) return false;
   const origin = request.headers.get("origin");
@@ -144,15 +177,15 @@ const serveApi: Serve<Tenant> = async (request, env, tenant) => {
     isOperator(tenant, env),
     tenant.tenantId,
     currentCorrelationId(),
+    "Host",
   );
 };
 
-const admitted = async <Caller>(
+const admitted = async (
   request: Request,
   env: Env,
   path: string,
-  callerOf: (identity: VerifiedIdentity) => Promise<Caller>,
-  serve: Serve<Caller>,
+  answer: (identity: VerifiedIdentity) => Promise<Response>,
 ): Promise<Response> => {
   if (crossOriginWrite(request)) {
     log.warn("cross-origin write refused", { path });
@@ -163,8 +196,17 @@ const admitted = async <Caller>(
     log.warn("access denied", { path, reason: result.reason });
     return unauthorized(result.reason);
   }
-  const { tenantId } = result.identity;
-  const caller = await callerOf(result.identity);
+  return answer(result.identity);
+};
+
+const limited = async <Caller extends VerifiedIdentity | Tenant>(
+  request: Request,
+  env: Env,
+  path: string,
+  caller: Caller,
+  serve: Serve<Caller>,
+): Promise<Response> => {
+  const { tenantId } = caller;
   // A client error beacon logs no identity, so its lines carry no tenant.
   if (path !== CLIENT_ERROR_PATH) annotateLog({ tenantId });
   const { success } = await env.TENANT_RATE_LIMIT.limit({ key: tenantId });
@@ -178,7 +220,25 @@ const authenticated = (
   path: string,
   serve: Serve<Tenant>,
 ): Promise<Response> =>
-  admitted(request, env, path, (identity) => enrolTenant(env.DB, identity), serve);
+  admitted(request, env, path, async (identity) =>
+    limited(request, env, path, await enrolTenant(env.DB, identity), serve),
+  );
+
+// Records who asks beside the read and answers when both are done. A write would
+// stay done when the record fails, so the work awaits `recorded` before it makes one.
+const authenticatedRead = (
+  request: Request,
+  env: Env,
+  path: string,
+  serveBeside: (recorded: Promise<void>) => Serve<Tenant>,
+): Promise<Response> =>
+  admitted(request, env, path, async (identity) => {
+    const recorded = recordIdentity(env.DB, identity);
+    const answered = limited(request, env, path, tenantOf(identity), serveBeside(recorded));
+    await Promise.allSettled([recorded, answered]);
+    await recorded;
+    return answered;
+  });
 
 // For a route that touches no storage: it does not record who asks, and its
 // handler gets no Tenant to open a mail object with.
@@ -187,7 +247,13 @@ const verifiedOnly = (
   env: Env,
   path: string,
   serve: Serve<VerifiedIdentity>,
-): Promise<Response> => admitted(request, env, path, async (identity) => identity, serve);
+): Promise<Response> =>
+  admitted(request, env, path, (identity) => limited(request, env, path, identity, serve));
+
+const contentBeside =
+  (recorded?: Promise<void>): Serve<Tenant> =>
+  async (request, env, tenant) =>
+    withPartition(await serveContent(request, env, tenant, recorded), tenant.accountConfigId);
 
 const servePublic = (request: Request, env: Env, tenantId: string): Promise<Response> => {
   annotateLog({ tenantId });
@@ -232,7 +298,9 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     });
   }
   if (url.pathname === LOGIN_MAIL_PATH) return serveLoginMail(request, env);
+  if (url.pathname === REMOVED_MAILBOX_COUNT_PATH) return serveDevMaintenance(request, env);
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
+  if (isMcpUploadPath(url.pathname)) return serveMcpUpload(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);
   if (isMcpPagePath(url.pathname)) {
     return authenticated(request, env, url.pathname, serveMcpPage);
@@ -272,9 +340,9 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     return authenticated(request, env, url.pathname, serveApi);
   }
   if (isContentPath(url.pathname)) {
-    return authenticated(request, env, url.pathname, async (request, env, tenant) =>
-      withPartition(await serveContent(request, env, tenant), tenant.accountConfigId),
-    );
+    return request.method === "GET"
+      ? authenticatedRead(request, env, url.pathname, contentBeside)
+      : authenticated(request, env, url.pathname, contentBeside());
   }
   if (isExportPath(url.pathname)) {
     return authenticated(request, env, url.pathname, serveContent);
@@ -302,7 +370,9 @@ const routeOf = (method: string, url: URL): Promise<string> => {
     return Promise.resolve("sign-out");
   }
   if (url.pathname === LOGIN_MAIL_PATH) return Promise.resolve("login-mail");
+  if (url.pathname === REMOVED_MAILBOX_COUNT_PATH) return Promise.resolve("removed-mailbox-count");
   if (url.pathname === MCP_API_PATH) return Promise.resolve("mcp-api");
+  if (isMcpUploadPath(url.pathname)) return Promise.resolve("mcp-upload");
   if (isMcpMachinePath(url.pathname)) return Promise.resolve("mcp");
   if (isMcpPagePath(url.pathname)) return Promise.resolve("mcp-page");
   if (url.pathname.startsWith("/api/")) return Promise.resolve(operationOf(method, url));
@@ -318,6 +388,7 @@ const tagged = (response: Response, correlationId: string): Response => {
   const copy = new Response(response.body, response);
   copy.headers.set(CORRELATION_HEADER, correlationId);
   copy.headers.set(BUILD_HEADER, commit);
+  dropTenantWork(copy.headers);
   return copy;
 };
 
@@ -329,7 +400,6 @@ export default {
         const url = new URL(request.url);
         const path = loggedPath(url.pathname);
         annotateLog({ route: await routeOf(request.method, url) });
-        log.info("request", { method: request.method, path });
         const started = Date.now();
         const response = await Promise.resolve()
           .then(() => route(request, env, url))
@@ -342,6 +412,7 @@ export default {
           statusClass: statusClassOf(response.status),
           durationMs: Date.now() - started,
           d1Queries: d1Queries(),
+          ...tenantWorkOf(response),
         });
         return tagged(response, correlationId);
       }),

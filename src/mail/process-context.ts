@@ -119,5 +119,6 @@ export const sendContext = (
   tokenService: microsoftTokens,
   getSocket: workersSmtpSocket,
   maxAttempts: attemptsOn("smtp"),
+  turns: new Map(),
   recordSmtpFailure,
 });

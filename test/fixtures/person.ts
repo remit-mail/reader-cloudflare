@@ -1,0 +1,99 @@
+import {
+  createExecutionContext,
+  createMessageBatch,
+  getQueueResult,
+  runInDurableObject,
+} from "cloudflare:test";
+import { env as testEnv } from "cloudflare:workers";
+import type { UserIdentity } from "@remit/backend/serve";
+import { deriveAccountConfigId } from "@remit/data-ports/id";
+import type { Env } from "../../src/env";
+import worker from "../../src/index";
+import type { TenantMail } from "../../src/mail/tenant-mail";
+import { FAMILY_OF, type QueueEnvelope } from "../../src/queue/routing";
+import { storesOf, type TenantStores } from "./tenant-mail";
+
+const env = testEnv as unknown as Env;
+
+/** A signed-in person whose queued jobs are kept here until a test runs them. */
+export const personWith = async (tenantId: string) => {
+  // A stopped object breaks its stub, so each call takes a new one.
+  const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
+  const accountConfigId = deriveAccountConfigId(tenantId);
+  const identity: UserIdentity = {
+    kind: "user",
+    accountConfigId,
+    sub: tenantId,
+    email: `${tenantId}@remit.test`,
+  };
+  const jobs: QueueEnvelope[] = [];
+  const queue = {
+    send: async (job: QueueEnvelope) => void jobs.push(job),
+    sendBatch: async (batch: { body: QueueEnvelope }[]) =>
+      void jobs.push(...batch.map(({ body }) => body)),
+  };
+
+  const inObject = <T>(
+    run: (stores: TenantStores, state: DurableObjectState) => T | Promise<T>,
+  ): Promise<T> =>
+    runInDurableObject(stub(), (object: TenantMail, state) => {
+      Object.assign((object as unknown as { env: object }).env, {
+        SYNC: queue,
+        BODY_QUEUE: queue,
+        MUTATION_QUEUE: queue,
+        SMTP_QUEUE: queue,
+        FANOUT_QUEUE: queue,
+      });
+      return run(storesOf(object), state);
+    });
+  // A stopped object comes back without the queues of the test.
+  const bindQueues = () => inObject(() => {});
+
+  await bindQueues();
+
+  return {
+    accountConfigId,
+    jobs,
+    inObject,
+    /** Stops the object at its next send, just before or just after the job is on the queue. */
+    stopAtSend: (moment: "before" | "after") =>
+      runInDurableObject(stub(), (object: TenantMail, state) => {
+        Object.assign((object as unknown as { env: object }).env, {
+          SMTP_QUEUE: {
+            send: async (job: QueueEnvelope) => {
+              // Cloudflare lets nothing out of an object before its writes are stored.
+              await state.storage.sync();
+              if (moment === "after") jobs.push(job);
+              state.abort();
+            },
+          },
+        });
+      }),
+    api: (method: string, path: string, body?: unknown): Promise<Response> =>
+      stub().api(
+        new Request(`http://localhost/api${path}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+        identity,
+        false,
+        tenantId,
+        "test",
+        "Host",
+      ),
+    deliver: async (
+      job: QueueEnvelope,
+      attempts = 1,
+      queue: string = FAMILY_OF[job.event.type],
+    ): Promise<"Acked" | "Retried"> => {
+      const batch = createMessageBatch(`test-${queue}`, [
+        { id: `${tenantId}-${queue}-${attempts}`, timestamp: new Date(), attempts, body: job },
+      ]);
+      await bindQueues();
+      await worker.queue(batch, env);
+      const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
+      return explicitAcks.length === 1 ? "Acked" : "Retried";
+    },
+  };
+};

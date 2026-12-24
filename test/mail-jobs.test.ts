@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAIL_JOBS, MAIL_SERVER_FAMILIES, STAGES } from "../npm-scripts/stages.mjs";
+import { MAIL_JOBS, MAIL_SERVER_FAMILIES, SEND_FAMILY, STAGES } from "../npm-scripts/stages.mjs";
 import {
   readJsonc,
   renderSyncWrangler,
@@ -32,12 +32,13 @@ const render = (mailJobs: string) => {
 };
 
 const mail = MAIL_SERVER_FAMILIES.map((family: string) => `app-${family}`);
+const send = `app-${SEND_FAMILY}`;
 const always = ["app-fanout", "app-dlq"];
 
 const expected = {
   None: { app: always, sync: [], ticks: false },
   AppWorker: { app: [...mail, ...always], sync: [], ticks: true },
-  SyncWorker: { app: always, sync: mail, ticks: true },
+  SyncWorker: { app: [send, ...always], sync: mail.filter((queue) => queue !== send), ticks: true },
 };
 
 for (const mailJobs of MAIL_JOBS as (keyof typeof expected)[]) {

@@ -9,14 +9,20 @@ export type QueueName = keyof ClientQueues;
 
 export type EventOn<Q extends QueueName> = Parameters<ClientQueues[Q]["send"]>[0]["body"];
 
-export type ReaderEvent = EventOn<QueueName> | WorkerEvent | AccountFinalizeEvent;
+export type CalendarRefresh = Extract<EventOn<"accountFanout">, { type: "CalendarRefresh" }>;
+
+/** The events that go over a queue. A calendar refresh does not: the mail object runs it itself. */
+export type ReaderEvent = Exclude<
+  EventOn<QueueName> | WorkerEvent | AccountFinalizeEvent,
+  CalendarRefresh
+>;
 
 export type ReaderEventType = ReaderEvent["type"];
 
 export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout";
 
-// Every family but fanout works on the mail server.
-export type JobFamily = Exclude<QueueFamily, "fanout">;
+// The families that work on the mailbox. mailJobs in npm-scripts/stages.mjs names their Worker.
+export type JobFamily = "sync" | "body" | "mutation";
 
 export const FAMILY_OF = {
   SYNC_MAILBOXES: "sync",
@@ -54,9 +60,10 @@ export const MAX_RETRIES = {
 
 export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] + 1;
 
-// Reader finishes a half-done folder delete on redelivery, and folder sync reads
-// stored bodies, so a storage failure needs time to clear before the tries run
-// out: 10 s, then 100 s, and for sync 1000 s.
+// Reader finishes a half-done folder delete on redelivery, folder sync reads
+// stored bodies, and a clean-up can run before its mailbox is marked as removed,
+// so what they wait for needs time before the tries run out: 10 s, then 100 s,
+// and for sync 1000 s.
 const backoffSeconds = (attempt: number): number => 10 ** attempt;
 
 // The kind with the fewest tries has two left after a refusal, so a job outwaits
@@ -69,9 +76,9 @@ export const retryOptionsOf = (
   errorKind: string,
 ): { delaySeconds: number } | undefined => {
   if (errorKind === "otherRelease") return { delaySeconds: OTHER_RELEASE_DELAY_SECONDS };
-  return family === "mutation" || family === "sync"
-    ? { delaySeconds: backoffSeconds(attempt) }
-    : undefined;
+  return family === "body" || family === "smtp"
+    ? undefined
+    : { delaySeconds: backoffSeconds(attempt) };
 };
 
 export const DEAD_LETTER_SUFFIX = "dlq";

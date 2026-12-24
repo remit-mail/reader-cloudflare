@@ -14,7 +14,7 @@ export const CPU_MS_PER_INVOCATION = 300_000;
 export const BODY_BATCH_SIZE = 25;
 
 // An isolate has 128 MB and an in-flight body costs about 3-4x its size while it is parsed.
-export const BODY_PROCESS_CONCURRENCY = 4;
+export const BODY_PROCESS_CONCURRENCY = 2;
 export const BODY_PROCESS_BYTES_IN_FLIGHT = 32 * 1024 * 1024;
 
 export type ConsumerConcurrency = number | "Auto";
@@ -33,7 +33,20 @@ export const CONSUMER_SETTINGS = {
   fanout: { maxBatchSize: 10, maxBatchTimeoutSeconds: 0, maxConcurrency: "Auto" },
 } as const satisfies Record<QueueFamily, ConsumerSettings>;
 
+// One request for the text of a mail, or for a draft that quotes it, shares the isolate's 128 MB with
+// the sync and send jobs of its tenant.
+export const TEXT_MEMORY_BYTES = 12 * 1024 * 1024;
+
+// A refresh reads a person's calendar feeds one after another, beside the sync and send jobs. A
+// calendar that is being added is read at once, beside a refresh. A larger feed is refused.
+export const CALENDAR_READS_AT_ONCE = 1;
+export const CALENDAR_FEED_MAX_BYTES = 2 * 1024 * 1024;
+
 export const API_BODY_MAX_BYTES = 1024 * 1024;
+
+// config.js tells the app to leave out a quote whose text and HTML take more than this as JSON. The
+// rest of the request is for what the person writes, so that can be saved beside the largest quote.
+export const QUOTE_MAX_BYTES = 768 * 1024;
 
 // Workers rate limits count per period; wrangler.jsonc sets every ratelimits binding to this period.
 export const RATE_LIMIT_PERIOD_SECONDS = 60;

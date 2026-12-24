@@ -4,11 +4,10 @@ import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { personSettingsRoute, serveUserRequest } from "../../src/api/serve";
 import type { Env } from "../../src/env";
+import { TenantMail as ProductionTenantMail } from "../../src/mail/tenant-mail";
 import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
 import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
 import { classificationDefaultStore } from "../../src/operator-settings";
-
-export { TenantMail } from "../../src/mail/tenant-mail";
 
 interface TestEnv {
   readonly DB: D1Database;
@@ -37,6 +36,7 @@ const mcpEnv = (env: TestEnv): Env => {
 };
 
 const LOGIN_PEOPLE = new Map([
+  ["login-id-of-the-owner", "owner@remit.test"],
   ["login-id-of-the-operator", "operator@remit.test"],
   ["login-id-of-another-operator", "other-operator@remit.test"],
   ["login-id-of-a-person", "person@remit.test"],
@@ -44,7 +44,7 @@ const LOGIN_PEOPLE = new Map([
 
 const OPERATORS = new Set(["operator@remit.test", "other-operator@remit.test"]);
 
-const login = {
+export const login = {
   personEmail: async (callerEmail: string, userId: string): Promise<PersonEmail> => {
     const email = LOGIN_PEOPLE.get(userId);
     if (email === undefined || (email !== callerEmail && OPERATORS.has(email))) {
@@ -59,6 +59,18 @@ const login = {
     }
   },
 };
+
+/** The production object, on the bindings a local Worker cannot declare. */
+export class TenantMail extends ProductionTenantMail {
+  constructor(ctx: DurableObjectState, env: TestEnv) {
+    super(ctx, {
+      ...env,
+      ...workerEnv(env),
+      PUBLIC_ORIGIN: "http://localhost",
+      LOGIN_OPERATOR: login,
+    } as unknown as Env);
+  }
+}
 
 const settingsClient = (accountConfigIds: string[]) => ({
   accountSetting: { get: async () => undefined, getMany: async () => [] },
@@ -102,6 +114,7 @@ export class DefaultTenant extends DurableObject<TestEnv> {
         targetEmail,
       },
       deriveAccountConfigId(route.kind === "Person" ? route.tenantId : identity.sub),
+      "Host",
     );
     const answered = new Response(response.body, response);
     answered.headers.set("x-account-config-read", accountConfigIds.join(","));

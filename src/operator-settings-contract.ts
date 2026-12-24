@@ -32,6 +32,53 @@ export type ClassificationWrite =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string };
 
+export interface StepCount {
+  readonly step: string;
+  /** Rows the step deletes or changes. */
+  readonly touched: number;
+  /** Of those, rows of a mailbox that still exists. */
+  readonly existing: number;
+  /** Of those, rows that may be of a mailbox that still exists; nothing stored says so. */
+  readonly unknown: number;
+}
+
+export interface RemovedMailboxCount {
+  readonly expected: number;
+  readonly counted: number;
+  readonly missing: number;
+  readonly steps: readonly StepCount[];
+  /** Removed mailboxes whose folders are still stored, because their mail was never cleaned up. */
+  readonly unfinished: number;
+  /** Stored mails whose folder is gone. The clean-up leaves them, so they never say stop. */
+  readonly mailsWithoutFolder: number;
+}
+
+export const GOOGLE_CLIENT_ID_PATTERN = "[0-9a-z\\-]+\\.apps\\.googleusercontent\\.com";
+
+export type GoogleServices = readonly ["Calendar"] | readonly ["Calendar", "Mail"];
+
+/** Never says more about the secret than that there is one. */
+export type GoogleClientView =
+  | { readonly state: "None" }
+  | {
+      readonly state: "Configured";
+      readonly clientId: string;
+      readonly services: GoogleServices;
+      readonly updatedAt: number;
+      readonly updatedBy: string;
+    };
+
+export interface GoogleClientInput {
+  readonly clientId: string;
+  /** Empty keeps the stored secret, as long as the client ID stays the same. */
+  readonly clientSecret: string;
+  readonly services: GoogleServices;
+}
+
+export type GoogleClientWrite =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly message: string };
+
 export interface OperatorSettingsService {
   readClassification(): Promise<ClassificationView>;
   writeClassification(
@@ -48,6 +95,10 @@ export interface OperatorSettingsService {
   ): Promise<ClassificationWrite>;
   clearTenantClassification(email: string): Promise<void>;
   revokePersonCredentials(email: string, disabled: boolean): Promise<void>;
+  countRemovedMailboxes(): Promise<RemovedMailboxCount>;
+  readGoogleClient(): Promise<GoogleClientView>;
+  writeGoogleClient(input: GoogleClientInput, operatorEmail: string): Promise<GoogleClientWrite>;
+  clearGoogleClient(): Promise<void>;
 }
 
 import type { ClassificationPresetId, UserSettingsResponse } from "@remit/api-openapi-types";

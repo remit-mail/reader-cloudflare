@@ -18,6 +18,7 @@ export {
   accountExportRequests,
   accountSettings,
   accounts,
+  calendarChanges,
   calendarCollections,
   calendarEventIndexes,
   calendarFeedTokens,
@@ -30,6 +31,7 @@ export {
 export {
   classificationDefaults,
   deadLetters,
+  signInClients,
   tenantAccountConfigs,
   tenantEmails,
   tenantKeys,

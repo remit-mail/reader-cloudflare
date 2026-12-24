@@ -45,27 +45,6 @@ export const mailCaller =
     return answer;
   };
 
-const FIRST_WAIT_MS = 500;
-const LONGEST_WAIT_MS = 15_000;
-const LANDS_WITHIN_MS = 5 * 60_000;
-
-// For sends only: makes a broken call again until it lands, so that a short outage costs a
-// send none of its few tries. A call whose answer was lost runs twice: a send's writes set
-// the same values on its own row, and at worst an address counts one mail too many.
-export const landingCaller =
-  (call: MailCall): MailCall =>
-  async (units) => {
-    const giveUpAt = Date.now() + LANDS_WITHIN_MS;
-    for (let waitMs = FIRST_WAIT_MS; ; waitMs = Math.min(2 * waitMs, LONGEST_WAIT_MS)) {
-      try {
-        return await call(units);
-      } catch (error) {
-        if (error instanceof OtherReleaseError || Date.now() + waitMs > giveUpAt) throw error;
-      }
-      await scheduler.wait(waitMs);
-    }
-  };
-
 // Every job that shares the call counts it, and is marked when the call breaks.
 export const callFor = async <Answer>(
   jobs: Iterable<MailJob>,

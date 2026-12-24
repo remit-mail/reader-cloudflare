@@ -40,6 +40,7 @@ export interface Env extends MailEnv {
   readonly OPERATOR_EMAILS: string;
   readonly ACCESS_DEV_IDENTITY?: string;
   readonly LOGIN_MAIL?: LoginMailReader;
+  readonly DEV_MAINTENANCE?: string;
   readonly AGENT_TENANT: string;
   readonly LOGIN_OPERATOR: LoginOperatorService;
 }

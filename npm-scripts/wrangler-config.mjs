@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { queueFamilyOf } from "../src/queue/routing.ts";
-import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, STAGES } from "./stages.mjs";
+import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, SEND_FAMILY, STAGES } from "./stages.mjs";
 
 const root = join(import.meta.dirname, "..");
 
@@ -50,13 +50,16 @@ const SYNC_WORKER = "SyncWorker";
 
 const reachesMailServer = ({ queue }) => MAIL_SERVER_FAMILIES.includes(queueFamilyOf(queue));
 
-// A queue takes one consumer, so the four that reach a mail server go to the
-// Worker that mailJobs names, and to no other.
+// A queue takes one consumer, so the sync, body and mutation queues go to the Worker that
+// mailJobs names, and to no other. The smtp queue is in the config of the app Worker only.
 const consumersOn = (worker, { queues }, mailJobs) => {
   if (!MAIL_JOBS.includes(mailJobs)) {
     throw new Error(`unknown mailJobs ${mailJobs}; pick one of ${MAIL_JOBS.join(", ")}`);
   }
-  return queues.consumers.filter((consumer) => mailJobs === worker || !reachesMailServer(consumer));
+  const staysHere = ({ queue }) => mailJobs !== "None" && queueFamilyOf(queue) === SEND_FAMILY;
+  return queues.consumers.filter(
+    (consumer) => mailJobs === worker || !reachesMailServer(consumer) || staysHere(consumer),
+  );
 };
 
 const writeConfig = (path, config) => writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
@@ -89,7 +92,7 @@ export const writeWranglerE2e = (configs, vars, mailJobs) => {
 // for them, and `silentQueue` is one that takes a message and never answers.
 export const writeDurableQueuesE2e = (configs, mailJobs, silentQueue, controlPort) => {
   const relay = readJsonc(DURABLE_QUEUES_CONFIG);
-  const { consumers } = readJsonc(SYNC_WRANGLER_CONFIG).queues;
+  const consumers = readJsonc(WRANGLER_CONFIG).queues.consumers.filter(reachesMailServer);
   relay.env.e2e.vars = {
     MAIL_JOBS: mailJobs,
     PAUSED_QUEUES_URL: `http://127.0.0.1:${controlPort}/queues/paused`,
@@ -136,6 +139,14 @@ const capturesLoginMail = (stage) => {
     throw new Error("prod sends login mail; captureLoginMail must stay off for prod");
   }
   return captureLoginMail;
+};
+
+const opensDevMaintenance = (stage) => {
+  const { devMaintenance } = STAGES[stage];
+  if (devMaintenance && stage === PROD) {
+    throw new Error("prod has real mail; devMaintenance must stay off for prod");
+  }
+  return devMaintenance;
 };
 
 export const mcpAuthSecretName = (stage) =>
@@ -211,6 +222,7 @@ const renderShared = (base, outputs, config, consumers) => {
 
 export const renderWrangler = (base, outputs, config, stage, { mailJobs } = STAGES[stage]) => {
   const captureLoginMail = capturesLoginMail(stage);
+  const devMaintenance = opensDevMaintenance(stage);
   const { env: _environments, routes: _routes, ...portable } = base;
   const shared = renderShared(base, outputs, config, consumersOn(APP_WORKER, base, mailJobs));
   return {
@@ -226,6 +238,7 @@ export const renderWrangler = (base, outputs, config, stage, { mailJobs } = STAG
       LOGIN_ORIGIN: `https://${outputs.login_hostname}`,
       OPERATOR_EMAILS: config.operator_emails.join(","),
       AGENT_TENANT: outputs.agent_client_id,
+      ...(devMaintenance && { DEV_MAINTENANCE: "on" }),
     },
     services: [
       {

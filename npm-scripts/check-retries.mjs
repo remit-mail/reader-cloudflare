@@ -1,13 +1,16 @@
 import { CONSUMER_SETTINGS, CPU_MS_PER_INVOCATION } from "../src/api/host-limits.ts";
 import { DEAD_LETTER_SUFFIX, MAX_RETRIES, queueFamilyOf } from "../src/queue/routing.ts";
-import { MAIL_SERVER_FAMILIES } from "./stages.mjs";
+import { MAIL_SERVER_FAMILIES, SEND_FAMILY } from "./stages.mjs";
 import { readJsonc, SYNC_WRANGLER_CONFIG, WRANGLER_CONFIG } from "./wrangler-config.mjs";
 
 const config = readJsonc(WRANGLER_CONFIG);
 const families = [...Object.keys(MAX_RETRIES), DEAD_LETTER_SUFFIX];
 const sync = readJsonc(SYNC_WRANGLER_CONFIG);
 const consumersOf = (scope) => scope.queues?.consumers ?? [];
-const staysInApp = ({ queue }) => !MAIL_SERVER_FAMILIES.includes(queueFamilyOf(queue));
+const staysInApp = ({ queue }) => {
+  const family = queueFamilyOf(queue);
+  return family === SEND_FAMILY || !MAIL_SERVER_FAMILIES.includes(family);
+};
 // Each scope is what one deployment consumes, over both Workers.
 const scopes = [
   ["top level", config, consumersOf(config)],
