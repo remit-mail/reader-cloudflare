@@ -114,7 +114,7 @@ const syncObjectOf = (tenantId: string) => {
   // A stopped object breaks its stub, so each call takes a new one.
   const stub = () => env.TENANT_SYNC.get(env.TENANT_SYNC.idFromName(tenantId));
   return {
-    run: () => stub().run("sync", job, 1),
+    run: () => stub().run("sync", job, 1, mailContract),
     inObject: <T>(work: (object: TenantSync) => T | Promise<T>) =>
       runInDurableObject(stub(), (object: TenantSync) => work(object)),
   };
