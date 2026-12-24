@@ -59,11 +59,20 @@ const capturesLoginMail = (stage) => {
   return captureLoginMail;
 };
 
+const opensDevMaintenance = (stage) => {
+  const { devMaintenance } = STAGES[stage];
+  if (devMaintenance && stage === PROD) {
+    throw new Error("prod has real mail; devMaintenance must stay off for prod");
+  }
+  return devMaintenance;
+};
+
 export const mcpAuthSecretName = (stage) =>
   stage === PROD ? "MCP_AUTH_SECRET" : `${stage.toUpperCase()}_MCP_AUTH_SECRET`;
 
 export const renderWrangler = (base, outputs, config, stage) => {
-  const { mailSync, codeUpdate, devMaintenance } = STAGES[stage];
+  const { mailSync, codeUpdate } = STAGES[stage];
+  const devMaintenance = opensDevMaintenance(stage);
   const captureLoginMail = capturesLoginMail(stage);
   const { env: _environments, routes: _routes, ...portable } = base;
   const queueOf = (queue) => {
