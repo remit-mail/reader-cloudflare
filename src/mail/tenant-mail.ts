@@ -89,6 +89,7 @@ import type {
 } from "../queue/routing";
 import { attemptsOn } from "../queue/routing";
 import { MAIL_QUERY } from "../removed-mailboxes/count";
+import { type MailboxFolders, unlistedIn } from "../unlisted-mails";
 import { purgeContext } from "./account-purge";
 import {
   connectImap,
@@ -632,6 +633,11 @@ export class TenantMail extends DurableObject<Env> {
   /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
   countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
     return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
+  }
+
+  /** The folders of one mailbox that list fewer mails than the mail server holds. It changes nothing. */
+  unlistedMails(accountId: string): MailboxFolders {
+    return unlistedIn(this.ctx.storage.sql, accountId);
   }
 
   /** The points this database can go back to around a time. It changes nothing. */

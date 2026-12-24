@@ -4,6 +4,7 @@ import type {
   MailRestore,
   OperatorSettingsService,
   RemovedMailboxCount,
+  UnlistedMailCount,
 } from "../../../../src/operator-settings-contract";
 import {
   type AdminUser,
@@ -274,6 +275,7 @@ const AUDIT_EVENT: Readonly<Record<AdminAction, AuditEntry["event"]>> = {
   FindMailPoints: "MailPointsFound",
   RestoreMail: "MailRestored",
   CountRemovedMailboxes: "RemovedMailboxesCounted",
+  CountUnlistedMails: "UnlistedMailsCounted",
   SetGoogleClient: "GoogleClientSet",
   ClearGoogleClient: "GoogleClientCleared",
 };
@@ -422,6 +424,38 @@ export const countMessage = ({
   ].join("\n");
 };
 
+export const unlistedMessage = ({
+  mailboxes,
+  unreachable,
+  folders,
+  labelFolders,
+}: UnlistedMailCount): string => {
+  const unlisted = folders
+    .filter(({ syncing }) => !syncing)
+    .reduce((total, folder) => total + folder.unlisted, 0);
+  return [
+    unlisted === 0
+      ? "No folder has more mails on the mail server than Remit lists."
+      : `Mails on the mail server that Remit doesn't list: at least ${unlisted}.`,
+    "A mail can be missing without showing here, because an old entry of a mail that is gone can hide it.",
+    "A move or a sync that is still running shifts a number for a moment, so count again after some minutes.",
+    "A mail that Remit could not read is counted too.",
+    `Mailboxes counted: ${mailboxes}.`,
+    ...(unreachable > 0 ? [`Mailboxes that could not be counted: ${unreachable}.`] : []),
+    ...folders.map(
+      ({ mailbox, role, onServer, unlisted, syncing }) =>
+        `Mailbox ${mailbox}, ${role}: ${unlisted} not listed, of ${onServer} on the mail server.${
+          syncing ? " This folder is still syncing, so it is not in the total." : ""
+        }`,
+    ),
+    ...(labelFolders > 0
+      ? [
+          `Folders at Gmail and the like where a difference is normal: ${labelFolders}. Remit lists a mail with several labels once, so there only Junk and Trash can show a missing mail.`,
+        ]
+      : []),
+  ].join("\n");
+};
+
 const runAction = async (
   context: AdminContext,
   operator: Operator,
@@ -456,6 +490,11 @@ const runAction = async (
     const count = await context.settings.countRemovedMailboxes();
     await audited.run();
     return { ok: true, message: countMessage(count) };
+  }
+  if (action === "CountUnlistedMails") {
+    const count = await context.settings.countUnlistedMails();
+    await audited.run();
+    return { ok: true, message: unlistedMessage(count) };
   }
   if (action === "SetGoogleClient") {
     const written =
