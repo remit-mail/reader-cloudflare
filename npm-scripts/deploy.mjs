@@ -149,9 +149,9 @@ const upsertOAuthClient = (outputs) => {
 const MOVE_STARTS_WITHIN_MS = 90_000;
 
 // Asks the live release of dev for a move of made-up mails, so that a job runs while the Workers
-// are replaced. smoke:dev waits for its end. The live release can be the broken one that this deploy
-// repairs, so a move that does not start stops nothing. With another mail contract the mail object
-// refuses the job, which then waits 300 s, so such a release goes without.
+// are replaced. smoke:dev says how it ended. The live release can be the broken one that this deploy
+// repairs, so a move that does not start or end stops nothing. With another mail contract the mail
+// object refuses the job, which then waits 300 s, so such a release goes without.
 const startMove = async (agent) => {
   if (!(await sameContract(agent))) return undefined;
   const { status, stdout } = spawnSync("npm", ["run", "--silent", "start-move:dev"], {
