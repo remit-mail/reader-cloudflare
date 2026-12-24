@@ -1,6 +1,7 @@
 import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { afterEach, expect, it, vi } from "vitest";
+import { OutboxMessageStatus } from "@remit/domain-enums";
+import { afterEach, expect, inject, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import type { MailPoints } from "../../src/operator-settings-contract";
@@ -9,9 +10,11 @@ import { remember } from "../fixtures/point-in-time";
 
 const TEAM = "team.example.com";
 const AGENT = "agent.access";
+const MAILER = "mailer.access";
 const COUNT = "/api/dev/removed-mailbox-count";
 const POINTS = "/api/dev/mail-points";
 const RESTORE = "/api/dev/mail-restore";
+const LARGE_MAIL = "/api/dev/large-mail-check";
 
 const env = testEnv as unknown as Env;
 const devEnv = {
@@ -84,13 +87,13 @@ afterEach(() => {
 
 const agent = () => accessToken({ sub: "", common_name: AGENT });
 
-it("lets nobody but the agent token on dev count, find points or restore", async () => {
+it("lets nobody but the agent token on dev count, find points, restore or check a large mail", async () => {
   const others = [
     [undefined, 401],
     [await accessToken({ sub: "person", email: "operator@remit.test" }), 401],
     [await accessToken({ sub: "", common_name: "another.access" }), 403],
   ] as const;
-  for (const path of [COUNT, POINTS, RESTORE]) {
+  for (const path of [COUNT, POINTS, RESTORE, LARGE_MAIL]) {
     for (const [token, status] of others) {
       expect((await post(devEnv, path, token, {})).status).toBe(status);
     }
@@ -142,4 +145,93 @@ it("counts, and answers with the error of a mail database that it cannot read", 
   const failed = await count(devEnv, await agent());
   expect(failed.status).toBe(500);
   expect(await failed.text()).toContain("no such table: mailbox_flag");
+});
+
+it("sends a large mail once and files one copy, in memory and on dev only", async () => {
+  const { smtpPort, control } = inject("mailServers").devMaintenance;
+  const person = await personWith(MAILER);
+  const mailerEnv = { ...devEnv, AGENT_TENANT: MAILER };
+  const api = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    const response = await person.api(method, path, body);
+    if (!response.ok) throw new Error(`${method} ${path}: ${await response.text()}`);
+    return response.json();
+  };
+  const { accountId } = await api<{ accountId: string }>("POST", "/accounts", {
+    email: "agent@remit.test",
+    username: "agent",
+    password: "password",
+    imapHost: "127.0.0.1",
+    imapPort: smtpPort,
+    imapTls: false,
+    imapStartTls: false,
+    smtpEnabled: true,
+    smtpHost: "127.0.0.1",
+    smtpPort,
+    smtpTls: false,
+    smtpStartTls: false,
+  });
+  const file = Buffer.alloc(300_000, "smoke\n");
+  // Both were cut off in an earlier run: one of another run, and one that starts again.
+  const cutOff = async (outboxAttachmentId: string): Promise<string> => {
+    const { outboxMessageId } = await api<{ outboxMessageId: string }>("POST", "/outbox", {
+      accountId,
+      toAddresses: ["smoke@example.com"],
+      subject: "Large mail",
+      textBody: "Never sent.",
+    });
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const room = { maxTotalBytes: file.length, maxCount: 1, nowSeconds };
+    await person.inObject(async ({ mail, storage }) => {
+      const { accountConfigId } = person;
+      const owner = { accountConfigId, accountId, outboxMessageId, outboxAttachmentId };
+      await mail.outboxAttachment.reserve(
+        {
+          ...owner,
+          filename: "large.txt",
+          contentType: "text/plain",
+          sizeBytes: file.length,
+          storageKey: outboxAttachmentId,
+          reservationExpiresAt: nowSeconds + 60,
+        },
+        room,
+      );
+      await storage.storeOutboxAttachment({ ...owner, content: file });
+      await mail.outboxAttachment.markStored(
+        accountConfigId,
+        outboxAttachmentId,
+        file.length,
+        room,
+      );
+      await mail.outboxMessage.update(accountConfigId, outboxMessageId, {
+        status: OutboxMessageStatus.sending,
+      });
+    });
+    return outboxMessageId;
+  };
+  await cutOff("left");
+  const outboxMessageId = await cutOff("again");
+  const checked = async () =>
+    post(mailerEnv, LARGE_MAIL, await accessToken({ sub: "", common_name: MAILER }), {
+      outboxMessageId,
+    });
+
+  const refused = await checked();
+  expect(refused.status).toBe(500);
+  expect(await refused.text()).toContain("only dev checks a large mail");
+
+  await person.inObject((stores) =>
+    Object.assign((stores as unknown as { env: object }).env, { DEV_MAINTENANCE: "on" }),
+  );
+  const answer = await checked();
+  if (!answer.ok) throw new Error(await answer.text());
+  const { sent, filed } = await answer.json<{ sent: number[]; filed: number[] }>();
+  expect(sent).toHaveLength(1);
+  expect(filed).toEqual(sent);
+  expect(sent[0]).toBeGreaterThan(file.length * (4 / 3));
+
+  expect(await api("GET", "/outbox")).toMatchObject({ items: [] });
+  expect((await env.MAIL.list()).objects.filter(({ size }) => size === file.length)).toEqual([]);
+  expect(person.jobs.map(({ event }) => event.type)).toEqual(["SYNC_MAILBOXES"]);
+  vi.restoreAllMocks();
+  expect(await (await fetch(control)).json()).toMatchObject({ connections: 0 });
 });

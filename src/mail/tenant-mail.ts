@@ -78,7 +78,7 @@ import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
 import { type ConsumeReport, log, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
-import type { MailPoints } from "../operator-settings-contract";
+import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
 import { queueProducer } from "../queue/producer";
 import type {
   CalendarRefresh,
@@ -96,6 +96,7 @@ import {
   pooledConnectionScope,
   type WorkersTransport,
 } from "./imap-connect";
+import { checkLargeMail } from "./large-mail-check";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
 import { metered, meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
@@ -592,6 +593,13 @@ export class TenantMail extends DurableObject<Env> {
         lastError: NEVER_FILED,
       });
     });
+  }
+
+  /** Sends a draft to a mail server in memory, for `smoke:dev`. Only dev sets the var. */
+  async checkLargeMail(tenantId: string, outboxMessageId: string): Promise<LargeMailCheck> {
+    if (this.env.DEV_MAINTENANCE === undefined) throw new Error("only dev checks a large mail");
+    const composed = await this.compose(tenantId);
+    return checkLargeMail(composed, deriveAccountConfigId(tenantId), outboxMessageId);
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {

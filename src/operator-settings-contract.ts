@@ -77,6 +77,14 @@ export interface StepCount {
   readonly unknown: number;
 }
 
+/** What the largest mail of `smoke:dev` came to. Only dev has it. */
+export interface LargeMailCheck {
+  /** The size of each mail the server took. The mail is offered twice, so one is right. */
+  readonly sent: readonly number[];
+  /** The size of each copy for Sent. */
+  readonly filed: readonly number[];
+}
+
 export interface RemovedMailboxCount {
   readonly expected: number;
   readonly counted: number;

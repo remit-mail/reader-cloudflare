@@ -14,4 +14,6 @@ export const MAIL_RESTORE_PATH = `${API_ROOT}/dev/mail-restore`;
 
 export const REMOVED_MAILBOX_COUNT_PATH = `${API_ROOT}/dev/removed-mailbox-count`;
 
+export const LARGE_MAIL_CHECK_PATH = `${API_ROOT}/dev/large-mail-check`;
+
 export const CLIENT_ERROR_PATH = `${API_ROOT}/client-errors`;
