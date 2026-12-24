@@ -1,32 +1,26 @@
 import { CALENDAR_SECOND_DELIVERY_SECONDS } from "../api/host-limits";
 import type { JobsEnv } from "../env";
-import { type ConsumeReport, installRemitLogger } from "../log";
+import { installRemitLogger } from "../log";
 import { consumeBatch, refuseQueue } from "../queue/consume";
 import { roleOfQueue } from "../queue/routing";
+import { handOver } from "./hand-over";
 import { placeOf } from "./place";
-import { isJobsFamily, type QueuedJob, runQueuedJob } from "./run";
+import { type HandedJob, isJobsFamily, runJob } from "./run";
 
 installRemitLogger();
 
-// Cloudflare places only the `fetch` of a Worker near the data. A queue consumer runs in the western
-// US, so it hands each job to this Worker's own `fetch`. The Worker has no public address.
-const handOver = async (env: JobsEnv, job: QueuedJob): Promise<ConsumeReport> => {
-  const response = await env.SELF.fetch("https://jobs.internal/run", {
-    method: "POST",
-    body: JSON.stringify(job),
-  });
-  if (!response.ok) throw new Error(`the job run answered ${response.status}`);
-  return response.json();
-};
+// Cloudflare finds the class of the Workflow here.
+export { CalendarJob } from "./calendar-workflow";
 
 export default {
   async fetch(request: Request, env: JobsEnv, ctx: ExecutionContext): Promise<Response> {
     const place = placeOf();
-    const job = await request.json<QueuedJob>();
-    const run = runQueuedJob(env, job);
+    const job = await request.json<HandedJob>();
+    const run = runJob(env, job);
     // A consumer that ended early is gone after 30 s, as long as a feed may hang. This gives the run
-    // up to 30 s more, so it can still store what it read.
-    if (job.family === "calendar") ctx.waitUntil(run);
+    // up to 30 s more, so it can still store what it read. A Workflow waits for its run, which must be
+    // over before the next try starts.
+    if (job.kind === "Queued" && job.family === "calendar") ctx.waitUntil(run);
     return Response.json({ ...(await run), place: place.seen });
   },
 

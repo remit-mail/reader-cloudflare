@@ -15,7 +15,7 @@ import { mailContract } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
 import { migrateDurableObject } from "../../src/db/durable-migrate";
 import type { Env, JobsEnv } from "../../src/env";
-import { runQueuedJob } from "../../src/jobs/run";
+import { runJob } from "../../src/jobs/run";
 import { SEARCH_FILL_KEY, SEARCH_LAYOUT } from "../../src/mail/search-fill";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { envelopeOf, type QueueEnvelope } from "../../src/queue/routing";
@@ -171,7 +171,7 @@ it.each(["AppWorker", "JobsWorker"] as const)(
     const deliver = (envelope: QueueEnvelope) =>
       worker === "AppWorker"
         ? mail.inObject((_, object) => object.consume("fanout", envelope, 1, mailContract))
-        : runQueuedJob(env as unknown as JobsEnv, {
+        : runJob(env as unknown as JobsEnv, {
             kind: "Queued",
             family: "fanout",
             envelope,
