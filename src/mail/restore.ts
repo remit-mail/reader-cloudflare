@@ -1,8 +1,9 @@
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { OutboxMessageStatus } from "@remit/domain-enums";
 import { outboxMessages, threadMessages } from "@remit/drizzle-sqlite-schema";
+import { PASSWORD_NEEDED_TO_SEND } from "@remit/mailbox-service/account-credentials";
 import { buildOutboxAttachmentKey, type StorageService } from "@remit/storage-service";
-import { inArray, max, sql } from "drizzle-orm";
+import { and, eq, inArray, max, or, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import type { MailPoint, MailPoints } from "../operator-settings-contract";
 
@@ -185,7 +186,14 @@ export const stopWaitingMails = async (
         updatedAt: sql`max(${outboxMessages.updatedAt} + 1, ${Date.now()})`,
       })
       .where(
-        inArray(outboxMessages.status, [OutboxMessageStatus.queued, OutboxMessageStatus.sending]),
+        or(
+          inArray(outboxMessages.status, [OutboxMessageStatus.queued, OutboxMessageStatus.sending]),
+          // Saving a password sends these.
+          and(
+            eq(outboxMessages.status, OutboxMessageStatus.blocked),
+            eq(outboxMessages.lastError, PASSWORD_NEEDED_TO_SEND),
+          ),
+        ),
       )
       .returning({ outboxMessageId: outboxMessages.outboxMessageId })
       .all();
