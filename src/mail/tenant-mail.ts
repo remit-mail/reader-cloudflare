@@ -763,6 +763,7 @@ export class TenantMail extends DurableObject<Env> {
       mailTransports: { imap: transport, smtp: workersSmtpSocket },
       classificationDefault: classificationDefaultStore(this.env, tenantId),
       spamPipeline: this.spamPipeline,
+      providers: apiConfig.providers,
       queues: {
         sync: queueProducer<"Fifo", EventOn<"sync">>("Fifo", this.env, tenantId),
         accountFanout: this.accountFanout(tenantId),
