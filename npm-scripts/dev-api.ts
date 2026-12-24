@@ -38,7 +38,7 @@ export const accessHeaders = (target: Target): Record<string, string> => ({
   "CF-Access-Client-Secret": target.clientSecret,
 });
 
-interface Outcome<T> {
+export interface Outcome<T> {
   readonly data?: T;
   readonly error?: unknown;
   readonly response?: Response;
