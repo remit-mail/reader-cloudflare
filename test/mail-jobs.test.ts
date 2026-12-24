@@ -1,23 +1,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAIL_JOBS, MAIL_SERVER_FAMILIES, SEND_FAMILY, STAGES } from "../npm-scripts/stages.mjs";
 import {
+  MAIL_JOBS,
+  MAIL_SERVER_FAMILIES,
+  PAUSED_FAMILIES,
+  SEND_FAMILY,
+  STAGES,
+} from "../npm-scripts/stages.mjs";
+import {
+  JOBS_WRANGLER_CONFIG,
   readJsonc,
+  renderJobsWrangler,
   renderSyncWrangler,
   renderWrangler,
   SYNC_WRANGLER_CONFIG,
   WRANGLER_CONFIG,
 } from "../npm-scripts/wrangler-config.mjs";
 
-const families = [...MAIL_SERVER_FAMILIES, "fanout", "dlq"];
 const outputs = {
   worker_name: "app",
-  queues: Object.fromEntries(families.map((family) => [family, `app-${family}`])),
+  queues: Object.fromEntries(PAUSED_FAMILIES.map((family) => [family, `app-${family}`])),
 };
 const config = { operator_emails: [] };
 
-const render = (mailJobs: string) => {
-  const settings = { ...STAGES.prod, mailJobs };
+const render = (mailJobs: string, jobsQueues: string[] = []) => {
+  const settings = { ...STAGES.prod, mailJobs, jobsQueues };
   const app = renderWrangler(readJsonc(WRANGLER_CONFIG), outputs, config, "prod", settings);
   const sync = renderSyncWrangler(
     readJsonc(SYNC_WRANGLER_CONFIG),
@@ -26,9 +33,21 @@ const render = (mailJobs: string) => {
     "prod",
     settings,
   );
+  const jobs = renderJobsWrangler(
+    readJsonc(JOBS_WRANGLER_CONFIG),
+    outputs,
+    config,
+    "prod",
+    settings,
+  );
   const consumed = (rendered: { queues: { consumers: { queue: string }[] } }) =>
     rendered.queues.consumers.map(({ queue }) => queue);
-  return { app: consumed(app), sync: consumed(sync), crons: app.triggers.crons };
+  return {
+    app: consumed(app),
+    sync: consumed(sync),
+    jobs: consumed(jobs),
+    crons: app.triggers.crons,
+  };
 };
 
 const mail = MAIL_SERVER_FAMILIES.map((family: string) => `app-${family}`);
@@ -52,4 +71,26 @@ for (const mailJobs of MAIL_JOBS as (keyof typeof expected)[]) {
 
 test("a mailJobs nobody knows never renders a config without consumers", () => {
   assert.throws(() => render("SyncWorkr"), /unknown mailJobs/);
+});
+
+test("a queue on the list of the jobs Worker leaves the app Worker", () => {
+  const { app, jobs } = render("SyncWorker", ["fanout"]);
+  assert.deepEqual({ app, jobs }, { app: [send, "app-dlq"], jobs: ["app-fanout"] });
+  assert.deepEqual(render("SyncWorker").jobs, []);
+});
+
+test("a queue that the jobs Worker can't take never loses its consumer", () => {
+  assert.throws(() => render("SyncWorker", ["smtp"]), /can't consume every queue of smtp/);
+});
+
+test("the jobs Worker calls itself and has no public address", () => {
+  const { name, services, workers_dev, preview_urls, ...rendered } = renderJobsWrangler(
+    readJsonc(JOBS_WRANGLER_CONFIG),
+    outputs,
+    config,
+    "prod",
+  );
+  assert.deepEqual(services, [{ binding: "SELF", service: name }]);
+  assert.deepEqual({ workers_dev, preview_urls }, { workers_dev: false, preview_urls: false });
+  assert.equal("routes" in rendered || "route" in rendered, false);
 });

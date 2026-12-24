@@ -1,10 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import {
-  type AccountPurgeContext,
-  processAccountExportEvent,
-  processAccountFanoutEvent,
-  processAccountPurgeEvent,
-} from "@remit/account-worker/process";
+import { type AccountPurgeContext, processAccountFanoutEvent } from "@remit/account-worker/process";
 import { createClient } from "@remit/api-http-client/client/index.js";
 import type { UpdateUserSettingsInput, UserSettingsResponse } from "@remit/api-openapi-types";
 import type { RemitClient } from "@remit/backend/client";
@@ -92,6 +87,7 @@ import { MAIL_QUERY } from "../removed-mailboxes/count";
 import { type MailboxFolders, unlistedIn } from "../unlisted-mails";
 import { waitingFlagChanges } from "../waiting-flag-changes";
 import { purgeContext } from "./account-purge";
+import { runFanoutJob } from "./fanout-jobs";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
 import { checkLargeMail } from "./large-mail-check";
 import { reportedJob, runMailJob, UnservedEventError } from "./mail-jobs";
@@ -99,7 +95,7 @@ import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from ".
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
 import { meteredPool, readingPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
-import { clientDeps, mailQueues } from "./remit-client";
+import { clientDeps, clientQueues } from "./remit-client";
 import {
   armRestore,
   checkRestore,
@@ -126,23 +122,13 @@ interface Composed {
   readonly purge: AccountPurgeContext;
 }
 
-const consumeFanout = (event: ReaderEvent, composed: Composed): Promise<void> => {
-  switch (event.type) {
-    case "OrganizeJob":
-    case "SenderCategoryBackApply":
-    case "SenderNeverSpamBackApply":
-      return processAccountFanoutEvent(event, { client: composed.client });
-    case "AccountExport":
-      return processAccountExportEvent(event, { client: composed.client });
-    case "AccountDelete":
-    case "FinalizeAccountDelete":
-    case "AccountDataPurge":
-    case "FinalizeAccountDataPurge":
-      return processAccountPurgeEvent(event, composed.purge);
-    default:
-      throw new UnservedEventError("fanout", event.type);
-  }
-};
+// The caller comes from a release with another contract, or the database went back since its
+// first call. Nothing was done.
+type Refusal = { readonly state: "OtherRelease" } | { readonly state: "PutBack" };
+
+export type WipeAnswer = { readonly state: "Wiped" } | Refusal;
+
+export type SearchWaitAnswer = { readonly state: "Kept" | "Free" } | Refusal;
 
 const consumeSmtp = (
   event: ReaderEvent,
@@ -463,13 +449,39 @@ export class TenantMail extends DurableObject<Env> {
 
   /** Runs SQL for the mail port, unless the caller has another contract or began before a restore. */
   async mailSql(units: MailUnit[], caller: MailCaller): Promise<MailAnswer> {
-    if (caller.contract !== mailContract) return { state: "OtherRelease" };
-    await this.settleRestore(caller.tenantId);
-    const restored = restoredOf(this.ctx.storage);
-    if (caller.restore !== undefined && caller.restore !== (restored?.attempt ?? null)) {
-      return { state: "PutBack" };
-    }
-    return { state: "Done", units: runMailUnits(this.ctx.storage, units), restored };
+    const refusal = await this.refusalOf(caller);
+    if (refusal !== undefined) return refusal;
+    const { storage } = this.ctx;
+    return { state: "Done", units: runMailUnits(storage, units), restored: restoredOf(storage) };
+  }
+
+  /** Empties this database, for the job that deletes a Remit account. */
+  async wipe(caller: MailCaller): Promise<WipeAnswer> {
+    const refusal = await this.refusalOf(caller);
+    if (refusal !== undefined) return refusal;
+    await this.erase();
+    return { state: "Wiped" };
+  }
+
+  /** Keeps a job that needs a full search index until it is filled. Its caller then drops the job. */
+  async keepUntilSearchable(
+    envelope: QueueEnvelope,
+    caller: MailCaller,
+  ): Promise<SearchWaitAnswer> {
+    const refusal = await this.refusalOf(caller);
+    if (refusal !== undefined) return refusal;
+    return { state: waitsForSearchFill(this.ctx.storage, envelope) ? "Kept" : "Free" };
+  }
+
+  private async refusalOf({
+    contract,
+    tenantId,
+    restore,
+  }: MailCaller): Promise<Refusal | undefined> {
+    if (contract !== mailContract) return { state: "OtherRelease" };
+    await this.settleRestore(tenantId);
+    const last = lastRestoreOf(this.ctx.storage) ?? null;
+    return restore === undefined || restore === last ? undefined : { state: "PutBack" };
   }
 
   failFolderCreate(accountId: string, mailboxId: string): Promise<void> {
@@ -632,7 +644,7 @@ export class TenantMail extends DurableObject<Env> {
     if (family === "fanout") {
       const composed = await this.compose(tenantId);
       if (waitsForSearchFill(this.ctx.storage, envelope)) return;
-      return consumeFanout(event, composed);
+      return runFanoutJob(event, composed.purge);
     }
     if (family === "smtp") {
       const { send } = await this.compose(tenantId);
@@ -643,7 +655,7 @@ export class TenantMail extends DurableObject<Env> {
     return runMailJob(family, event, (await this.compose(tenantId)).process, attempts);
   }
 
-  private wipe(): Promise<void> {
+  private erase(): Promise<void> {
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.ctx.storage.deleteAll();
       await this.prepare();
@@ -684,12 +696,8 @@ export class TenantMail extends DurableObject<Env> {
         this.spamPipeline,
       ),
       queues: {
-        ...mailQueues(this.env, tenantId),
+        ...clientQueues(this.env, tenantId, () => lastRestoreOf(this.ctx.storage)),
         accountFanout: this.accountFanout(tenantId),
-        smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", this.env, tenantId, () =>
-          lastRestoreOf(this.ctx.storage),
-        ),
-        body: queueProducer<"Standard", EventOn<"body">>("Standard", this.env, tenantId),
       },
     });
     this.composed = {
@@ -697,7 +705,7 @@ export class TenantMail extends DurableObject<Env> {
       client,
       process: processContext(this.env, tenantId, client, jobPool),
       send: sendContext(this.env, tenantId, this.mail, client),
-      purge: purgeContext(this.env, tenantId, client, this.stores, () => this.wipe()),
+      purge: purgeContext(this.env, tenantId, client, this.stores, () => this.erase()),
     };
     return this.composed;
   }

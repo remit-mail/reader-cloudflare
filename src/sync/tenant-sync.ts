@@ -1,21 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
 import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
-import { composeSqliteRepositories } from "@remit/drizzle-service";
 import type { ProcessContext } from "@remit/imap-worker/process";
-import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
-import { r2Storage } from "../api/storage";
 import { mailContract } from "../commit";
-import { openAppStore } from "../db/client";
 import type { SyncEnv } from "../env";
 import { OtherReleaseError } from "../error-kind";
 import type { ConsumeReport } from "../log";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "../mail/imap-connect";
 import { reportedJob, runMailJob } from "../mail/mail-jobs";
-import { MemoryMailboxLock, type TenantRepositories } from "../mail/memory-mailbox-lock";
 import { meteredPool } from "../mail/pool";
 import { processContext } from "../mail/process-context";
 import { clientDeps, mailQueues, syncClient } from "../mail/remit-client";
-import { keepingDraftFiles, undoableSince } from "../mail/restore";
 import {
   type MailCall,
   mailCaller,
@@ -23,7 +17,7 @@ import {
   readPastCache,
   runOverMail,
 } from "../mail-port/mail-call";
-import { openMailStore } from "../mail-port/mail-store";
+import { openRepositories } from "../mail-port/repositories";
 import type { JobFamily, QueueEnvelope } from "../queue/routing";
 import { nearTenantSync, tenantMail } from "../stubs";
 
@@ -85,16 +79,7 @@ export class TenantSync extends DurableObject<SyncEnv> {
       contract: mailContract,
       stop: () => ctx.abort("the mail database was put back"),
     });
-    const mail = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);
-    const app = openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS);
-    // The job that files a sent mail deletes its draft files, which an undo may still need.
-    const storage = keepingDraftFiles(r2Storage(env.MAIL, env.PUBLIC_ORIGIN), env.MAIL, () =>
-      undoableSince(restored()),
-    );
-    const repositories: TenantRepositories = {
-      ...composeSqliteRepositories({ app, mail, search: mail }, { storage }),
-      mailboxLock: new MemoryMailboxLock(),
-    };
+    const { repositories, storage } = openRepositories(env, call, restored);
     const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
     const client = syncClient(
       clientDeps(env, tenantId, repositories, storage, transport, pool, this.spamPipeline),

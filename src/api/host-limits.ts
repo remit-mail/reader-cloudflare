@@ -34,6 +34,12 @@ export const CONSUMER_SETTINGS = {
   fanout: { maxBatchSize: 10, maxBatchTimeoutSeconds: 0, maxConcurrency: "Auto" },
 } as const satisfies Record<QueueFamily, ConsumerSettings>;
 
+// A job over the mail port takes far longer than one in the tenant object, and all jobs of a batch
+// share the 15 minutes of one consumer. So the jobs Worker takes one job at a time.
+export const JOBS_CONSUMER_SETTINGS = {
+  fanout: { maxBatchSize: 1, maxBatchTimeoutSeconds: 0, maxConcurrency: "Auto" },
+} as const satisfies Partial<Record<QueueFamily, ConsumerSettings>>;
+
 // One request for the text of a mail, or for a draft that quotes it, shares the isolate's 128 MB with
 // the sync and send jobs of its tenant.
 export const TEXT_MEMORY_BYTES = 12 * 1024 * 1024;

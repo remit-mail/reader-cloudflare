@@ -225,12 +225,13 @@ const SEND_QUEUE = "reader-cloudflare-smtp";
 const release = (from: MailWorker, to: MailWorker): Promise<void> => {
   const queues = async (path: string): Promise<string[]> =>
     (await fetch(`${harness}/queues/${path}`)).json();
+  const consumedBy = (worker: MailWorker) => (to === worker ? ["reader-cloudflare-sync"] : []);
   return releaseWorkers({
-    mailJobs: to,
     queues: ["reader-cloudflare-sync", SEND_QUEUE],
     sendQueue: SEND_QUEUE,
-    app: { name: "AppWorker", config: "app" },
-    sync: { name: "SyncWorker", config: "sync" },
+    app: { name: "AppWorker", config: "app", consumes: [SEND_QUEUE, ...consumedBy("AppWorker")] },
+    sync: { name: "SyncWorker", config: "sync", consumes: consumedBy("SyncWorker") },
+    jobs: { name: "JobsWorker", config: "jobs", consumes: [] },
     run: async ([command, action, queue]: string[]) => {
       if (command === "deploy") await switchTo(to);
       if (action === "pause-delivery") await queues(`pause?queue=${queue}`);

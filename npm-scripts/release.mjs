@@ -27,19 +27,21 @@ const pauseSends = async ({ sendQueue, pause, resume, queueState, wait }) => {
     await wait(RUN_BETWEEN_PAUSES_MS);
   }
   throw new SendUnderWay(
-    `deploy: NOT STARTED. ${sendQueue} still holds a send after about five minutes, and a reset now would leave that mail at "May have been sent". Both mail Workers still run the old release and the mail queues run. Cloudflare ends a delivery after 15 minutes and the queue gives up after its last try, so run npm run builds:retry later. When that fails too, npm run logs -- 60 shows what the send waits for.`,
+    `deploy: NOT STARTED. ${sendQueue} still holds a send after about five minutes, and a reset now would leave that mail at "May have been sent". Every Worker still runs the old release and the queues run. Cloudflare ends a delivery after 15 minutes and the queue gives up after its last try, so run npm run builds:retry later. When that fails too, npm run logs -- 60 shows what the send waits for.`,
   );
 };
 
-// Deploys both Workers in the order of issue #283. The mail queues stand still until the
-// new release answers, so no job starts while the Workers differ. Every step can be
-// repeated, so the next deploy finishes one that stopped.
+// Deploys the three Workers. A release that keeps the mail contract pauses nothing. For any other,
+// the queues stand still until the new release answers, so no job starts while the Workers differ.
+// Every step can be repeated, so the next deploy finishes one that stopped.
+//
+// `queues` are the queues that can stand still, and `consumes` of a Worker is what its config takes.
 export const releaseWorkers = async ({
-  mailJobs,
   queues,
   sendQueue,
   app,
   sync,
+  jobs,
   run,
   output,
   queueState,
@@ -47,21 +49,40 @@ export const releaseWorkers = async ({
   awaitRelease,
   sameContract,
 }) => {
-  const mailWorker = { AppWorker: app.name, SyncWorker: sync.name }[mailJobs];
-  // Only the app Worker sends, so the send queue never changes hands.
-  const consumerOf = (queue) => (queue === sendQueue && mailWorker ? app.name : mailWorker);
+  const workers = [sync, jobs, app];
+  const consumerOf = (queue) => workers.find(({ consumes }) => consumes.includes(queue))?.name;
   const others = queues.filter((queue) => queue !== sendQueue);
   const onQueues = (...args) => ["queues", ...args, "--config", app.config];
   const pause = (queue) => run(onQueues("pause-delivery", queue));
   const resume = (queue) => run(onQueues("resume-delivery", queue));
+  const deploy = ({ config }) => run(["deploy", "--config", config]);
   const consumersOf = async (queue) =>
-    JSON.parse(await output(onQueues("consumer", "worker", "list", queue, "--json")));
+    JSON.parse(await output(onQueues("consumer", "worker", "list", queue, "--json"))).map(
+      ({ service, script = service }) => script,
+    );
+  // `wrangler deploy` adds a consumer and never removes one, and a queue takes only one.
+  const freeFromOthers = async (queue) => {
+    for (const script of await consumersOf(queue)) {
+      if (script !== consumerOf(queue))
+        await run(onQueues("consumer", "worker", "remove", queue, script));
+    }
+  };
 
   const states = await Promise.all(queues.map(queueState));
   if (states.every(({ paused }) => !paused) && (await sameContract())) {
-    // The sync Worker goes first: its jobs may meet an older app Worker, and never the reverse.
-    await run(["deploy", "--config", sync.config]);
-    await run(["deploy", "--config", app.config]);
+    // The app Worker goes last: a new job may meet an older tenant object, and never the reverse.
+    // A queue that changes Workers has no consumer from right before the deploy of its new one.
+    for (const worker of workers) {
+      try {
+        for (const queue of worker.consumes) await freeFromOthers(queue);
+        await deploy(worker);
+      } catch (error) {
+        console.error(
+          `deploy: STOPPED at ${worker.name}. No queue is paused. A queue that moves to this Worker can be without a consumer, and its jobs then wait until a deploy finishes: ${worker.consumes.join(", ") || "none"}. Merge a fix or run npm run builds:retry.`,
+        );
+        throw error;
+      }
+    }
     return;
   }
 
@@ -73,21 +94,14 @@ export const releaseWorkers = async ({
       await pauseSends({ sendQueue, pause, resume, queueState, wait });
     }
     for (const queue of [sendQueue, ...others]) await pause(queue);
-    // `wrangler deploy` adds a consumer and never removes one, and a queue takes only one.
-    for (const queue of queues) {
-      for (const { service, script = service } of await consumersOf(queue)) {
-        if (script !== consumerOf(queue))
-          await run(onQueues("consumer", "worker", "remove", queue, script));
-      }
-    }
-    await run(["deploy", "--config", app.config]);
-    await run(["deploy", "--config", sync.config]);
+    for (const queue of queues) await freeFromOthers(queue);
+    for (const worker of [app, sync, jobs]) await deploy(worker);
     await awaitRelease();
     for (const queue of [...others, sendQueue]) await resume(queue);
   } catch (error) {
     if (error instanceof SendUnderWay) throw error;
     console.error(
-      `deploy: STOPPED, AND MAIL MAY STAND STILL. These queues can still be paused: ${queues.join(", ")}. Mail waits in them until a deploy finishes, and a queue drops what it holds longer than its retention period. Merge a fix or run npm run builds:retry. Do not revert to a release whose deploy has no release.mjs: it would leave them paused and still turn green.`,
+      `deploy: STOPPED, AND MAIL MAY STAND STILL. These queues can still be paused: ${queues.join(", ")}. Mail waits in them until a deploy finishes, and a queue drops what it holds longer than its retention period. Merge a fix or run npm run builds:retry. Do not revert to a release whose deploy has no release.mjs, or one that knows fewer queues: it would leave them paused and still turn green.`,
     );
     throw error;
   }
