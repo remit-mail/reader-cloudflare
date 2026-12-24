@@ -43,9 +43,11 @@ const subscribed = async () =>
 it("refuses a calendar over the largest feed, when it is added and when it is refreshed", async () => {
   const refused = await subscribe("large");
   expect(refused.status).toBe(400);
-  expect((await refused.json<{ message: string }>()).message).toBe(
-    `the calendar was not created: ${TOO_LARGE}`,
-  );
+  expect(await refused.json()).toMatchObject({
+    code: "subscription_too_large",
+    message: `the calendar was not created: ${TOO_LARGE}`,
+    details: { maxMegabytes: "2" },
+  });
   expect((await subscribe("grown")).status).toBe(200);
   expect((await subscribed()).map(({ subscriptionError }) => subscriptionError)).toEqual([""]);
 
