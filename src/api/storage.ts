@@ -110,7 +110,7 @@ const storeStream = async (
 };
 
 // One put, because only that keeps a file that is there already. Nothing is stored
-// when the stream fails, or ends at another length than it came with.
+// when the stream fails or ends early.
 const storeSizedStream = async (
   bucket: R2Bucket,
   key: string,
