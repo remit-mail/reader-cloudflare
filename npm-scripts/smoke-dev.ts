@@ -8,7 +8,6 @@ import {
   calendarOperationsListCalendars,
   configOperationsGetConfig,
   outboxAttachmentOperationsCompleteOutboxAttachment,
-  outboxDetailOperationsDeleteOutboxMessage,
   outboxDetailOperationsMintOutboxAttachment,
   outboxDetailOperationsUpdateOutboxMessage,
   outboxOperationsCreateOutboxMessage,
@@ -29,6 +28,7 @@ import {
 } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
+import { checkLargeMail } from "./smoke-large-mail.ts";
 import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
 import { checkRemovedMailboxCount } from "./smoke-removed-mailboxes.ts";
@@ -37,7 +37,9 @@ const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const SMOKE_SUBJECT = "MCP smoke ";
 // One mail may carry 25 MiB of files, and a From change holds one file in memory at a time.
-const LARGE_FILE = Buffer.alloc(24 * 1024 * 1024, "smoke\n");
+// Not the prefix the smoke cleans up by: a mail that a cut-off check left can't be deleted.
+const LARGE_MAIL_SUBJECT = "Large mail smoke";
+const LARGE_FILE = Buffer.alloc(25 * 1024 * 1024, "smoke\n");
 
 // fetch overwrites Sec-Fetch-Mode with its own mode (cors), so a real
 // navigation goes through node:http. Like redirect: "manual", get never follows.
@@ -268,8 +270,8 @@ const large = await must(
     body: {
       accountId: movedFrom,
       toAddresses: ["smoke@example.com"],
-      subject: `${SMOKE_SUBJECT}large file`,
-      textBody: "Never sent.\n",
+      subject: LARGE_MAIL_SUBJECT,
+      textBody: "Never sent.",
     },
   }),
 );
@@ -312,10 +314,7 @@ check(
     LARGE_FILE.equals(Buffer.from(await kept.arrayBuffer())),
   `the file at the new id answered ${kept.status}, or holds other bytes`,
 );
-await succeeds(
-  "delete the moved draft",
-  outboxDetailOperationsDeleteOutboxMessage({ path: { outboxMessageId: moved.outboxMessageId } }),
-);
+await checkLargeMail(target, moved.outboxMessageId, LARGE_FILE.length);
 await succeeds(
   "remove the account the draft moved from",
   accountDetailOperationsDeleteAccount({ path: { accountId: movedFrom } }),

@@ -1,21 +1,29 @@
 import { z } from "zod";
 import { requireServiceTenant } from "./access";
-import { MAIL_POINTS_PATH, MAIL_RESTORE_PATH, REMOVED_MAILBOX_COUNT_PATH } from "./api/paths";
+import {
+  LARGE_MAIL_CHECK_PATH,
+  MAIL_POINTS_PATH,
+  MAIL_RESTORE_PATH,
+  REMOVED_MAILBOX_COUNT_PATH,
+} from "./api/paths";
 import type { Env } from "./env";
 import { apiError, notFound, unauthorized } from "./http";
 import { log } from "./log";
 import { findMailPoints, restoreMail } from "./mail-restore";
 import { countRemovedMailboxes } from "./removed-mailboxes/count";
+import { tenantMail } from "./stubs";
 
 const PATHS: ReadonlySet<string> = new Set([
   MAIL_POINTS_PATH,
   MAIL_RESTORE_PATH,
   REMOVED_MAILBOX_COUNT_PATH,
+  LARGE_MAIL_CHECK_PATH,
 ]);
 
 export const isDevMaintenancePath = (path: string): boolean => PATHS.has(path);
 
 const pointsBody = z.object({ time: z.string().max(100) });
+const largeMailBody = z.object({ outboxMessageId: z.string().max(100) });
 const restoreBody = z.object({ bookmark: z.string().max(100) });
 
 const answer = (result: { readonly ok: boolean; readonly message?: string }): Response =>
@@ -25,7 +33,7 @@ const answer = (result: { readonly ok: boolean; readonly message?: string }): Re
 
 /**
  * What an operator does on /admin, for the agent service token on dev: that token
- * is no person there. It restores its own mail database only.
+ * is no person there. It works on its own mail database only.
  */
 export const serveDevMaintenance = async (
   request: Request,
@@ -48,6 +56,13 @@ export const serveDevMaintenance = async (
     const body = pointsBody.safeParse(sent);
     if (!body.success) return apiError(400, "InvalidRequest", "Send the time to look around");
     return answer(await findMailPoints(env, tenantId, body.data.time));
+  }
+  if (path === LARGE_MAIL_CHECK_PATH) {
+    const body = largeMailBody.safeParse(sent);
+    if (!body.success) return apiError(400, "InvalidRequest", "Send the id of the draft");
+    return Response.json(
+      await tenantMail(env, tenantId).checkLargeMail(tenantId, body.data.outboxMessageId),
+    );
   }
   const body = restoreBody.safeParse(sent);
   if (!body.success) return apiError(400, "InvalidRequest", "Send the bookmark to go back to");
