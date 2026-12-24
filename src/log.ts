@@ -84,13 +84,22 @@ interface QueueFailure {
   readonly error: string;
 }
 
+export interface MailCost {
+  mailCalls: number;
+  slowestMailCallMs: number;
+}
+
+// A job inside the tenant object reaches the mail rows without a call.
+export const noMailCalls = (): MailCost => ({ mailCalls: 0, slowestMailCallMs: 0 });
+
+interface ConsumeCost extends Readonly<MailCost> {
+  readonly poolWaitMs: number;
+  readonly d1Queries: number;
+}
+
 export type ConsumeReport =
-  | { readonly outcome: "Acked"; readonly poolWaitMs: number; readonly d1Queries: number }
-  | ({
-      readonly outcome: "Retried";
-      readonly poolWaitMs: number;
-      readonly d1Queries: number;
-    } & QueueFailure);
+  | ({ readonly outcome: "Acked" } & ConsumeCost)
+  | ({ readonly outcome: "Retried" } & ConsumeCost & QueueFailure);
 
 export type QueueConsume =
   | (QueueConsumeBase & ConsumeReport)

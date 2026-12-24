@@ -1,24 +1,32 @@
 export const PROD = "prod";
 export const DEV = "dev";
 
-// codeUpdate is when a running Durable Object takes new code. Dev resets at once,
-// so the smoke test meets the new code; prod lets mail work in flight finish first.
+// mailJobs names the Worker that consumes the sync, body and mutation queues. The app
+// Worker always consumes the smtp queue, so only one Worker ever sends. Dev holds test
+// data only, so None: nothing consumes the four queues and nothing ticks.
+//
+// codeUpdate is when a running tenant object takes new code. Dev resets at once, so the
+// smoke test meets the new code. Prod lets a request finish first: a caller that loses the
+// answer to a send may repeat it, and the mail goes out twice.
 export const STAGES = {
   [DEV]: {
-    mailSync: false,
+    mailJobs: "None",
     captureLoginMail: true,
     devMaintenance: true,
     codeUpdate: { mode: "immediate" },
   },
   [PROD]: {
-    mailSync: true,
+    mailJobs: "SyncWorker",
     captureLoginMail: false,
     devMaintenance: false,
     codeUpdate: { mode: "deferred" },
   },
 };
 
-export const MAIL_SERVER_FAMILIES = ["sync", "body", "mutation", "smtp"];
+export const MAIL_JOBS = ["None", "AppWorker", "SyncWorker"];
+
+export const SEND_FAMILY = "smtp";
+export const MAIL_SERVER_FAMILIES = ["sync", "body", "mutation", SEND_FAMILY];
 
 export const parseStage = (value = PROD) => {
   if (Object.hasOwn(STAGES, value)) return value;

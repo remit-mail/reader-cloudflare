@@ -1,12 +1,29 @@
 import { CONSUMER_SETTINGS, CPU_MS_PER_INVOCATION } from "../src/api/host-limits.ts";
 import { DEAD_LETTER_SUFFIX, MAX_RETRIES, queueFamilyOf } from "../src/queue/routing.ts";
-import { readJsonc, WRANGLER_CONFIG } from "./wrangler-config.mjs";
+import { MAIL_SERVER_FAMILIES, SEND_FAMILY } from "./stages.mjs";
+import { readJsonc, SYNC_WRANGLER_CONFIG, WRANGLER_CONFIG } from "./wrangler-config.mjs";
 
 const config = readJsonc(WRANGLER_CONFIG);
 const families = [...Object.keys(MAX_RETRIES), DEAD_LETTER_SUFFIX];
+const sync = readJsonc(SYNC_WRANGLER_CONFIG);
+const consumersOf = (scope) => scope.queues?.consumers ?? [];
+const staysInApp = ({ queue }) => {
+  const family = queueFamilyOf(queue);
+  return family === SEND_FAMILY || !MAIL_SERVER_FAMILIES.includes(family);
+};
+// Each scope is what one deployment consumes, over both Workers.
 const scopes = [
-  ["top level", config],
-  ...Object.entries(config.env ?? {}).map(([name, scope]) => [`env.${name}`, scope]),
+  ["top level", config, consumersOf(config)],
+  [
+    "the sync Worker",
+    { limits: sync.limits, ratelimits: config.ratelimits },
+    [...consumersOf(config).filter(staysInApp), ...consumersOf(sync)],
+  ],
+  ...Object.entries(config.env ?? {}).map(([name, scope]) => [
+    `env.${name}`,
+    scope,
+    [...consumersOf(scope), ...consumersOf(sync.env[name] ?? {})],
+  ]),
 ];
 
 const rateLimitNames = (config.ratelimits ?? [])
@@ -15,7 +32,7 @@ const rateLimitNames = (config.ratelimits ?? [])
   .join(", ");
 const problems = [];
 const checked = new Set();
-for (const [scope, { queues, limits, ratelimits }] of scopes) {
+for (const [scope, { limits, ratelimits }, consumed] of scopes) {
   const rateLimits = (ratelimits ?? [])
     .map((entry) => entry.name)
     .sort()
@@ -31,9 +48,10 @@ for (const [scope, { queues, limits, ratelimits }] of scopes) {
       `${scope}: limits.cpu_ms is ${cpuMs}, CPU_MS_PER_INVOCATION in src/api/host-limits.ts is ${CPU_MS_PER_INVOCATION}`,
     );
   }
-  const consumers = new Map(
-    (queues?.consumers ?? []).map((entry) => [queueFamilyOf(entry.queue), entry]),
-  );
+  const consumers = new Map(consumed.map((entry) => [queueFamilyOf(entry.queue), entry]));
+  if (consumers.size !== consumed.length) {
+    problems.push(`${scope}: a queue has more than one consumer`);
+  }
   const deadLetter = consumers.get(DEAD_LETTER_SUFFIX)?.queue;
   if (deadLetter === undefined)
     problems.push(`${scope}: no consumer for a *-${DEAD_LETTER_SUFFIX} queue`);

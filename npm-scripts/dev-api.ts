@@ -97,6 +97,6 @@ export const connect = async (): Promise<Target> => {
     const waitMs = Math.min(READY_FIRST_WAIT_MS * 2 ** retry, READY_MAX_WAIT_MS);
     await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
-  console.log(`dev serves ${expectedCommit ?? "the API"}`);
+  console.log(`the deploy serves ${expectedCommit ?? "the API"}`);
   return target;
 };

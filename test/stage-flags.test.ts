@@ -21,3 +21,7 @@ it("refuses to render dev maintenance for prod", (t) => {
   Object.assign(STAGES[PROD], { devMaintenance: true });
   assert.throws(() => render(PROD), /must stay off for prod/);
 });
+
+it("lets a request finish before prod's tenant object takes new code", () => {
+  assert.deepEqual(render(PROD).durable_objects.code_update_strategy, { mode: "deferred" });
+});

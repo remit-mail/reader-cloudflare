@@ -1,63 +1,67 @@
 # Observability
 
-Account `<account-id>`, Worker `reader-cloudflare`, the default `project` in `deploy.config.json`; another deployment substitutes its own account id and project name.
+Account `<account-id>`. Two Workers log mail work: the app Worker `reader-cloudflare`, named after the default `project` in `deploy.config.json`, which also sends, and the sync Worker `reader-cloudflare-sync`, which runs the jobs of the sync, body and mutation queues. Another deployment substitutes its own account id and project name. `AGENTS.md`, "Where mail jobs run, and how to go back", says which Worker runs those jobs, how to change that, and what to do when a stopped deploy leaves the queues paused.
 
 ## Dashboard paths
 
 | What                                                                                                                             | Path                                                                                                |
 | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Worker metrics: requests, errors, CPU time, wall time percentiles                                                                | Workers & Pages / reader-cloudflare / Metrics                                                       |
-| Workers Logs, query builder, saved queries                                                                                       | Workers & Pages / reader-cloudflare / Observability                                                 |
-| Grouped Worker failures                                                                                                          | Workers & Pages / reader-cloudflare / Observability / Issues                                        |
-| Durable Objects                                                                                                                  | Workers & Pages / Durable Objects / TenantMailV3 / Metrics                                          |
+| Sync Worker metrics, for the mail jobs                                                                                           | Workers & Pages / reader-cloudflare-sync / Metrics                                                  |
+| Workers Logs, query builder, saved queries, over both Workers                                                                    | Workers & Pages / Observability                                                                     |
+| Grouped Worker failures                                                                                                          | Workers & Pages / reader-cloudflare, and reader-cloudflare-sync / Observability / Issues            |
+| Durable Objects                                                                                                                  | Workers & Pages / Durable Objects / TenantMailV3, and TenantSync / Metrics                          |
 | D1                                                                                                                               | Storage & Databases / D1 SQL Database / reader-cloudflare / Metrics                                 |
 | R2                                                                                                                               | Storage & Databases / R2 Object Storage / reader-cloudflare-mail / Metrics                          |
-| Queues backlog and DLQ depth                                                                                                     | Workers & Pages / Queues / reader-cloudflare-sync, -body, -mutation, -smtp, -fanout, -dlq / Metrics |
+| Queues backlog and DLQ depth, and whether a queue is paused                                                                      | Workers & Pages / Queues / reader-cloudflare-sync, -body, -mutation, -smtp, -fanout, -dlq / Metrics |
 | Billable usage                                                                                                                   | Manage Account / Billing / Billable Usage                                                           |
 | Notification policies                                                                                                            | Manage Account / Notifications                                                                      |
 | Budget alert at 5 and 20 USD (not in OpenTofu, [#7438](https://github.com/cloudflare/terraform-provider-cloudflare/issues/7438)) | Manage Account / Notifications / Add / Billing Budget Alert                                         |
-| Error rate alert (not in OpenTofu, [#7259](https://github.com/cloudflare/terraform-provider-cloudflare/issues/7259))             | Workers & Pages / reader-cloudflare / Observability / Alerts                                        |
+| Error rate alert (not in OpenTofu, [#7259](https://github.com/cloudflare/terraform-provider-cloudflare/issues/7259))             | Workers & Pages / reader-cloudflare, and reader-cloudflare-sync / Observability / Alerts            |
 | GraphQL explorer                                                                                                                 | https://graphql.cloudflare.com/explorer                                                             |
 
 ## Bookmarks
 
-| What                            | URL                                                                                                 |
-| ------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Worker metrics                  | https://dash.cloudflare.com/<account-id>/workers/services/view/reader-cloudflare/production/metrics |
-| Observability and saved queries | https://dash.cloudflare.com/<account-id>/workers-and-pages/observability                            |
-| Durable Objects                 | https://dash.cloudflare.com/<account-id>/workers/durable-objects                                    |
-| Queues                          | https://dash.cloudflare.com/<account-id>/workers/queues                                             |
+| What                            | URL                                                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Worker metrics                  | https://dash.cloudflare.com/<account-id>/workers/services/view/reader-cloudflare/production/metrics      |
+| Sync Worker metrics             | https://dash.cloudflare.com/<account-id>/workers/services/view/reader-cloudflare-sync/production/metrics |
+| Observability and saved queries | https://dash.cloudflare.com/<account-id>/workers-and-pages/observability                                 |
+| Durable Objects                 | https://dash.cloudflare.com/<account-id>/workers/durable-objects                                         |
+| Queues                          | https://dash.cloudflare.com/<account-id>/workers/queues                                                  |
 
 ## Log fields
 
 Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dashboard carry an `event`. A request leaves one line, `http.response`, next to its warnings and errors. An MCP request can hold several API calls, so reader also writes `Request received`, `response` and `Request completed` for each of them.
 
-| Field                         | Type           | On                                                         | Meaning                                                                                                                                              |
-| ----------------------------- | -------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `event`                       | string         | all below                                                  | `http.response`, `http.error`, `queue.consume`, `queue.dlq`, `imap.failure`, `smtp.failure`, `search.fill`, `search.wait`, `image.refused`           |
-| `message`                     | string         | every line                                                 | Free text; reader's sync handlers key their lines on it, such as `Message sync batch complete` and `Body sync complete`                              |
-| `correlationId`               | string         | every line                                                 | One request or queue message                                                                                                                         |
-| `route`                       | string         | every line of a request                                    | OpenAPI operationId, or `content`, `assets`, `unmatched`                                                                                             |
-| `tenantId`                    | string         | authenticated request lines, queue consumes, `search.fill` | Stable tenant id, never an email                                                                                                                     |
-| `method`, `path`              | string         | `http.response`, `http.error`                              | Request method and concrete path                                                                                                                     |
-| `status`                      | number         | `http.response`, `http.error`                              | HTTP status                                                                                                                                          |
-| `statusClass`                 | string         | `http.response`                                            | `2xx`, `3xx`, `4xx`, `5xx`                                                                                                                           |
-| `durationMs`                  | number         | `http.response`, `queue.consume`, `search index filled`    | Wall time of the request or delivery                                                                                                                 |
-| `errorKind`                   | string         | 4xx/5xx responses, `http.error`, `queue.consume`           | `quota`, `validation`, `auth`, `notFound`, `conflict`, `notImplemented`, `imap`, `smtp`, `storage`, `credential`, `interrupted`, `client`, `unknown` |
-| `accountId`                   | string         | lines inside a delivery for one account                    | Mail account                                                                                                                                         |
-| `syncedCount`                 | number         | `Message sync batch complete`                              | Envelopes reader's message sync stored in the batch                                                                                                  |
-| `synced`, `skipped`, `failed` | number         | `Body sync complete`                                       | Bodies reader's body sync stored, already held, or failed in the batch                                                                               |
-| `family`                      | string         | `queue.consume`, `queue.dlq`                               | Queue family: `sync`, `mutation`, `smtp`, `fanout`                                                                                                   |
-| `type`                        | string         | `queue.consume`, `queue.dlq`                               | Reader event type, such as `SenderCategoryBackApply`, or `Unreadable`                                                                                |
-| `attempt`                     | number         | `queue.consume`, `queue.dlq`                               | Delivery attempt of the queue message                                                                                                                |
-| `outcome`                     | string         | `queue.consume`                                            | `Acked`, `Retried`, or `Unreachable` when the call to TenantMail itself failed                                                                       |
-| `d1Queries`                   | number         | `http.response`, `queue.consume` `Acked` and `Retried`     | D1 statements prepared; on `http.response` only the Worker's own, so a request took `d1Queries` plus `tenantD1Queries`                               |
-| `tenantMs`, `tenantD1Queries` | number         | `http.response` of a request that TenantMail answered      | Wall time inside TenantMail, and the D1 statements it prepared, with those of the requests inside an MCP call                                        |
-| `poolWaitMs`                  | number         | `queue.consume` `Acked` and `Retried`                      | Time the delivery waited for the account's pooled IMAP connection                                                                                    |
-| `operation`                   | string         | `imap.failure`                                             | Reader's failure counter, such as `FLAG_PUSH_EXHAUSTED`                                                                                              |
-| `failureKind`, `count`        | string, number | `imap.failure`, `smtp.failure`                             | Reader's mail failure kind, and how many on `imap.failure`                                                                                           |
-| `indexed`                     | number         | `search index filled`, `search.wait`                       | Messages in the new search index so far; the fill of a tenant is done at `search index filled`                                                       |
-| `reason`                      | string         | `image.refused`                                            | Why the image proxy refused an image; the values are in `docs/external-image-proxy.md`                                                               |
+| Field                         | Type           | On                                                         | Meaning                                                                                                                                                              |
+| ----------------------------- | -------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `event`                       | string         | all below                                                  | `http.response`, `http.error`, `queue.consume`, `queue.dlq`, `imap.failure`, `smtp.failure`, `search.fill`, `search.wait`, `image.refused`                           |
+| `message`                     | string         | every line                                                 | Free text; reader's sync handlers key their lines on it, such as `Message sync batch complete` and `Body sync complete`                                              |
+| `correlationId`               | string         | every line                                                 | One request or queue message                                                                                                                                         |
+| `route`                       | string         | every line of a request                                    | OpenAPI operationId, or `content`, `assets`, `unmatched`                                                                                                             |
+| `tenantId`                    | string         | authenticated request lines, queue consumes, `search.fill` | Stable tenant id, never an email                                                                                                                                     |
+| `method`, `path`              | string         | `http.response`, `http.error`                              | Request method and concrete path                                                                                                                                     |
+| `status`                      | number         | `http.response`, `http.error`                              | HTTP status                                                                                                                                                          |
+| `statusClass`                 | string         | `http.response`                                            | `2xx`, `3xx`, `4xx`, `5xx`                                                                                                                                           |
+| `durationMs`                  | number         | `http.response`, `queue.consume`, `search index filled`    | Wall time of the request or delivery                                                                                                                                 |
+| `errorKind`                   | string         | 4xx/5xx responses, `http.error`, `queue.consume`           | `quota`, `validation`, `auth`, `notFound`, `conflict`, `notImplemented`, `imap`, `smtp`, `storage`, `credential`, `interrupted`, `client`, `otherRelease`, `unknown` |
+| `accountId`                   | string         | lines inside a delivery for one account                    | Mail account                                                                                                                                                         |
+| `syncedCount`                 | number         | `Message sync batch complete`                              | Envelopes reader's message sync stored in the batch                                                                                                                  |
+| `synced`, `skipped`, `failed` | number         | `Body sync complete`                                       | Bodies reader's body sync stored, already held, or failed in the batch                                                                                               |
+| `family`                      | string         | `queue.consume`, `queue.dlq`                               | Queue family: `sync`, `body`, `mutation`, `smtp`, `fanout`                                                                                                           |
+| `type`                        | string         | `queue.consume`, `queue.dlq`                               | Reader event type, such as `SenderCategoryBackApply`, or `Unreadable`                                                                                                |
+| `attempt`                     | number         | `queue.consume`, `queue.dlq`                               | Delivery attempt of the queue message                                                                                                                                |
+| `outcome`                     | string         | `queue.consume`                                            | `Acked`, `Retried`, or `Unreachable` when the call to the object that runs the job itself failed                                                                     |
+| `d1Queries`                   | number         | `http.response`, `queue.consume` `Acked` and `Retried`     | D1 statements prepared; on `http.response` only the Worker's own, so a request took `d1Queries` plus `tenantD1Queries`                                               |
+| `tenantMs`, `tenantD1Queries` | number         | `http.response` of a request that TenantMail answered      | Wall time inside TenantMail, and the D1 statements it prepared, with those of the requests inside an MCP call                                                        |
+| `poolWaitMs`                  | number         | `queue.consume` `Acked` and `Retried`                      | Time the delivery waited for the account's pooled IMAP connection                                                                                                    |
+| `mailCalls`                   | number         | `queue.consume` `Acked` and `Retried`                      | Calls a job in the sync Worker made to the tenant object; jobs that share a call each count it, and a job in the tenant object makes none                            |
+| `slowestMailCallMs`           | number         | `queue.consume` `Acked` and `Retried`                      | The slowest of those calls                                                                                                                                           |
+| `operation`                   | string         | `imap.failure`                                             | Reader's failure counter, such as `FLAG_PUSH_EXHAUSTED`                                                                                                              |
+| `failureKind`, `count`        | string, number | `imap.failure`, `smtp.failure`                             | Reader's mail failure kind, and how many on `imap.failure`                                                                                                           |
+| `indexed`                     | number         | `search index filled`, `search.wait`                       | Messages in the new search index so far; the fill of a tenant is done at `search index filled`                                                                       |
+| `reason`                      | string         | `image.refused`                                            | Why the image proxy refused an image; the values are in `docs/external-image-proxy.md`                                                                               |
 
 `tenantMs` and `tenantD1Queries` come with TenantMail's answer to an API, calendar feed, Microsoft OAuth callback or MCP request. A request that the Worker refused or on which TenantMail threw has neither. Nor has a content read, even one that asked TenantMail for a missing part.
 
@@ -96,20 +100,22 @@ The next release counts again; `npm run builds:retry` makes one without a change
 
 ## Saved queries
 
-`npm run dashboards` creates or updates these saved queries in Observability / Queries, each filtered on `$metadata.service = reader-cloudflare` and named `reader-cloudflare: ...`. The definitions live in `npm-scripts/dashboards.mjs`. The Observability API has saved queries but no dashboards; each saved query renders its own charts over time.
+`npm run dashboards` creates or updates these saved queries in Observability / Queries, each filtered on `$metadata.service in reader-cloudflare,reader-cloudflare-sync` and named `reader-cloudflare: ...`. The definitions live in `npm-scripts/dashboards.mjs`. The Observability API has saved queries but no dashboards; each saved query renders its own charts over time.
 
-| Saved query                 | Filter                                                        | Visualize                                 | Group by                        |
-| --------------------------- | ------------------------------------------------------------- | ----------------------------------------- | ------------------------------- |
-| requests by status class    | `event = http.response`                                       | Count                                     | `statusClass`                   |
-| 4xx and 5xx by route        | `event = http.response`, `status >= 400`                      | Count, top 20                             | `route`, `statusClass`          |
-| latency by route            | `event = http.response`                                       | Median, P95 `durationMs`, Count           | `route`, top 20                 |
-| messages synced per account | `message = Message sync batch complete`                       | Sum `syncedCount`, Count                  | `accountId`                     |
-| bodies synced per account   | `message = Body sync complete`                                | Sum `synced`, `skipped`, `failed`         | `accountId`                     |
-| sync failures per tenant    | `event = queue.consume`, `family = sync`, `outcome = Retried` | Count                                     | `tenantId`, `type`, `errorKind` |
-| imap failures               | `event = imap.failure`                                        | Sum `count`                               | `operation`, `failureKind`      |
-| queue consumes by family    | `event = queue.consume`                                       | Count, P95 `durationMs`, P95 `poolWaitMs` | `family`, `type`, `outcome`     |
-| queue dead letters          | `event = queue.dlq`                                           | Count                                     | `family`, `type`                |
-| errors by kind              | `errorKind exists`                                            | Count                                     | `errorKind`, `event`            |
+| Saved query                   | Filter                                                        | Visualize                                                                                      | Group by                                         |
+| ----------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| requests by status class      | `event = http.response`                                       | Count                                                                                          | `statusClass`                                    |
+| 4xx and 5xx by route          | `event = http.response`, `status >= 400`                      | Count, top 20                                                                                  | `route`, `statusClass`                           |
+| latency by route              | `event = http.response`                                       | Median, P95 `durationMs`, Count                                                                | `route`, top 20                                  |
+| messages synced per account   | `message = Message sync batch complete`                       | Sum `syncedCount`, Count                                                                       | `accountId`                                      |
+| bodies synced per account     | `message = Body sync complete`                                | Sum `synced`, `skipped`, `failed`                                                              | `accountId`                                      |
+| sync failures per tenant      | `event = queue.consume`, `family = sync`, `outcome = Retried` | Count                                                                                          | `tenantId`, `type`, `errorKind`                  |
+| body sync failures per tenant | `event = queue.consume`, `family = body`, `outcome = Retried` | Count                                                                                          | `tenantId`, `type`, `errorKind`                  |
+| imap failures                 | `event = imap.failure`                                        | Sum `count`                                                                                    | `operation`, `failureKind`                       |
+| queue consumes by family      | `event = queue.consume`                                       | Count, P95 `durationMs`, P95 `poolWaitMs`, P95 `slowestMailCallMs`                             | `$metadata.service`, `family`, `type`, `outcome` |
+| queue dead letters            | `event = queue.dlq`                                           | Count                                                                                          | `family`, `type`                                 |
+| scheduler ticks per tenant    | `event = scheduler.tick`                                      | Count, Sum `scanned`, `enqueued`, `redriven`, `redriveFailed`, `sweepFailed`, P95 `durationMs` | `tenantId`, `outcome`                            |
+| errors by kind                | `errorKind exists`                                            | Count                                                                                          | `errorKind`, `event`                             |
 
 ## GraphQL
 
@@ -123,11 +129,16 @@ query DurableObjects($accountTag: string!, $since: Time!, $until: Time!) {
     accounts(filter: { accountTag: $accountTag }) {
       durableObjectsInvocationsAdaptiveGroups(
         limit: 1000
-        filter: { scriptName: "reader-cloudflare", datetime_geq: $since, datetime_lt: $until }
+        filter: {
+          scriptName_in: ["reader-cloudflare", "reader-cloudflare-sync"]
+          datetime_geq: $since
+          datetime_lt: $until
+        }
         orderBy: [date_ASC]
       ) {
         dimensions {
           date
+          scriptName
           namespaceId
           status
         }

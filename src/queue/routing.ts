@@ -21,6 +21,9 @@ export type ReaderEventType = ReaderEvent["type"];
 
 export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout";
 
+// The families that work on the mailbox. mailJobs in npm-scripts/stages.mjs names their Worker.
+export type JobFamily = "sync" | "body" | "mutation";
+
 export const FAMILY_OF = {
   SYNC_MAILBOXES: "sync",
   SYNC_MESSAGES: "sync",
@@ -50,7 +53,7 @@ export const FAMILY_OF = {
 export const MAX_RETRIES = {
   sync: 3,
   body: 3,
-  mutation: 2,
+  mutation: 3,
   smtp: 2,
   fanout: 2,
 } as const satisfies Record<QueueFamily, number>;
@@ -60,12 +63,25 @@ export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] +
 // Reader finishes a half-done folder delete on redelivery, folder sync reads
 // stored bodies, and a clean-up can run before its mailbox is marked as removed,
 // so what they wait for needs time before the tries run out: 10 s, then 100 s,
-// and for sync 1000 s.
+// then 1000 s for sync and 100 s again for a mutation, whose failure a person waits for.
+const backoffSeconds = (family: QueueFamily, attempt: number): number =>
+  10 ** (family === "sync" ? attempt : Math.min(attempt, 2));
+
+// As long as a running object may keep its old code. A refusal uses up a try, so when such
+// releases follow each other closely, a job is refused once for each: a mutation has a try more
+// for that.
+const OTHER_RELEASE_DELAY_SECONDS = 300;
+
 export const retryOptionsOf = (
   family: QueueFamily,
   attempt: number,
-): { delaySeconds: number } | undefined =>
-  family === "body" || family === "smtp" ? undefined : { delaySeconds: 10 ** attempt };
+  errorKind: string,
+): { delaySeconds: number } | undefined => {
+  if (errorKind === "otherRelease") return { delaySeconds: OTHER_RELEASE_DELAY_SECONDS };
+  return family === "body" || family === "smtp"
+    ? undefined
+    : { delaySeconds: backoffSeconds(family, attempt) };
+};
 
 export const DEAD_LETTER_SUFFIX = "dlq";
 
