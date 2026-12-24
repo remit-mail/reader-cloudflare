@@ -45,6 +45,7 @@ export const workerWith = (
     PUBLIC_ORIGIN: ORIGIN,
     ACCESS_DEV_IDENTITY: "nobody@remit.test",
     AGENT_TENANT: "agent",
+    OPERATOR_EMAILS: "",
     TENANT_RATE_LIMIT: { limit },
     MCP_AUTH_SECRET: SIGNING_SECRET,
     LOGIN_OPERATOR: { isDisabled: async () => false, isOperator: async () => false },

@@ -16,6 +16,7 @@ import {
   sidebarOperationsListSidebar,
   unifiedThreadOperationsListAllThreads,
 } from "@remit/api-http-client";
+import { STYLESHEET_PATH } from "@remit/mcp-server/app";
 import PWA_ASSETS from "../src/pwa-assets.json";
 import { accessHeaders, connect, must, succeeds } from "./dev-api.ts";
 import {
@@ -107,7 +108,14 @@ for (const [path, mime] of Object.entries(PWA_ASSETS)) {
   );
 }
 
-for (const path of ["/assets/pages.css", "/icons/missing.png", "/content/missing"]) {
+const stylesheet = await fetch(new URL(STYLESHEET_PATH, target.appUrl), { redirect: "manual" });
+check(
+  "the assistant pages load their stylesheet without a sign-in",
+  stylesheet.status === 200 && stylesheet.headers.get("content-type")?.split(";")[0] === "text/css",
+  `GET ${STYLESHEET_PATH} answered ${stylesheet.status} ${stylesheet.headers.get("content-type")}`,
+);
+
+for (const path of ["/assets/missing.css", "/icons/missing.png", "/content/missing"]) {
   const response = await fetch(new URL(path, target.appUrl), { redirect: "manual" });
   check(
     `Access still protects ${path}`,

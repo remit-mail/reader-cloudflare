@@ -5,9 +5,9 @@ import {
   readCalendarFeedToken,
   redactCalendarFeedPath,
 } from "@remit/calendar-service";
-import { providerByKey } from "@remit/mail-oauth-service";
+import type { ListedProvider } from "@remit/mail-oauth-service";
 import { apiConfig } from "./api/config";
-import { API_ROOT } from "./api/paths";
+import { API_ROOT, oauthCallbackPath } from "./api/paths";
 import type { Env } from "./env";
 import { tenantOfAccountConfig } from "./tenant-directory";
 
@@ -39,8 +39,20 @@ export const feedRateLimited = (periodSeconds: number): Response =>
     },
   );
 
-export const microsoftCallbackTenant = async (env: Env, url: URL): Promise<CallbackTenant> => {
-  const { client } = await providerByKey(apiConfig.providers, "microsoft");
+const CALLBACK_PATH = new RegExp(`^${oauthCallbackPath("([^/]+)")}$`);
+
+/** The provider in this host's list that sends the browser back to this path. */
+export const callbackProvider = async (path: string): Promise<ListedProvider | undefined> => {
+  const key = CALLBACK_PATH.exec(path)?.[1];
+  if (key === undefined) return undefined;
+  return (await apiConfig.providers()).find(({ provider }) => provider.key === key);
+};
+
+export const callbackTenant = async (
+  env: Env,
+  url: URL,
+  { client }: ListedProvider,
+): Promise<CallbackTenant> => {
   if (client === undefined) return { ok: false, oauthError: "config_error" };
   const state = await verifyState(url.searchParams.get("state") ?? "", client.clientSecret).then(
     (verified) => verified,

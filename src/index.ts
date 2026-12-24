@@ -15,7 +15,6 @@ import {
   LOGIN_MAIL_PATH,
   MAIL_POINTS_PATH,
   MAIL_RESTORE_PATH,
-  MICROSOFT_OAUTH_CALLBACK,
   REMOVED_MAILBOX_COUNT_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
@@ -58,10 +57,11 @@ import {
 import { isMcpUploadPath, serveMcpUpload } from "./mcp/upload";
 import {
   calendarFeedTokenHash,
+  callbackProvider,
+  callbackTenant,
   feedNotFound,
   feedRateLimited,
   loggedPath,
-  microsoftCallbackTenant,
   oauthRefused,
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
@@ -350,10 +350,14 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     if (tenantId === undefined) return feedNotFound();
     return servePublic(request, env, tenantId);
   }
-  if (url.pathname === MICROSOFT_OAUTH_CALLBACK) {
-    const callback = await microsoftCallbackTenant(env, url);
+  const listed = await callbackProvider(url.pathname);
+  if (listed !== undefined) {
+    const callback = await callbackTenant(env, url, listed);
     if (!callback.ok) {
-      log.warn("oauth callback refused", { oauthError: callback.oauthError });
+      log.warn("oauth callback refused", {
+        provider: listed.provider.key,
+        oauthError: callback.oauthError,
+      });
       return oauthRefused(env, callback.oauthError);
     }
     return servePublic(request, env, callback.tenantId);
