@@ -74,6 +74,8 @@ The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` 
 
 Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a few days only, and the undo works for 30 days, so write the bookmark down.
 
+Before a restore, ask the person to stop sending, and to stop scripts that use the `remit` command line and assistants that send mail, until they have looked in Sent. A draft that was sent since comes back as an ordinary draft, and a script that sends all drafts would send it again.
+
 ## Count of removed mailboxes
 
 **Count** on `/admin` counts what the clean-up of earlier removed mailboxes would delete. It needs a fresh passkey or code and leaves a line in the audit log there. Its log line `removed mailboxes counted` (event `removed-mailboxes.counted`) holds numbers only: `expected`, `counted` and `missing` people, `unfinished`, `mailsWithoutFolder` (stored mails whose folder is gone, which this clean-up leaves), and for each step `touched`, `existing` and `unknown`. `missing` people have a `tenant_key` and no `tenant_account_config`. Find it with `npm run logs -- 30 "removed mailboxes counted"`. A database that cannot be read fails the whole count: the page says that the login site answered 500, and there is no log line and no audit line. The call that failed is in `npm run logs -- 10` with `outcome` `exception`.
