@@ -66,7 +66,7 @@ export const releaseWorkers = async ({
     for (const queue of [sendQueue, ...others]) await pause(queue);
     // `wrangler deploy` adds a consumer and never removes one, and a queue takes only one.
     for (const queue of queues) {
-      for (const { script } of await consumersOf(queue)) {
+      for (const { service, script = service } of await consumersOf(queue)) {
         if (script !== consumerOf(queue))
           await run(onQueues("consumer", "worker", "remove", queue, script));
       }

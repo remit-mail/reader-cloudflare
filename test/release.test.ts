@@ -92,7 +92,9 @@ const account = (consumers: Record<string, string> = {}) => {
       output: (args: string[]) => {
         const queue = args[4] ?? "";
         const script = consumers[queue];
-        return JSON.stringify(script === undefined ? [] : [{ script }]);
+        if (script === undefined) return "[]";
+        // Wrangler takes both names for the Worker of a consumer, so the list can hold either.
+        return JSON.stringify([script === "app" ? { service: script } : { script }]);
       },
       queueState: async (queue: string) => ({
         paused: paused.has(queue),
