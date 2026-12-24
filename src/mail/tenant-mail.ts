@@ -437,7 +437,7 @@ export class TenantMail extends DurableObject<Env> {
   }
 
   async consume(
-    family: QueueFamily,
+    family: Exclude<QueueFamily, "calendar">,
     envelope: QueueEnvelope,
     attempts: number,
     contract: string,
@@ -635,7 +635,7 @@ export class TenantMail extends DurableObject<Env> {
   }
 
   private async dispatch(
-    family: QueueFamily,
+    family: Exclude<QueueFamily, "calendar">,
     envelope: QueueEnvelope,
     attempts: number,
     contract: string,

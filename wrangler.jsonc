@@ -100,6 +100,10 @@
       {
         "binding": "BODY_QUEUE",
         "queue": "reader-cloudflare-body"
+      },
+      {
+        "binding": "CALENDAR_QUEUE",
+        "queue": "reader-cloudflare-calendar"
       }
     ],
     "consumers": [
@@ -317,6 +321,10 @@
           {
             "binding": "BODY_QUEUE",
             "queue": "reader-cloudflare-body"
+          },
+          {
+            "binding": "CALENDAR_QUEUE",
+            "queue": "reader-cloudflare-calendar"
           }
         ],
         // The sync Worker consumes the other three, in wrangler.sync.jsonc.

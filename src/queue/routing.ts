@@ -19,10 +19,16 @@ export type ReaderEvent = Exclude<
 
 export type ReaderEventType = ReaderEvent["type"];
 
-export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout";
+export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout" | "calendar";
+
+// Nothing consumes this queue yet, and no job on it touches the mail rows.
+export const CALENDAR_FAMILY = "calendar";
 
 // The families that work on the mailbox. mailJobs in npm-scripts/stages.mjs names their Worker.
 export type JobFamily = "sync" | "body" | "mutation";
+
+export const isJobFamily = (family: QueueFamily): family is JobFamily =>
+  family === "sync" || family === "body" || family === "mutation";
 
 export const FAMILY_OF = {
   SYNC_MAILBOXES: "sync",
@@ -48,6 +54,7 @@ export const FAMILY_OF = {
   OrganizeJob: "fanout",
   SenderCategoryBackApply: "fanout",
   SenderNeverSpamBackApply: "fanout",
+  PUSH_CALENDAR_CHANGE: "calendar",
 } as const satisfies Record<ReaderEventType, QueueFamily>;
 
 export const MAX_RETRIES = {
@@ -56,6 +63,7 @@ export const MAX_RETRIES = {
   mutation: 3,
   smtp: 2,
   fanout: 3,
+  calendar: 2,
 } as const satisfies Record<QueueFamily, number>;
 
 export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] + 1;

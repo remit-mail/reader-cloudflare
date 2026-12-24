@@ -56,7 +56,7 @@ import {
 import { isMcpUploadPath, serveMcpUpload } from "./mcp/upload";
 import {
   calendarFeedTokenHash,
-  callbackClient,
+  callbackProvider,
   callbackTenant,
   feedNotFound,
   feedRateLimited,
@@ -284,15 +284,15 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     if (tenantId === undefined) return feedNotFound();
     return servePublic(request, env, tenantId);
   }
-  const client = await callbackClient(url.pathname);
-  if (client !== undefined) {
-    const callback = await callbackTenant(env, url, client);
+  const listed = await callbackProvider(url.pathname);
+  if (listed !== undefined) {
+    const callback = await callbackTenant(env, url, listed.client);
     if (!callback.ok) {
       log.warn("oauth callback refused", {
         path: url.pathname,
         oauthError: callback.oauthError,
       });
-      return oauthRefused(env, callback.oauthError);
+      return oauthRefused(env, listed.key, callback.oauthError);
     }
     return servePublic(request, env, callback.tenantId);
   }
@@ -440,7 +440,7 @@ export default {
 
   async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
     const role = roleOfQueue(batch.queue);
-    if (role.kind === "consumed") {
+    if (role.kind === "consumed" && role.family !== "calendar") {
       const { family } = role;
       await consumeBatch(batch, family, (envelope, attempt) =>
         tenantMail(env, envelope.tenantId).consume(family, envelope, attempt, mailContract),

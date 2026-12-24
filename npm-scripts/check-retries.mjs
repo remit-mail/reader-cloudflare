@@ -3,7 +3,12 @@ import {
   CPU_MS_PER_INVOCATION,
   JOBS_CONSUMER_SETTINGS,
 } from "../src/api/host-limits.ts";
-import { DEAD_LETTER_SUFFIX, MAX_RETRIES, queueFamilyOf } from "../src/queue/routing.ts";
+import {
+  CALENDAR_FAMILY,
+  DEAD_LETTER_SUFFIX,
+  MAX_RETRIES,
+  queueFamilyOf,
+} from "../src/queue/routing.ts";
 import {
   JOBS_WRANGLER_CONFIG,
   readJsonc,
@@ -69,6 +74,7 @@ for (const [scope, { limits, ratelimits }, consumed] of scopes) {
     checked.add(family);
     const consumer = consumers.get(family);
     if (consumer === undefined) {
+      if (family === CALENDAR_FAMILY) continue;
       problems.push(`${scope}: no consumer for a *-${family} queue`);
       continue;
     }
