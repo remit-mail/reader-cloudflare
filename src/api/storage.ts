@@ -128,27 +128,35 @@ const listFolders = async (bucket: R2Bucket, prefix: string): Promise<string[]> 
 };
 
 export const r2Storage = (bucket: R2Bucket, origin: string): R2Storage => {
+  const referenceOf = (key: string, stored: StoredContent): StorageReference => ({
+    uri: buildStorageUri(StorageType.S3, STORAGE_URI_BUCKET_LABEL, key),
+    storageType: StorageType.S3,
+    storageLocation: STORAGE_URI_BUCKET_LABEL,
+    storageKey: key,
+    contentEncoding: ContentEncoding.None,
+    ...stored,
+  });
+
   const put = async (
     key: string,
-    content: Buffer | Readable,
-    options: Pick<R2PutOptions, "httpMetadata"> = {},
+    content: Buffer,
+    options: R2PutOptions = {},
   ): Promise<StorageReference> => {
-    const stored =
-      content instanceof Uint8Array
-        ? await bucket.put(key, content, options).then(() => ({
-            sizeBytes: content.byteLength,
-            checksumSha256: computeChecksum(content),
-          }))
-        : await storeStream(bucket, key, content, options);
-    return {
-      uri: buildStorageUri(StorageType.S3, STORAGE_URI_BUCKET_LABEL, key),
-      storageType: StorageType.S3,
-      storageLocation: STORAGE_URI_BUCKET_LABEL,
-      storageKey: key,
-      contentEncoding: ContentEncoding.None,
-      ...stored,
-    };
+    await bucket.put(key, content, options);
+    return referenceOf(key, {
+      sizeBytes: content.byteLength,
+      checksumSha256: computeChecksum(content),
+    });
   };
+
+  const putMail = async (
+    key: string,
+    content: Buffer | Readable,
+    options: R2MultipartOptions = {},
+  ): Promise<StorageReference> =>
+    content instanceof Uint8Array
+      ? put(key, content, options)
+      : referenceOf(key, await storeStream(bucket, key, content, options));
 
   const readWithin = async (key: string, maxBytes: number): Promise<BodyPartWithin> => {
     const object = await bucket.get(key);
@@ -196,9 +204,9 @@ export const r2Storage = (bucket: R2Bucket, origin: string): R2Storage => {
 
   return {
     storeMessageBody: ({ accountConfigId, accountId, messageId, content }) =>
-      put(buildMessageBodyKey(accountConfigId, accountId, messageId), content),
+      putMail(buildMessageBodyKey(accountConfigId, accountId, messageId), content),
     storeBodyPart: ({ accountConfigId, accountId, messageId, partPath, content, contentType }) =>
-      put(
+      putMail(
         buildBodyPartKey(accountConfigId, accountId, messageId, partPath),
         content,
         contentType === undefined ? {} : { httpMetadata: { contentType } },

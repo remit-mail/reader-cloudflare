@@ -72,14 +72,31 @@ it("keeps nothing of a mail that breaks off, and the next try ends right", async
 
   const [upload] = uploads;
   if (!upload) throw new Error("the first part went up");
-  const { uri } = await store("cut-off-probe", Buffer.from("x"));
-  await expect(
-    storage.retrieveStream(uri.replace("cut-off-probe", "cut-off")),
-  ).rejects.toMatchObject({ name: "NoSuchKey" });
+  expect(await storage.retrieveMessageBody("config", "account", "cut-off")).toBe(null);
   await expect(
     MAIL.resumeMultipartUpload(upload.key, upload.uploadId).uploadPart(1, "x"),
   ).rejects.toThrow();
 
   const again = await store("cut-off", Readable.from(piecesOf(mail)), watched);
   expect((await storage.retrieve(again.uri)).equals(mail)).toBe(true);
+  await storage.delete(again.uri);
+  await expect(storage.retrieveStream(again.uri)).rejects.toMatchObject({ name: "NoSuchKey" });
+});
+
+it.each([
+  ["in one go", 1_000_000],
+  ["in parts", 17 * MIB],
+])("stores the archive of an export %s, as a zip", async (name, size) => {
+  const archive = mail.subarray(0, size);
+
+  const key = await storage.storeExportArchiveStream(
+    "config",
+    name,
+    Readable.from(piecesOf(archive)),
+  );
+
+  const stored = await MAIL.get(key);
+  if (stored === null) throw new Error("the archive is stored");
+  expect(stored.httpMetadata?.contentType).toBe("application/zip");
+  expect(Buffer.from(await stored.arrayBuffer()).equals(archive)).toBe(true);
 });
