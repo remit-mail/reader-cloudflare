@@ -234,12 +234,40 @@ export const tenantClassificationForm = (tenant: TenantClassificationRead): Html
     }`;
 };
 
+const personSelect = (
+  id: string,
+  people: readonly string[],
+): Html => html`<label for="${id}">Person</label>
+        <select id="${id}" name="targetEmail" required>
+          <option value="">Choose a person</option>
+          ${people.map((email) => html`<option value="${email}">${email}</option>`)}
+        </select>`;
+
+const restoreSection = (people: readonly string[]): Html => html`<section class="card">
+      <h2>Put mail back</h2>
+      <p class="muted">Puts the mail database of one person back to a point of the last 30 days. What changed since is gone, unless you undo it. No mail goes out by itself: mail that was waiting at that point stops as "May have been sent".</p>
+      <form method="post" action="/app/admin/action" class="admin-action stacked" data-action="FindMailPoints">
+        ${personSelect("points-email", people)}
+        <label for="points-time">Time in UTC</label>
+        <input id="points-time" name="time" type="text" required maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="2026-01-31T14:02:00Z" />
+        <button type="submit" class="button">Find points</button>
+      </form>
+      <div id="mail-points" role="status" hidden></div>
+      <form method="post" action="/app/admin/action" class="admin-action stacked" data-action="RestoreMail">
+        ${personSelect("restore-email", people)}
+        <label for="restore-bookmark">Bookmark of a point, or of an undo</label>
+        <input id="restore-bookmark" name="bookmark" type="text" required maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <button type="submit" class="button danger">Put mail back</button>
+      </form>
+    </section>`;
+
 export const adminPage = (
   operatorEmail: string,
   users: readonly AdminUser[],
   classification: Loaded<ClassificationView>,
   googleClient: Loaded<GoogleClientView>,
   tenants: readonly AdminTenant[],
+  restorable: readonly string[],
   isOperator: (email: string) => boolean,
 ): Html =>
   layout(
@@ -295,6 +323,7 @@ export const adminPage = (
             )
       }
     </section>
+    ${restoreSection(restorable)}
     <section class="card">
       <h2>Removed mailboxes</h2>
       <p class="muted">Counts what the clean-up of mailboxes that were removed earlier would delete, and how much of it belongs to a mailbox that still exists. It deletes nothing.</p>
