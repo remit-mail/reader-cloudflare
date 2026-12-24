@@ -40,7 +40,6 @@ type StoredContent = Pick<StorageReference, "sizeBytes" | "checksumSha256">;
 
 /** The storage as the server packages use it, and what their next version asks for. */
 type R2Storage = StorageService & {
-  retrieveStream: (uri: string) => Promise<Readable>;
   retrieveOutboxAttachmentStream: (
     ...file: Parameters<StorageService["retrieveOutboxAttachment"]>
   ) => Promise<Readable | null>;
