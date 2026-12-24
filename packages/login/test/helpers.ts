@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import type {
   ClassificationInput,
   ClassificationView,
+  GoogleClientInput,
   OperatorSettingsService,
   TenantClassification,
 } from "../../../src/operator-settings-contract";
@@ -41,6 +42,7 @@ export const tenantClassificationWrites: Array<{
   readonly input: ClassificationInput;
 }> = [];
 export const tenantClassificationClears: string[] = [];
+export const googleClients: GoogleClientInput[] = [];
 export const tenantClassifications: TenantClassification[] = [];
 
 const NO_CLASSIFIER: ClassificationView = { state: "None", presets: [] };
@@ -69,6 +71,26 @@ const operatorSettings: OperatorSettingsService = {
     tenantClassificationClears.push(email);
   },
   revokePersonCredentials: async () => {},
+  readGoogleClient: async () => {
+    const [stored] = googleClients;
+    if (stored === undefined) return { state: "None" };
+    const { clientId, services } = stored;
+    return {
+      state: "Configured",
+      clientId,
+      services,
+      updatedAt: Date.UTC(2026, 11, 23, 17, 40),
+      updatedBy: OPERATOR,
+    };
+  },
+  writeGoogleClient: async (input) => {
+    if (input.clientSecret === "") return { ok: false, message: "Enter the client secret." };
+    googleClients.splice(0, 1, input);
+    return { ok: true };
+  },
+  clearGoogleClient: async () => {
+    googleClients.splice(0);
+  },
   countRemovedMailboxes: async () => ({
     expected: 3,
     counted: 2,
