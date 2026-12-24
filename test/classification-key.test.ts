@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { describe, it } from "node:test";
 import { classificationDefaultSnapshot } from "../src/classification-default";
-import { openClassificationKey, sealClassificationKey } from "../src/crypto/envelope";
+import { openSecret, sealSecret } from "../src/crypto/envelope";
 
 const masterKey = randomBytes(32).toString("base64");
 const env = { MASTER_KEY: { get: async () => masterKey } };
 
 describe("classifier key", () => {
   it("opens what it seals", async () => {
-    const sealed = await sealClassificationKey(env, "a-classifier-key");
-    assert.equal(await openClassificationKey(env, sealed), "a-classifier-key");
+    const sealed = await sealSecret(env, "classification_default", "a-classifier-key");
+    assert.equal(await openSecret(env, "classification_default", sealed), "a-classifier-key");
   });
 });
 

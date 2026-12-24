@@ -26,6 +26,9 @@ enum AdminAction {
   ClearClassification: "ClearClassification",
   SetTenantClassification: "SetTenantClassification",
   ClearTenantClassification: "ClearTenantClassification",
+  CountRemovedMailboxes: "CountRemovedMailboxes",
+  SetGoogleClient: "SetGoogleClient",
+  ClearGoogleClient: "ClearGoogleClient",
 }
 
 enum StepUpMethod {
@@ -67,6 +70,9 @@ enum AuditEventKind {
   ClassificationCleared: "ClassificationCleared",
   SettingsUpdated: "SettingsUpdated",
   PeopleRequestRefused: "PeopleRequestRefused",
+  RemovedMailboxesCounted: "RemovedMailboxesCounted",
+  GoogleClientSet: "GoogleClientSet",
+  GoogleClientCleared: "GoogleClientCleared",
 }
 
 enum AuditOutcome {

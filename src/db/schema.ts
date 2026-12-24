@@ -31,6 +31,7 @@ export {
 export {
   classificationDefaults,
   deadLetters,
+  signInClients,
   tenantAccountConfigs,
   tenantEmails,
   tenantKeys,
