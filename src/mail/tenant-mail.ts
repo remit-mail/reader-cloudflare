@@ -90,6 +90,7 @@ import type {
 } from "../queue/routing";
 import { MAIL_QUERY } from "../removed-mailboxes/count";
 import { type MailboxFolders, unlistedIn } from "../unlisted-mails";
+import { waitingFlagChanges } from "../waiting-flag-changes";
 import { purgeContext } from "./account-purge";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
 import { checkLargeMail } from "./large-mail-check";
@@ -565,6 +566,11 @@ export class TenantMail extends DurableObject<Env> {
   /** The folders of one mailbox that list fewer mails than the mail server holds. It changes nothing. */
   unlistedMails(accountId: string): MailboxFolders {
     return unlistedIn(this.ctx.storage.sql, accountId);
+  }
+
+  /** How many read and star changes wait here for the mail server. It changes nothing. */
+  waitingFlagChanges(): ReturnType<typeof waitingFlagChanges> {
+    return waitingFlagChanges(this.ctx.storage.sql, Date.now());
   }
 
   /** The points this database can go back to around a time. It changes nothing. */
