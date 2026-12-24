@@ -71,7 +71,6 @@ const r2AccountObjects = (bucket: R2Bucket): AccountObjectStore => ({
 const workerQueues = (env: Env, tenantId: string): WorkerQueues => ({
   mailboxes: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
   messages: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
-  flags: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
   body: queueProducer<"Standard", ImapEvent>("Standard", env, tenantId),
   mailboxManagement: queueProducer<"Standard", ImapEvent>("Standard", env, tenantId),
   messageManagement: queueProducer<"Standard", WorkerEvent>("Standard", env, tenantId),
