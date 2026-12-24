@@ -249,34 +249,48 @@ describe("the limits", () => {
   });
 });
 
-describe("erasing", () => {
-  it("waits for a confirmation, for an assistant and for a command line", async () => {
-    const { accountConfigId, inObject, jobs } = await personAt("eraser@remit.test");
-    const call = callWith(await commandLineOf("eraser@remit.test"));
-    const assistant = await signIn("eraser@remit.test", "/mcp", MCP_SCOPES);
-    const server = new FakeImapServer();
-    server.addFolder("Trash");
-    const accountId = await inObject(async (stores) => {
-      const { mail } = stores;
-      const accountId = await accountIn(mail, accountConfigId);
-      const trashId = await folderIn(mail, accountId, "Trash");
-      await mail.mailboxSpecialUse.create(trashId, "Trash");
-      for (const subject of ["first", "second"]) {
-        server.deliver("Trash", eml({ Subject: subject, "Message-ID": `<${subject}@remit.test>` }));
+/** A person with two mails in Trash and one in a folder of their own. */
+const withTrash = async (email: string) => {
+  const person = await personAt(email);
+  const server = new FakeImapServer();
+  const ids = await person.inObject(async (stores) => {
+    const { mail } = stores;
+    const accountId = await accountIn(mail, person.accountConfigId);
+    const filled = async (path: string, subjects: string[]) => {
+      const mailboxId = await folderIn(mail, accountId, path);
+      server.addFolder(path);
+      for (const subject of subjects) {
+        server.deliver(path, eml({ Subject: subject, "Message-ID": `<${subject}@remit.test>` }));
       }
-      await syncFolder(stores, server, trashId, accountId, accountConfigId);
-      return accountId;
-    });
+      await syncFolder(stores, server, mailboxId, accountId, person.accountConfigId);
+      return mailboxId;
+    };
+    const trashId = await filled("Trash", ["first", "second"]);
+    await mail.mailboxSpecialUse.create(trashId, "Trash");
+    const [chosen] = await mail.message.listAllByMailbox(trashId);
+    return { accountId, folderId: await filled("Old", ["third"]), messageId: chosen?.messageId };
+  });
+  return { ...ids, jobs: person.jobs, call: callWith(await commandLineOf(email)) };
+};
+
+const unconfirmed = {
+  status: 400,
+  body: { code: "invalid_request", message: "Invalid request: confirmation is required." },
+};
+
+describe("erasing", () => {
+  it("empties Trash after a confirmation, for an assistant and for a command line", async () => {
+    const { accountId, jobs, call } = await withTrash("eraser@remit.test");
+    const assistant = await signIn("eraser@remit.test", "/mcp", MCP_SCOPES);
     const erases = () => jobs.filter(({ event }) => event.type === "EMPTY_TRASH");
 
     expect(await resultOf(await ask(assistant, "empty_trash", { accountId }))).toMatchObject({
       erased: 0,
       confirmation: expect.any(String),
     });
-    expect(await json(await call("POST", `/accounts/${accountId}/trash/empty`))).toEqual({
-      status: 400,
-      body: { code: "invalid_request", message: "Invalid request: confirmation is required." },
-    });
+    expect(await json(await call("POST", `/accounts/${accountId}/trash/empty`))).toEqual(
+      unconfirmed,
+    );
     expect(erases()).toEqual([]);
 
     const { body } = await json(await call("GET", `/accounts/${accountId}/trash`));
@@ -287,5 +301,32 @@ describe("erasing", () => {
       body: { deletedCount: 2 },
     });
     expect(erases()).toHaveLength(1);
+  });
+
+  it("starts nothing for chosen mail, a folder or an account until a command line says what goes", async () => {
+    const { accountId, folderId, messageId, jobs, call } = await withTrash("chooser@remit.test");
+    const folder = `/accounts/${accountId}/mailboxes/${folderId}?permanent=true`;
+    const erase = { messageIds: [messageId], permanent: true };
+
+    for (const refused of [
+      await call("POST", "/messages/delete", erase),
+      await call("DELETE", folder),
+      await call("DELETE", `/accounts/${accountId}`),
+    ]) {
+      expect(await json(refused)).toEqual(unconfirmed);
+    }
+    expect(jobs).toEqual([]);
+
+    const started = () => jobs.map(({ event }) => event.type);
+    expect(await json(await call("POST", "/messages/delete?confirmation=1", erase))).toEqual({
+      status: 200,
+      body: { successCount: 1, failureCount: 0 },
+    });
+    expect(started()).toEqual(["MESSAGE_DELETE"]);
+    expect((await call("DELETE", `${folder}&confirmation=1`)).status).toBe(204);
+    expect(started()).toEqual(["MESSAGE_DELETE", "MAILBOX_DELETE"]);
+    const account = await call("DELETE", `/accounts/${accountId}?confirmation=me@example.test`);
+    expect(account.status).toBeLessThan(300);
+    expect(started()).toHaveLength(3);
   });
 });
