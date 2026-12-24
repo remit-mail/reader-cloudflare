@@ -153,6 +153,15 @@ check(
   `POST /mcp without a bearer answered ${mcpChallenge.status} with WWW-Authenticate ${JSON.stringify(challenge)}`,
 );
 
+const commandLine = await fetch(new URL("/mcp/api/sidebar", target.appUrl), { redirect: "manual" });
+const commandLineChallenge = commandLine.headers.get("www-authenticate") ?? "";
+check(
+  "the command line reaches its door past Access, and is refused there without a token",
+  commandLine.status === 401 &&
+    commandLineChallenge.includes("/.well-known/oauth-protected-resource/mcp/api"),
+  `GET /mcp/api/sidebar without a token answered ${commandLine.status} with WWW-Authenticate ${JSON.stringify(commandLineChallenge)}`,
+);
+
 let mcpCallId = 0;
 const agentMcp: McpCaller = (method, params) =>
   callMcp(
