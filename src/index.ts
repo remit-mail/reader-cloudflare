@@ -15,7 +15,6 @@ import {
   LOGIN_MAIL_PATH,
   MICROSOFT_OAUTH_CALLBACK,
   REMOVED_MAILBOX_COUNT_PATH,
-  TIME_LOOKUP_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
 import { commit } from "./commit";
@@ -369,9 +368,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     });
   }
   if (url.pathname === LOGIN_MAIL_PATH) return serveLoginMail(request, env);
-  if (url.pathname === REMOVED_MAILBOX_COUNT_PATH || url.pathname === TIME_LOOKUP_PATH) {
-    return serveDevMaintenance(request, env, url.pathname);
-  }
+  if (url.pathname === REMOVED_MAILBOX_COUNT_PATH) return serveDevMaintenance(request, env);
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
   if (isMcpUploadPath(url.pathname)) return serveMcpUpload(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);
@@ -444,7 +441,6 @@ const routeOf = (method: string, url: URL): Promise<string> => {
   }
   if (url.pathname === LOGIN_MAIL_PATH) return Promise.resolve("login-mail");
   if (url.pathname === REMOVED_MAILBOX_COUNT_PATH) return Promise.resolve("removed-mailbox-count");
-  if (url.pathname === TIME_LOOKUP_PATH) return Promise.resolve("time-lookup");
   if (url.pathname === MCP_API_PATH) return Promise.resolve("mcp-api");
   if (isMcpUploadPath(url.pathname)) return Promise.resolve("mcp-upload");
   if (isApiDoorPath(url.pathname)) return Promise.resolve("command-line");

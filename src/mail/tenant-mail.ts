@@ -94,8 +94,6 @@ import { processContext, sendContext } from "./process-context";
 import { schedulerTick } from "./scheduler-tick";
 import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
 import { workersSmtpSocket } from "./smtp-connect";
-import { runTimeLookupStep } from "./time-lookup";
-import type { TimeLookupAnswer, TimeLookupStep } from "./time-lookup-step";
 
 class UnservedEventError extends Error {
   readonly family: QueueFamily;
@@ -563,16 +561,6 @@ export class TenantMail extends DurableObject<Env> {
   /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
   countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
     return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
-  }
-
-  /** One step of the measurement on dev. Only the dev route calls it. */
-  timeLookup(step: TimeLookupStep): Promise<TimeLookupAnswer> {
-    return runTimeLookupStep(this.ctx.storage, step);
-  }
-
-  /** Breaks this very call and every other one that runs. */
-  restart(): void {
-    this.ctx.abort("restarted to put the mail database back");
   }
 
   private async dispatch(
