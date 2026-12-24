@@ -29,6 +29,7 @@ enum AdminAction {
   FindMailPoints: "FindMailPoints",
   RestoreMail: "RestoreMail",
   CountRemovedMailboxes: "CountRemovedMailboxes",
+  CountUnlistedMails: "CountUnlistedMails",
   SetGoogleClient: "SetGoogleClient",
   ClearGoogleClient: "ClearGoogleClient",
 }
@@ -75,6 +76,7 @@ enum AuditEventKind {
   MailPointsFound: "MailPointsFound",
   MailRestored: "MailRestored",
   RemovedMailboxesCounted: "RemovedMailboxesCounted",
+  UnlistedMailsCounted: "UnlistedMailsCounted",
   GoogleClientSet: "GoogleClientSet",
   GoogleClientCleared: "GoogleClientCleared",
 }

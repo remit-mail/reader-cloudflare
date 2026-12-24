@@ -87,6 +87,7 @@ export const adminChallenges = sqliteTable(
         | "FindMailPoints"
         | "RestoreMail"
         | "CountRemovedMailboxes"
+        | "CountUnlistedMails"
         | "SetGoogleClient"
         | "ClearGoogleClient"
       >()
@@ -154,6 +155,7 @@ export const auditEvents = sqliteTable(
         | "MailPointsFound"
         | "MailRestored"
         | "RemovedMailboxesCounted"
+        | "UnlistedMailsCounted"
         | "GoogleClientSet"
         | "GoogleClientCleared"
       >()
