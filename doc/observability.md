@@ -69,6 +69,8 @@ The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` 
 
 ## Restore of one person's mail
 
+Before a restore, ask the person to stop sending, and to stop scripts that use the `remit` command line and assistants that send mail, until they have looked in Sent. A draft that was sent since comes back as an ordinary draft, and a script that sends all drafts would send it again.
+
 **Put mail back** on `/admin` puts one person's mail database back to a point of the last 30 days. Finding the points and going back to one are two actions. Each needs a fresh passkey or code and leaves a line in the audit log there: `MailPointsFound`, and `MailRestored`, which is written before the restore starts, so that one that breaks off is there too. A second line, `Refused`, means that the bookmark was not valid and nothing happened. The log lines have the event `mail.restore`:
 
 - `mail restore armed` holds `bookmark`, `undoBookmark` and the `tenantId`. It is written before the restart, so the way back is in the log even when the page never got its answer.
@@ -81,6 +83,10 @@ Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a f
 ## Count of removed mailboxes
 
 **Count** on `/admin` counts what the clean-up of earlier removed mailboxes would delete. It needs a fresh passkey or code and leaves a line in the audit log there. Its log line `removed mailboxes counted` (event `removed-mailboxes.counted`) holds numbers only: `expected`, `counted` and `missing` people, `unfinished`, `mailsWithoutFolder` (stored mails whose folder is gone, which this clean-up leaves), and for each step `touched`, `existing` and `unknown`. `missing` people have a `tenant_key` and no `tenant_account_config`. Find it with `npm run logs -- 30 "removed mailboxes counted"`. A database that cannot be read fails the whole count: the page says that the login site answered 500, and there is no log line and no audit line. The call that failed is in `npm run logs -- 10` with `outcome` `exception`.
+
+## Count of mails that are not listed
+
+**Count unlisted mails** on `/admin` compares, for each folder, the number of mails the server gave at the last sync with the mails Remit lists. It only reads, and asks no mail server. Its log line `unlisted mails counted` (event `unlisted-mails.counted`) holds numbers and folder roles only. `folders` has each folder that lists fewer mails than the server holds: `mailbox` (a number for this count only), `role` (`Other` for a folder whose role neither the server nor its name tells; a role the person chose is not read), `onServer` (its size), `listed`, `unlisted` and `syncing` (its mails are still being read, so a difference is normal). `labelFolders` counts such folders at a server whose folders are labels, such as Gmail: Remit lists a mail with several labels once, so only `Junk` and `Trash` say something there. `unreachable` mailboxes belong to people without a `tenant_account_config`. A mail that Remit could not read (`sync_warning`, stage `Header`) is counted too. Equal numbers prove nothing, because a row of a mail that is gone hides a missing one. Find it with `npm run logs -- 30 "unlisted mails counted"`.
 
 ## Saved queries
 

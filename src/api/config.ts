@@ -7,7 +7,7 @@ import { type MicrosoftOverrides, microsoftProvider } from "@remit/provider-micr
 import { z } from "zod";
 import { commit } from "../commit";
 import { CALENDAR_FEED_MAX_BYTES, TEXT_MEMORY_BYTES } from "./host-limits";
-import { MICROSOFT_OAUTH_CALLBACK } from "./paths";
+import { oauthCallbackPath } from "./paths";
 
 const NO_UPDATE_CONTROL = "";
 
@@ -48,7 +48,7 @@ const providers: ProviderList = async () => {
       client: {
         clientId,
         clientSecret: await clientSecret.get(),
-        redirectUri: `${env.PUBLIC_ORIGIN}${MICROSOFT_OAUTH_CALLBACK}`,
+        redirectUri: `${env.PUBLIC_ORIGIN}${oauthCallbackPath("microsoft")}`,
         services: Object.values(AccountService),
       },
       overrides,

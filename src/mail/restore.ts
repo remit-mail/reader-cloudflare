@@ -2,7 +2,7 @@ import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { OutboxMessageStatus } from "@remit/domain-enums";
 import { outboxMessages, threadMessages } from "@remit/drizzle-sqlite-schema";
 import { buildOutboxAttachmentKey, type StorageService } from "@remit/storage-service";
-import { inArray, max, sql } from "drizzle-orm";
+import { max, notInArray, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import type { MailPoint, MailPoints } from "../operator-settings-contract";
 
@@ -35,6 +35,15 @@ const RESTORED_KEY = "restored";
 
 const MAY_HAVE_BEEN_SENT =
   "This mailbox was put back to an earlier moment, when this message was waiting to go out. It may have been sent since. Look in your Sent folder before you send it again.";
+
+// Reader sends none of these by itself. A restore stops a mail in any other state,
+// also in one that a later version of reader brings: it may be waiting to go out.
+const FINISHED_OR_WITH_THE_PERSON = [
+  OutboxMessageStatus.draft,
+  OutboxMessageStatus.failed,
+  OutboxMessageStatus.sent,
+  OutboxMessageStatus.unfiled,
+];
 
 // A database that went back forgets the restore, so its id is also kept outside
 // it. Erasing the person deletes everything under this prefix.
@@ -183,9 +192,7 @@ export const stopWaitingMails = async (
         sentAt: null,
         updatedAt: sql`max(${outboxMessages.updatedAt} + 1, ${Date.now()})`,
       })
-      .where(
-        inArray(outboxMessages.status, [OutboxMessageStatus.queued, OutboxMessageStatus.sending]),
-      )
+      .where(notInArray(outboxMessages.status, FINISHED_OR_WITH_THE_PERSON))
       .returning({ outboxMessageId: outboxMessages.outboxMessageId })
       .all();
     storage.kv.put<Restored>(RESTORED_KEY, {

@@ -17,9 +17,15 @@ import {
   updateUserSettingsFor,
   userSettingsDepsOf,
 } from "@remit/backend/user-settings-operations";
-import { type QueueMessage, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
+import {
+  isSentCopyFiled,
+  type QueueMessage,
+  type SpamPipeline,
+  spamPipelineFromEnv,
+} from "@remit/data-ports";
+import { isNotFoundError } from "@remit/data-ports/errors";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MailboxSyncStatus } from "@remit/domain-enums";
+import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";
 import {
   composeSqliteRepositories,
   SearchIndex,
@@ -45,6 +51,7 @@ import {
   mcpDepsOf,
 } from "@remit/mcp-server/app";
 import {
+  type AppendSentMessageEvent,
   handleDeadSendMessage,
   handleSendMessage,
   type SendMessageContext,
@@ -72,7 +79,7 @@ import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
 import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
-import type { MailPoints } from "../operator-settings-contract";
+import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
 import { queueProducer } from "../queue/producer";
 import type {
   CalendarRefresh,
@@ -82,8 +89,10 @@ import type {
   ReaderEvent,
 } from "../queue/routing";
 import { MAIL_QUERY } from "../removed-mailboxes/count";
+import { type MailboxFolders, unlistedIn } from "../unlisted-mails";
 import { purgeContext } from "./account-purge";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
+import { checkLargeMail } from "./large-mail-check";
 import { reportedJob, runMailJob, UnservedEventError } from "./mail-jobs";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
@@ -104,6 +113,9 @@ import {
 } from "./restore";
 import { schedulerTick } from "./scheduler-tick";
 import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
+
+const NEVER_FILED =
+  "Sent, but not filed: storing a copy in the Sent folder never completed. The message was delivered.";
 
 interface Composed {
   readonly tenantId: string;
@@ -150,7 +162,7 @@ const mcpDeps = (
 ): McpDeps =>
   mcpDepsOf(client, {
     apiConfig,
-    calendarClient: (userId) => apiClient(userId, false),
+    apiClient: (userId) => apiClient(userId, false),
     logger,
     operatorClient: (userId) => apiClient(userId, true),
     settle: {
@@ -484,6 +496,40 @@ export class TenantMail extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Shows a mail that went out when the queue gave up on its copy for Sent. It is at
+   * `sent` until then, which the app shows nowhere.
+   */
+  async settleDeadFiling(
+    tenantId: string,
+    { outboxMessageId }: AppendSentMessageEvent,
+    correlationId: string,
+  ): Promise<void> {
+    return withLogContext({ correlationId, tenantId }, async () => {
+      await this.compose(tenantId);
+      const { outboxMessage } = this.mail;
+      const accountConfigId = deriveAccountConfigId(tenantId);
+      const sent = await outboxMessage
+        .get(accountConfigId, outboxMessageId)
+        .catch((error: unknown) => {
+          if (isNotFoundError(error)) return null;
+          throw error;
+        });
+      if (sent?.status !== OutboxMessageStatus.sent || isSentCopyFiled(sent)) return;
+      await outboxMessage.updateIfUnchanged(accountConfigId, sent, {
+        status: OutboxMessageStatus.unfiled,
+        lastError: NEVER_FILED,
+      });
+    });
+  }
+
+  /** Sends a draft to a mail server in memory, for `smoke:dev`. Only dev sets the var. */
+  async checkLargeMail(tenantId: string, outboxMessageId: string): Promise<LargeMailCheck> {
+    if (this.env.DEV_MAINTENANCE === undefined) throw new Error("only dev checks a large mail");
+    const composed = await this.compose(tenantId);
+    return checkLargeMail(composed, deriveAccountConfigId(tenantId), outboxMessageId);
+  }
+
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
     return resolveBodyReadMiss((await this.compose(tenantId)).client, input);
   }
@@ -514,6 +560,11 @@ export class TenantMail extends DurableObject<Env> {
   /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
   countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
     return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
+  }
+
+  /** The folders of one mailbox that list fewer mails than the mail server holds. It changes nothing. */
+  unlistedMails(accountId: string): MailboxFolders {
+    return unlistedIn(this.ctx.storage.sql, accountId);
   }
 
   /** The points this database can go back to around a time. It changes nothing. */

@@ -552,6 +552,16 @@ describe("admin step-up", () => {
     expect(message).toContain("app: empty accounts: 4");
   });
 
+  it("counts unlisted mails on its own proof, and keeps a folder that still syncs out of the total", async () => {
+    const id = await openTotpChallenge(operator, "CountUnlistedMails", OPERATOR);
+    const counted = await act(operator, id, "CountUnlistedMails", OPERATOR, await totpCode(step));
+    expect(counted.status).toBe(200);
+    const { message } = (await counted.json()) as { message: string };
+    expect(message).toContain("that Remit doesn't list: at least 3.");
+    expect(message).toContain("Mailbox 1, Junk: 3 not listed, of 40 on the mail server.");
+    expect(message).toContain("Mailbox 2, Other: 800 not listed");
+  });
+
   it("takes the Google client only on a fresh proof, and never shows or logs its secret", async () => {
     const written = (["log", "info", "warn", "error"] as const).map((level) =>
       vi.spyOn(console, level),

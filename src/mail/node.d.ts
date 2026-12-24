@@ -24,9 +24,24 @@ declare module "node:buffer" {
   }
 }
 
+declare module "node:crypto" {
+  export interface Hash {
+    update(data: Uint8Array): Hash;
+    digest(encoding: "hex"): string;
+  }
+  export function createHash(algorithm: "sha256"): Hash;
+}
+
 declare module "node:stream" {
   export class Readable implements AsyncIterable<Uint8Array> {
-    static from(chunks: Iterable<Uint8Array>): Readable;
+    static fromWeb(stream: ReadableStream<Uint8Array>): Readable;
     [Symbol.asyncIterator](): AsyncIterator<Uint8Array>;
+  }
+  export class Duplex {
+    constructor(options: {
+      read(): void;
+      write(chunk: Uint8Array, encoding: string, done: () => void): void;
+    });
+    push(data: string): boolean;
   }
 }

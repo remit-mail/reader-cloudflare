@@ -8,7 +8,6 @@ import {
   calendarOperationsListCalendars,
   configOperationsGetConfig,
   outboxAttachmentOperationsCompleteOutboxAttachment,
-  outboxDetailOperationsDeleteOutboxMessage,
   outboxDetailOperationsMintOutboxAttachment,
   outboxDetailOperationsUpdateOutboxMessage,
   outboxOperationsCreateOutboxMessage,
@@ -16,6 +15,7 @@ import {
   sidebarOperationsListSidebar,
   unifiedThreadOperationsListAllThreads,
 } from "@remit/api-http-client";
+import { STYLESHEET_PATH } from "@remit/mcp-server/app";
 import PWA_ASSETS from "../src/pwa-assets.json";
 import { accessHeaders, connect, must, succeeds } from "./dev-api.ts";
 import {
@@ -28,6 +28,7 @@ import {
 } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
+import { checkLargeMail } from "./smoke-large-mail.ts";
 import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
 import { checkRemovedMailboxCount } from "./smoke-removed-mailboxes.ts";
@@ -36,7 +37,9 @@ const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const SMOKE_SUBJECT = "MCP smoke ";
 // One mail may carry 25 MiB of files, and a From change holds one file in memory at a time.
-const LARGE_FILE = Buffer.alloc(24 * 1024 * 1024, "smoke\n");
+// Not the prefix the smoke cleans up by: a mail that a cut-off check left can't be deleted.
+const LARGE_MAIL_SUBJECT = "Large mail smoke";
+const LARGE_FILE = Buffer.alloc(25 * 1024 * 1024, "smoke\n");
 
 // fetch overwrites Sec-Fetch-Mode with its own mode (cors), so a real
 // navigation goes through node:http. Like redirect: "manual", get never follows.
@@ -107,7 +110,14 @@ for (const [path, mime] of Object.entries(PWA_ASSETS)) {
   );
 }
 
-for (const path of ["/assets/pages.css", "/icons/missing.png", "/content/missing"]) {
+const stylesheet = await fetch(new URL(STYLESHEET_PATH, target.appUrl), { redirect: "manual" });
+check(
+  "the assistant pages load their stylesheet without a sign-in",
+  stylesheet.status === 200 && stylesheet.headers.get("content-type")?.split(";")[0] === "text/css",
+  `GET ${STYLESHEET_PATH} answered ${stylesheet.status} ${stylesheet.headers.get("content-type")}`,
+);
+
+for (const path of ["/assets/missing.css", "/icons/missing.png", "/content/missing"]) {
   const response = await fetch(new URL(path, target.appUrl), { redirect: "manual" });
   check(
     `Access still protects ${path}`,
@@ -260,8 +270,8 @@ const large = await must(
     body: {
       accountId: movedFrom,
       toAddresses: ["smoke@example.com"],
-      subject: `${SMOKE_SUBJECT}large file`,
-      textBody: "Never sent.\n",
+      subject: LARGE_MAIL_SUBJECT,
+      textBody: "Never sent.",
     },
   }),
 );
@@ -304,10 +314,7 @@ check(
     LARGE_FILE.equals(Buffer.from(await kept.arrayBuffer())),
   `the file at the new id answered ${kept.status}, or holds other bytes`,
 );
-await succeeds(
-  "delete the moved draft",
-  outboxDetailOperationsDeleteOutboxMessage({ path: { outboxMessageId: moved.outboxMessageId } }),
-);
+await checkLargeMail(target, moved.outboxMessageId, LARGE_FILE.length);
 await succeeds(
   "remove the account the draft moved from",
   accountDetailOperationsDeleteAccount({ path: { accountId: movedFrom } }),

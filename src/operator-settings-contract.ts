@@ -77,6 +77,14 @@ export interface StepCount {
   readonly unknown: number;
 }
 
+/** What the largest mail of `smoke:dev` came to. Only dev has it. */
+export interface LargeMailCheck {
+  /** The size of each mail the server took. The mail is offered twice, so one is right. */
+  readonly sent: readonly number[];
+  /** The size of each copy for Sent. */
+  readonly filed: readonly number[];
+}
+
 export interface RemovedMailboxCount {
   readonly expected: number;
   readonly counted: number;
@@ -86,6 +94,28 @@ export interface RemovedMailboxCount {
   readonly unfinished: number;
   /** Stored mails whose folder is gone. The clean-up leaves them, so they never say stop. */
   readonly mailsWithoutFolder: number;
+}
+
+export interface UnlistedFolder {
+  /** A number for this count only, so that folders of one mailbox can be told apart. */
+  readonly mailbox: number;
+  readonly role: CanonicalMailboxRoleValue | "Other";
+  /** Mails the server said the folder has, at its last sync. */
+  readonly onServer: number;
+  readonly listed: number;
+  readonly unlisted: number;
+  /** Its mails are still being read, so a difference is normal. */
+  readonly syncing: boolean;
+}
+
+export interface UnlistedMailCount {
+  readonly mailboxes: number;
+  /** Mailboxes of people whose mail database can't be found. */
+  readonly unreachable: number;
+  /** The folders where Remit lists fewer mails than the server holds. */
+  readonly folders: readonly UnlistedFolder[];
+  /** Such folders where the difference is normal, because the folders are labels. */
+  readonly labelFolders: number;
 }
 
 export const GOOGLE_CLIENT_ID_PATTERN = "[0-9a-z\\-]+\\.apps\\.googleusercontent\\.com";
@@ -133,12 +163,14 @@ export interface OperatorSettingsService {
   mailPoints(email: string, time: string): Promise<MailPointsAnswer>;
   restoreMail(email: string, bookmark: string): Promise<MailRestore>;
   countRemovedMailboxes(): Promise<RemovedMailboxCount>;
+  countUnlistedMails(): Promise<UnlistedMailCount>;
   readGoogleClient(): Promise<GoogleClientView>;
   writeGoogleClient(input: GoogleClientInput, operatorEmail: string): Promise<GoogleClientWrite>;
   clearGoogleClient(): Promise<void>;
 }
 
 import type { ClassificationPresetId, UserSettingsResponse } from "@remit/api-openapi-types";
+import type { CanonicalMailboxRoleValue } from "@remit/data-ports/folder-role";
 
 export interface TenantClassification {
   readonly email: string;

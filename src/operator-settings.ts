@@ -32,10 +32,12 @@ import type {
   OperatorSettingsService,
   RemovedMailboxCount,
   TenantClassification,
+  UnlistedMailCount,
 } from "./operator-settings-contract";
 import { countRemovedMailboxes } from "./removed-mailboxes/count";
 import { tenantMail } from "./stubs";
 import { mailTenantEmails, mailTenantOfEmail, tenantOfEmail } from "./tenant-email";
+import { countUnlistedMails } from "./unlisted-mails";
 
 const DEPLOYMENT = "Deployment";
 const CLASSIFICATION = "classification_default";
@@ -248,6 +250,10 @@ export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorS
 
   countRemovedMailboxes(): Promise<RemovedMailboxCount> {
     return countRemovedMailboxes(this.env);
+  }
+
+  countUnlistedMails(): Promise<UnlistedMailCount> {
+    return countUnlistedMails(this.env);
   }
 
   readGoogleClient(): Promise<GoogleClientView> {

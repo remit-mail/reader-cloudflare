@@ -15,7 +15,6 @@ import {
   LOGIN_MAIL_PATH,
   MAIL_POINTS_PATH,
   MAIL_RESTORE_PATH,
-  MICROSOFT_OAUTH_CALLBACK,
   REMOVED_MAILBOX_COUNT_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
@@ -57,10 +56,11 @@ import {
 import { isMcpUploadPath, serveMcpUpload } from "./mcp/upload";
 import {
   calendarFeedTokenHash,
+  callbackProvider,
+  callbackTenant,
   feedNotFound,
   feedRateLimited,
   loggedPath,
-  microsoftCallbackTenant,
   oauthRefused,
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
@@ -106,8 +106,8 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
   if (parsed.ok) {
     const { envelope } = parsed;
     const { tenantId, event } = envelope;
-    // The last delivery of a folder create or a send can die before it writes its
-    // outcome, and nothing after the dead letter would settle the folder or the
+    // The last delivery of a folder create, a send or a copy for Sent can die before it
+    // writes its outcome, and nothing after the dead letter would settle the folder or the
     // mail. One store being down must not keep the other from its write.
     const results = await Promise.allSettled([
       event.type === "MAILBOX_CREATE" &&
@@ -119,6 +119,8 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
           envelope.correlationId,
           envelope.restore,
         ),
+      event.type === "APPEND_SENT_MESSAGE" &&
+        tenantMail(env, tenantId).settleDeadFiling(tenantId, event, envelope.correlationId),
       parkDeadLetter(env.DB, message.id, message.attempts, envelope),
     ]);
     const failure = results.find((result) => result.status === "rejected");
@@ -281,10 +283,14 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     if (tenantId === undefined) return feedNotFound();
     return servePublic(request, env, tenantId);
   }
-  if (url.pathname === MICROSOFT_OAUTH_CALLBACK) {
-    const callback = await microsoftCallbackTenant(env, url);
+  const listed = await callbackProvider(url.pathname);
+  if (listed !== undefined) {
+    const callback = await callbackTenant(env, url, listed);
     if (!callback.ok) {
-      log.warn("oauth callback refused", { oauthError: callback.oauthError });
+      log.warn("oauth callback refused", {
+        provider: listed.provider.key,
+        oauthError: callback.oauthError,
+      });
       return oauthRefused(env, callback.oauthError);
     }
     return servePublic(request, env, callback.tenantId);
