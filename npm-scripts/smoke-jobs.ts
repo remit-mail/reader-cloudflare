@@ -6,12 +6,14 @@ import {
 } from "@remit/api-http-client";
 import { MADE_UP_MAILS_PATH } from "../src/api/paths.ts";
 import type { MadeUpMails } from "../src/operator-settings-contract.ts";
-import { accessHeaders, must, type Target } from "./dev-api.ts";
+import { accessHeaders, must, type Outcome, type Target } from "./dev-api.ts";
 
 const STEP = "jobs outside the mail object";
 // A job that the mail object refuses because of another release waits 300 s for its next try. One
 // that a release cuts off waits 10 s, and then 100 s twice.
 const ENDS_WITHIN_MS = 10 * 60_000;
+// A job can wait behind the one before it, which Cloudflare ends after 15 minutes.
+const STARTS_WITHIN_MS = 16 * 60_000;
 // Longer than the 100 s that a job waits for its third try. It must not hold up a release.
 const EARLIER_ENDS_WITHIN_MS = 2 * 60_000;
 const LOOK_EVERY_MS = 2_000;
@@ -21,17 +23,12 @@ const fail = (what: string): never => {
   process.exit(1);
 };
 
-interface Look<T> {
-  readonly data?: T;
-  readonly error?: unknown;
-}
-
 // The last look: `done` holds for it, or the time is up, or nothing could be read.
 const lookUntil = async <T>(
-  read: () => Promise<Look<T>>,
+  read: () => Promise<Outcome<T>>,
   done: (job: T) => boolean,
   withinMs: number,
-): Promise<Look<T>> => {
+): Promise<Outcome<T>> => {
   const started = Date.now();
   for (;;) {
     const { data, error } = await read();
@@ -44,11 +41,12 @@ const lookUntil = async <T>(
 
 const ended = async <T>(
   what: string,
-  read: () => Promise<Look<T>>,
+  read: () => Promise<Outcome<T>>,
   done: (job: T) => boolean,
+  withinMs = ENDS_WITHIN_MS,
 ): Promise<T> => {
   const started = Date.now();
-  const { data, error } = await lookUntil(read, done, ENDS_WITHIN_MS);
+  const { data, error } = await lookUntil(read, done, withinMs);
   if (data === undefined || !done(data)) {
     return fail(`${what} did not end, ${JSON.stringify(data ?? error)}`);
   }
@@ -99,28 +97,31 @@ const askForMove = async (target: Target, accountId: string): Promise<Move> => {
   return { accountId, organizeJobId, mails };
 };
 
-/** Starts a move on the live release, and answers once it runs. */
+/** Asks for a move, and answers once it runs or is over. */
 export const startMove = async (target: Target, accountId: string): Promise<Move> => {
   const move = await askForMove(target, accountId);
   await ended(
     "the start of a move",
     () => readMove(move),
-    ({ state }) => state === "Running",
+    (job) => job.state === "Running" || isOver(job),
+    STARTS_WITHIN_MS,
   );
   return move;
 };
 
-// It started on the release before this one, which can be the broken one that this deploy repairs.
-// So how it goes is said and stops nothing.
-const sayMove = (when: string, { mails }: Move, { data, error }: Look<MoveJob>): void => {
-  const found =
-    data === undefined
-      ? `can't be read, ${JSON.stringify(error)}`
-      : `${data.state}, ${data.appliedCount} of ${mails} mails moved, ${data.failedCount} failed`;
-  console.log(`${STEP}: the move from before the release, ${when}: ${found}`);
+const describeMove = ({ mails }: Move, { data, error }: Outcome<MoveJob>): string => {
+  if (data === undefined) return `can't be read, ${JSON.stringify(error)}`;
+  // A run counts its mails at its end.
+  if (data.state === "Pending" || data.state === "Running") return data.state;
+  return `${data.state}, ${data.appliedCount} of ${mails} mails moved, ${data.failedCount} failed`;
 };
 
-/** Says that the move ran through the release only when it still does. A run counts at its end. */
+// It started on the release before this one, which can be the broken one that this deploy repairs.
+// So how it goes is said and stops nothing.
+const sayMove = (when: string, move: Move, look: Outcome<MoveJob>): void =>
+  console.log(`${STEP}: the move from before the release, ${when}: ${describeMove(move, look)}`);
+
+/** Says that the move ran through the release only when it still does. */
 export const lookAtEarlierMove = async (move: Move): Promise<void> => {
   const look = await readMove(move);
   sayMove("when the new release answered", move, look);
@@ -141,7 +142,7 @@ export const awaitEarlierMove = async (move: Move): Promise<void> =>
  * run and the time of its calls are in the log: `npm run logs -- 30 "queue message consumed" dev`.
  */
 export const checkJobs = async (target: Target, accountId: string): Promise<void> => {
-  const move = await askForMove(target, accountId);
+  const move = await startMove(target, accountId);
   const { appliedCount } = await ended(
     `a move of ${move.mails} mails`,
     () => readMove(move),
