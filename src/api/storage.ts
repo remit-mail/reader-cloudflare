@@ -38,13 +38,6 @@ class NoSuchKeyError extends Error {
 
 type StoredContent = Pick<StorageReference, "sizeBytes" | "checksumSha256">;
 
-/** The storage as the server packages use it, and what their next version asks for. */
-type R2Storage = StorageService & {
-  retrieveOutboxAttachmentStream: (
-    ...file: Parameters<StorageService["retrieveOutboxAttachment"]>
-  ) => Promise<Readable | null>;
-};
-
 type SizedStream = { stream: Readable; sizeBytes: number };
 
 const parsedBodySchema = z.object({
@@ -110,7 +103,7 @@ const storeStream = async (
 };
 
 // One put, because only that keeps a file that is there already. Nothing is stored
-// when the stream fails, or ends at another length than it came with.
+// when the stream fails or ends early.
 const storeSizedStream = async (
   bucket: R2Bucket,
   key: string,
@@ -172,7 +165,7 @@ const listFolders = async (bucket: R2Bucket, prefix: string): Promise<string[]> 
   return folders;
 };
 
-export const r2Storage = (bucket: R2Bucket, origin: string): R2Storage => {
+export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
   const referenceOf = (key: string, stored: StoredContent): StorageReference => ({
     uri: buildStorageUri(StorageType.S3, STORAGE_URI_BUCKET_LABEL, key),
     storageType: StorageType.S3,

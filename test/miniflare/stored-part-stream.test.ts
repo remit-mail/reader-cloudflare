@@ -31,6 +31,7 @@ it("streams a stored part, and says when there is none", async () => {
 
   expect(read.equals(content)).toBe(true);
   expect(pieces).toBeGreaterThan(1);
+  expect(pieces).toBeLessThanOrEqual(Math.ceil(content.byteLength / PIECE_BYTES));
   expect(await storage.retrieveBodyPartStream(accountConfigId, accountId, messageId, "2")).toBe(
     null,
   );

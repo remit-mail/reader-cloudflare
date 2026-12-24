@@ -17,14 +17,15 @@ function* piecesOf(content: Buffer): Generator<Buffer> {
   }
 }
 
-const store = (outboxAttachmentId: string, content: Buffer | object) =>
+type DraftFile = Parameters<typeof storage.storeOutboxAttachment>[0]["content"];
+
+const store = (outboxAttachmentId: string, content: DraftFile) =>
   storage.storeOutboxAttachment({
     accountConfigId: "config",
     accountId: "account",
     outboxMessageId: "draft",
     outboxAttachmentId,
-    // The installed server packages hand over a Buffer; their next version a stream too.
-    content: content as Buffer,
+    content,
   });
 
 const open = (outboxAttachmentId: string) =>
