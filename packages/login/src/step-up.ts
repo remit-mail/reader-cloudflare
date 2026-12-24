@@ -23,6 +23,8 @@ export const ADMIN_ACTIONS: readonly AdminAction[] = [
   "ClearClassification",
   "SetTenantClassification",
   "ClearTenantClassification",
+  "FindMailPoints",
+  "RestoreMail",
   "CountRemovedMailboxes",
   "SetGoogleClient",
   "ClearGoogleClient",
