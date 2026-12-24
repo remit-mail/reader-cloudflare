@@ -165,6 +165,38 @@ it("does not send again what waited for a password at that point, when a passwor
   expect(await mailsSent()).toBe(1);
 });
 
+it("stops every mail but those that are finished or in the person's hands, also in a state it doesn't know", async () => {
+  const owner = await person("every-state");
+  const after = {
+    draft: "draft",
+    failed: "failed",
+    sent: "sent",
+    unfiled: "unfiled",
+    queued: "unfiled",
+    sending: "unfiled",
+    blocked: "unfiled",
+    "a state of a later version": "unfiled",
+  };
+  const ids = new Map<string, string>();
+  for (const status of Object.keys(after)) {
+    const id = await owner.writeDraft();
+    ids.set(status, id);
+    await owner.inObject((_, { storage }) =>
+      storage.sql.exec(
+        "UPDATE outbox_message SET status = ? WHERE outbox_message_id = ?",
+        status,
+        id,
+      ),
+    );
+  }
+
+  expect(await owner.restore(await owner.remember())).toMatchObject({ stoppedMails: 4 });
+
+  const found: Record<string, string> = {};
+  for (const [status, id] of ids) found[status] = (await owner.mail(id)).status;
+  expect(found).toEqual(after);
+});
+
 it.each(["draft", "queued", "sending"] as const)(
   "drops a job from before the restore for a mail that comes back as %s, also before anybody checked it",
   async (status) => {
