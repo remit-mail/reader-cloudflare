@@ -25,6 +25,7 @@ import { CONTENT_PREFIX } from "../content/route";
 const STORAGE_URI_BUCKET_LABEL = "reader-cloudflare-mail";
 const PART_BYTES = 8 * 1024 * 1024;
 const FIRST_PART_BYTES = 64 * 1024;
+const READ_BYTES = 64 * 1024;
 const R2_DELETE_BATCH_SIZE = 1000;
 
 // reader tells a missing object from any other storage failure by this name.
@@ -39,8 +40,12 @@ type StoredContent = Pick<StorageReference, "sizeBytes" | "checksumSha256">;
 
 /** The storage as the server packages use it, and what their next version asks for. */
 type R2Storage = StorageService & {
-  retrieveStream: (uri: string) => Promise<Readable>;
+  retrieveOutboxAttachmentStream: (
+    ...file: Parameters<StorageService["retrieveOutboxAttachment"]>
+  ) => Promise<Readable | null>;
 };
+
+type SizedStream = { stream: Readable; sizeBytes: number };
 
 const parsedBodySchema = z.object({
   text: z.string().nullable(),
@@ -104,6 +109,46 @@ const storeStream = async (
   return { sizeBytes, checksumSha256: hash.digest("hex") };
 };
 
+// One put, because only that keeps a file that is there already. Nothing is stored
+// when the stream fails, or ends at another length than it came with.
+const storeSizedStream = async (
+  bucket: R2Bucket,
+  key: string,
+  { stream, sizeBytes }: SizedStream,
+  options: R2PutOptions,
+): Promise<StoredContent> => {
+  const hash = createHash("sha256");
+  const { readable, writable } = new FixedLengthStream(sizeBytes);
+  const writer = writable.getWriter();
+  const write = async (): Promise<void> => {
+    for await (const chunk of stream) {
+      hash.update(chunk);
+      await writer.write(chunk);
+    }
+    await writer.close();
+  };
+  // The put fails with the stream, so its answer is the only one to wait for.
+  write().catch((error: unknown) => writer.abort(error).catch(() => undefined));
+  await bucket.put(key, readable, options);
+  return { sizeBytes, checksumSha256: hash.digest("hex") };
+};
+
+// Asked for no size, the runtime hands over 4 KB at a time: thousands of pieces for one file.
+const inLargerPieces = (body: ReadableStream): ReadableStream<Uint8Array> => {
+  const reader = body.getReader({ mode: "byob" });
+  return new ReadableStream(
+    {
+      pull: async (controller) => {
+        const { done, value } = await reader.readAtLeast(READ_BYTES, new Uint8Array(READ_BYTES));
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
+};
+
 const listKeys = async (bucket: R2Bucket, prefix: string): Promise<R2Object[]> => {
   const objects: R2Object[] = [];
   let cursor: string | undefined;
@@ -158,6 +203,15 @@ export const r2Storage = (bucket: R2Bucket, origin: string): R2Storage => {
       ? put(key, content, options)
       : referenceOf(key, await storeStream(bucket, key, content, options));
 
+  const putFile = async (
+    key: string,
+    content: Buffer | SizedStream,
+    options: R2PutOptions,
+  ): Promise<StorageReference> =>
+    content instanceof Uint8Array
+      ? put(key, content, options)
+      : referenceOf(key, await storeSizedStream(bucket, key, content, options));
+
   const readWithin = async (key: string, maxBytes: number): Promise<BodyPartWithin> => {
     const object = await bucket.get(key);
     if (object === null) return { state: "Missing" };
@@ -176,7 +230,7 @@ export const r2Storage = (bucket: R2Bucket, origin: string): R2Storage => {
   // Reads as fast as the caller takes it, and closes the object when the caller stops.
   const readStream = async (key: string): Promise<Readable | null> => {
     const object = await bucket.get(key);
-    return object === null ? null : Readable.fromWeb(object.body);
+    return object === null ? null : Readable.fromWeb(inLargerPieces(object.body));
   };
 
   const readExisting = async (key: string): Promise<Buffer> => {
@@ -229,7 +283,7 @@ export const r2Storage = (bucket: R2Bucket, origin: string): R2Storage => {
       outboxAttachmentId,
       content,
     }) =>
-      put(
+      putFile(
         buildOutboxAttachmentKey(accountConfigId, accountId, outboxMessageId, outboxAttachmentId),
         content,
         { onlyIf: new Headers({ "if-none-match": "*" }) },
@@ -269,6 +323,15 @@ export const r2Storage = (bucket: R2Bucket, origin: string): R2Storage => {
     },
     retrieveOutboxAttachment: (accountConfigId, accountId, outboxMessageId, outboxAttachmentId) =>
       read(
+        buildOutboxAttachmentKey(accountConfigId, accountId, outboxMessageId, outboxAttachmentId),
+      ),
+    retrieveOutboxAttachmentStream: (
+      accountConfigId,
+      accountId,
+      outboxMessageId,
+      outboxAttachmentId,
+    ) =>
+      readStream(
         buildOutboxAttachmentKey(accountConfigId, accountId, outboxMessageId, outboxAttachmentId),
       ),
     createOutboxAttachmentUploadUrl: async ({
