@@ -2,9 +2,11 @@ import { isAppNavigation } from "../node_modules/@remit/web-client/dist/src/lib/
 import navigationDenylist from "../packages/web/navigation-denylist.json";
 import type { Env } from "./env";
 
-// The pre-paint theme script inline in @remit/web-client's index.html.
-// test/shell-script-hash.test.ts fails when the template's script changes.
+// The inline scripts of @remit/web-client's index.html: the pre-paint theme, and
+// the card for an app script that did not arrive.
+// test/shell-script-hash.test.ts fails when one of them changes.
 export const THEME_SCRIPT_HASH = "'sha256-Km+swaBadD0MH9a8JN8+9+J1ctb41813uvOazM6oels='";
+export const START_CARD_SCRIPT_HASH = "'sha256-LtRYr3TqF/EqlWlMWa77cU8swhvSNKiXW3HsWkJmevE='";
 
 // Scripts come only from the built bundle and the runtime config, never from
 // /content/, which serves sender-controlled bytes. The mail iframe is an
@@ -16,7 +18,7 @@ export const THEME_SCRIPT_HASH = "'sha256-Km+swaBadD0MH9a8JN8+9+J1ctb41813uvOazM
 const shellCsp = (origin: string, loginOrigin: string): string =>
   [
     "default-src 'self'",
-    `script-src ${origin}/assets/ ${origin}/config.js ${THEME_SCRIPT_HASH}`,
+    `script-src ${origin}/assets/ ${origin}/config.js ${THEME_SCRIPT_HASH} ${START_CARD_SCRIPT_HASH}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
