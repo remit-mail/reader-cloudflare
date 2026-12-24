@@ -149,6 +149,7 @@ export const People: Story = {
         { ok: true, view: CLASSIFIER },
         { ok: true, view: GOOGLE_CLIENT },
         [{ userId: "person-1", email: "person1@example.com" }],
+        [OPERATOR, "person1@example.com"],
         (email) => email === OPERATOR,
       ),
     ),

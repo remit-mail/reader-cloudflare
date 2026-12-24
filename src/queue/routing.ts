@@ -103,18 +103,18 @@ export interface QueueEnvelope {
   readonly v: 1;
   readonly tenantId: string;
   readonly correlationId: string;
+  /** On a job that sends a mail: the restore the mail database last went through. */
+  readonly restore?: string | undefined;
   readonly event: ReaderEvent;
 }
 
-export interface QueueStamp {
-  readonly tenantId: string;
-  readonly correlationId: string;
-}
+export type QueueStamp = Pick<QueueEnvelope, "tenantId" | "correlationId" | "restore">;
 
 export const envelopeOf = (stamp: QueueStamp, event: ReaderEvent): QueueEnvelope => ({
   v: 1,
   tenantId: stamp.tenantId,
   correlationId: stamp.correlationId,
+  restore: stamp.restore,
   event,
 });
 
@@ -122,6 +122,7 @@ const envelopeSchema = z.object({
   v: z.literal(1),
   tenantId: z.string().min(1),
   correlationId: z.string().min(1),
+  restore: z.string().optional(),
   event: z.looseObject({ type: z.string() }),
 });
 

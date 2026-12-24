@@ -72,6 +72,7 @@ import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
 import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
+import type { MailPoints } from "../operator-settings-contract";
 import { queueProducer } from "../queue/producer";
 import type {
   CalendarRefresh,
@@ -84,11 +85,23 @@ import { MAIL_QUERY } from "../removed-mailboxes/count";
 import { purgeContext } from "./account-purge";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
 import { reportedJob, runMailJob, UnservedEventError } from "./mail-jobs";
-import { type MailUnit, type MailUnitResult, type OtherRelease, runMailUnits } from "./mail-sql";
+import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
 import { meteredPool, readingPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
 import { clientDeps, mailQueues } from "./remit-client";
+import {
+  armRestore,
+  checkRestore,
+  keepingDraftFiles,
+  lastRestoreOf,
+  mailPoints,
+  type PreparedRestore,
+  type RestoreCheck,
+  restoredOf,
+  stopWaitingMails,
+  undoableSince,
+} from "./restore";
 import { schedulerTick } from "./scheduler-tick";
 import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
 
@@ -169,6 +182,7 @@ export class TenantMail extends DurableObject<Env> {
   private composed: Composed | null = null;
   private calendarRefresh: Promise<void> = Promise.resolve();
   private bootstrapped: Promise<void> | null = null;
+  private restoreSettled: Promise<void> | null = null;
   private workersTransport: Promise<WorkersTransport> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -181,7 +195,9 @@ export class TenantMail extends DurableObject<Env> {
     );
     this.stores = { app: openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS), mail, search: mail };
     this.searchIndex = new SearchIndex(mail.db, mail);
-    this.storage = r2Storage(env.MAIL, env.PUBLIC_ORIGIN);
+    this.storage = keepingDraftFiles(r2Storage(env.MAIL, env.PUBLIC_ORIGIN), env.MAIL, () =>
+      undoableSince(restoredOf(ctx.storage)),
+    );
     this.mail = {
       ...composeSqliteRepositories(this.stores, { storage: this.storage }),
       mailboxLock: new MemoryMailboxLock(),
@@ -432,9 +448,15 @@ export class TenantMail extends DurableObject<Env> {
     );
   }
 
-  mailSql(units: MailUnit[], release: string): MailUnitResult[] | OtherRelease {
-    if (release !== commit) return { state: "OtherRelease" };
-    return runMailUnits(this.ctx.storage, units);
+  /** Runs SQL for the sync object, unless it began on another release or before a restore. */
+  async mailSql(units: MailUnit[], caller: MailCaller): Promise<MailAnswer> {
+    if (caller.release !== commit) return { state: "OtherRelease" };
+    await this.settleRestore(caller.tenantId);
+    const restored = restoredOf(this.ctx.storage);
+    if (caller.restore !== undefined && caller.restore !== (restored?.attempt ?? null)) {
+      return { state: "PutBack" };
+    }
+    return { state: "Done", units: runMailUnits(this.ctx.storage, units), restored };
   }
 
   failFolderCreate(accountId: string, mailboxId: string): Promise<void> {
@@ -452,10 +474,14 @@ export class TenantMail extends DurableObject<Env> {
     tenantId: string,
     event: SendMessageEvent,
     correlationId: string,
+    // Last, because an object that still runs the release before this one ignores it.
+    restore?: string,
   ): Promise<void> {
-    return withLogContext({ correlationId, tenantId }, async () =>
-      handleDeadSendMessage(event, (await this.compose(tenantId)).send),
-    );
+    return withLogContext({ correlationId, tenantId }, async () => {
+      const { send } = await this.compose(tenantId);
+      if (this.isFromBeforeRestore(restore)) return;
+      return handleDeadSendMessage(event, send);
+    });
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
@@ -474,13 +500,69 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const composed = await this.compose(tenantId);
-      return schedulerTick(composed.client, composed.process, deriveAccountConfigId(tenantId), now);
+      return schedulerTick(
+        composed.client,
+        composed.process,
+        deriveAccountConfigId(tenantId),
+        now,
+        // The sweep would report the files that an undo needs as deleted, on every tick.
+        undoableSince(restoredOf(this.ctx.storage)) !== undefined,
+      );
     });
   }
 
   /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
   countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
     return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
+  }
+
+  /** The points this database can go back to around a time. It changes nothing. */
+  mailPoints(time: number): Promise<MailPoints> {
+    return mailPoints(this.ctx.storage, time);
+  }
+
+  /** Arms a restore. It happens when this object next starts, also if nobody restarts it. */
+  async armRestore(tenantId: string, bookmark: string): Promise<PreparedRestore> {
+    // Arming replaces what tells that an earlier restore happened, so that one is settled first.
+    await this.settleRestore(tenantId);
+    return armRestore(this.ctx.storage, this.env.MAIL, tenantId, bookmark);
+  }
+
+  /** Breaks this very call and every other one that runs. */
+  restart(): void {
+    this.ctx.abort("restarted to put the mail database back");
+  }
+
+  async checkRestore(tenantId: string, attempt: string, startedAt: number): Promise<RestoreCheck> {
+    await this.settleRestore(tenantId);
+    return checkRestore(this.ctx.storage, attempt, startedAt);
+  }
+
+  // The database only goes back when this object starts, so one answer holds for
+  // its whole life. Every request and every queue job waits for it in compose: a mail
+  // recorded earlier would pass for one that waited, and would stop unsent.
+  private settleRestore(tenantId: string): Promise<void> {
+    if (this.restoreSettled === null) {
+      this.restoreSettled = stopWaitingMails(
+        this.ctx.storage,
+        this.db,
+        this.env.MAIL,
+        tenantId,
+      ).catch((error: unknown) => {
+        this.restoreSettled = null;
+        throw error;
+      });
+    }
+    return this.restoreSettled;
+  }
+
+  // Everything that acts on a send job composes first and then asks this. The mail
+  // of a job from before a restore may have gone out already, and the database forgot it.
+  // Its last try or its dead letter would also fail a mail that the person sent again since.
+  private isFromBeforeRestore(restore: string | undefined): boolean {
+    if (restore === lastRestoreOf(this.ctx.storage)) return false;
+    log.info("send from before a restore dropped", { event: "mail.restore" });
+    return true;
   }
 
   private async dispatch(
@@ -495,7 +577,11 @@ export class TenantMail extends DurableObject<Env> {
       if (waitsForSearchFill(this.ctx.storage, envelope)) return;
       return consumeFanout(event, composed);
     }
-    if (family === "smtp") return consumeSmtp(event, (await this.compose(tenantId)).send, attempts);
+    if (family === "smtp") {
+      const { send } = await this.compose(tenantId);
+      if (this.isFromBeforeRestore(envelope.restore)) return;
+      return consumeSmtp(event, send, attempts);
+    }
     if (release !== commit) throw new OtherReleaseError();
     return runMailJob(family, event, (await this.compose(tenantId)).process, attempts);
   }
@@ -518,6 +604,7 @@ export class TenantMail extends DurableObject<Env> {
   }
 
   private async compose(tenantId: string): Promise<Composed> {
+    await this.settleRestore(tenantId);
     const transport = await this.imapTransport();
     if (this.composed !== null) {
       if (this.composed.tenantId !== tenantId) {
@@ -542,7 +629,9 @@ export class TenantMail extends DurableObject<Env> {
       queues: {
         ...mailQueues(this.env, tenantId),
         accountFanout: this.accountFanout(tenantId),
-        smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", this.env, tenantId),
+        smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", this.env, tenantId, () =>
+          lastRestoreOf(this.ctx.storage),
+        ),
         body: queueProducer<"Standard", EventOn<"body">>("Standard", this.env, tenantId),
       },
     });

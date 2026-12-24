@@ -14,14 +14,16 @@ import { openMailStore } from "../../src/sync/mail-store";
 
 const open = (tenant: string) => {
   const calls = { made: 0 };
-  const call = mailCaller(
-    { get: async () => undefined },
-    () => {
+  const { call } = mailCaller({
+    storage: { get: async () => undefined },
+    stub: () => {
       calls.made += 1;
       return env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenant));
     },
-    commit,
-  );
+    tenantId: tenant,
+    release: commit,
+    stop: () => {},
+  });
   const mail = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);
   const app = openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS);
   const repositories = composeSqliteRepositories(

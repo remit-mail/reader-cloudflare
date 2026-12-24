@@ -1,4 +1,5 @@
 import { RpcTarget } from "cloudflare:workers";
+import type { Restored } from "./restore";
 
 export type SqlValue = null | string | number | ArrayBuffer | Uint8Array;
 
@@ -32,10 +33,23 @@ export type MailUnitResult =
     }
   | { readonly state: "Failed"; readonly name: string; readonly message: string };
 
-// The caller runs another release than this object. Nothing was done.
-export interface OtherRelease {
-  readonly state: "OtherRelease";
+export interface MailCaller {
+  readonly tenantId: string;
+  readonly release: string;
+  // The restore the caller's first answer named, null for none. Missing on its first call.
+  readonly restore?: string | null | undefined;
 }
+
+export type MailAnswer =
+  | {
+      readonly state: "Done";
+      readonly units: MailUnitResult[];
+      readonly restored: Restored | undefined;
+    }
+  // The caller runs another release than this object. Nothing was done.
+  | { readonly state: "OtherRelease" }
+  // The database went back since the caller's first call. Nothing was done.
+  | { readonly state: "PutBack" };
 
 const runStatement = (
   sql: SqlStorage,

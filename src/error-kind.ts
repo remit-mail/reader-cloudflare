@@ -37,6 +37,14 @@ export class OtherReleaseError extends Error {
   }
 }
 
+/** The mail database went back to an earlier point after this job began. */
+export class PutBackError extends Error {
+  constructor() {
+    super("the mail database was put back while this job ran");
+    this.name = "PutBackError";
+  }
+}
+
 const CODE_KINDS: Readonly<Record<string, ErrorKind>> = {
   ValidationError: "validation",
   Unauthorized: "auth",
@@ -73,6 +81,7 @@ export const errorKindOf = (thrown: unknown): ErrorKind => {
   if (error instanceof ZodError) return "validation";
   if (error instanceof HostRefusedError) return "quota";
   if (error instanceof OtherReleaseError) return "otherRelease";
+  if (error instanceof PutBackError) return "interrupted";
   if (error instanceof NotComposedError) return "notImplemented";
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   return MESSAGE_KINDS.find(([pattern]) => pattern.test(text))?.[1] ?? "unknown";

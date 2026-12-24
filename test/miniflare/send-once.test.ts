@@ -4,7 +4,7 @@ import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
 import { personWith } from "../fixtures/person";
 
-const { smtpPort, control } = inject("mailServer");
+const { smtpPort, control } = inject("mailServers").sendOnce;
 
 const LAST = attemptsOn("smtp");
 const MAY_HAVE_ARRIVED = expect.stringContaining("may already have been delivered");

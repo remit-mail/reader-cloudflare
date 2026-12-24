@@ -18,6 +18,7 @@ import { personCredentialDeletes } from "./db/person-credentials";
 import { classificationDefaults } from "./db/schema";
 import type { Env, MailEnv } from "./env";
 import { clearGoogleClient, readGoogleClient, writeGoogleClient } from "./google-client";
+import { findMailPoints, restoreMail } from "./mail-restore";
 import type {
   ClassificationInput,
   ClassificationPresetOption,
@@ -26,6 +27,8 @@ import type {
   GoogleClientInput,
   GoogleClientView,
   GoogleClientWrite,
+  MailPointsAnswer,
+  MailRestore,
   OperatorSettingsService,
   RemovedMailboxCount,
   TenantClassification,
@@ -233,6 +236,14 @@ export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorS
     if (tenantId === undefined) return;
     const db = openAppDb(this.env.DB);
     await db.batch(personCredentialDeletes(db, tenantId, { disabled }));
+  }
+
+  async mailPoints(email: string, time: string): Promise<MailPointsAnswer> {
+    return findMailPoints(this.env, await mailTenantOf(this.env, email), time);
+  }
+
+  async restoreMail(email: string, bookmark: string): Promise<MailRestore> {
+    return restoreMail(this.env, await mailTenantOf(this.env, email), bookmark);
   }
 
   countRemovedMailboxes(): Promise<RemovedMailboxCount> {

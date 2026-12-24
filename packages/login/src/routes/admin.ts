@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type {
-  ClassificationInput,
-  GoogleClientInput,
+  MailPoints,
+  MailRestore,
   OperatorSettingsService,
   RemovedMailboxCount,
 } from "../../../../src/operator-settings-contract";
@@ -15,7 +15,7 @@ import {
   toResponse,
   type UserState,
 } from "../admin-page";
-import { type AuditEntry, auditRows, auditStatement } from "../audit";
+import { type AuditEntry, audit, auditRows, auditStatement } from "../audit";
 import type { Auth } from "../auth";
 import { addressOf, clearKey, userKey } from "../backoff";
 import { isOperator, type LoginConfig, normalizeEmail } from "../config";
@@ -133,14 +133,27 @@ export const renderAdmin = async (context: AdminContext, request: Request): Prom
     context.settings.listTenantEmails(),
   ]);
   const tenantEmails = new Set(tenantEmailList.map(normalizeEmail));
+  const restorable = users.flatMap(({ userId, email }) =>
+    userId !== null &&
+    tenantEmails.has(normalizeEmail(email)) &&
+    mayRestore(context.config, session.operator, normalizeEmail(email))
+      ? [email]
+      : [],
+  );
   const tenants = users.flatMap(({ userId, email }) =>
     userId === null || !tenantEmails.has(normalizeEmail(email)) || isOperator(context.config, email)
       ? []
       : [{ userId, email }],
   );
   return toResponse(
-    adminPage(session.operator.email, users, classification, googleClient, tenants, (email) =>
-      isOperator(context.config, email),
+    adminPage(
+      session.operator.email,
+      users,
+      classification,
+      googleClient,
+      tenants,
+      restorable,
+      (email) => isOperator(context.config, email),
     ),
   );
 };
@@ -204,9 +217,21 @@ const actionBody = z.object({
       ]),
     })
     .optional(),
+  time: z.string().max(100).optional(),
+  bookmark: z.string().max(100).optional(),
 });
 
+type ActionInput = Pick<
+  z.infer<typeof actionBody>,
+  "classification" | "googleClient" | "time" | "bookmark"
+>;
+
 type TargetCheck = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
+const mayRestore = (config: LoginConfig, operator: Operator, email: string): boolean =>
+  email === operator.email || !isOperator(config, email);
+
+const ON_MAIL: ReadonlySet<AdminAction> = new Set(["FindMailPoints", "RestoreMail"]);
 
 const checkTarget = (
   config: LoginConfig,
@@ -222,6 +247,7 @@ const checkTarget = (
   if (!z.email().safeParse(targetEmail).success) {
     return { ok: false, message: "Enter a valid email address." };
   }
+  if (ON_MAIL.has(action) && mayRestore(config, operator, targetEmail)) return { ok: true };
   if (action !== "Invite" && isOperator(config, targetEmail)) {
     return {
       ok: false,
@@ -245,6 +271,8 @@ const AUDIT_EVENT: Readonly<Record<AdminAction, AuditEntry["event"]>> = {
   ClearClassification: "ClassificationCleared",
   SetTenantClassification: "ClassificationSet",
   ClearTenantClassification: "ClassificationCleared",
+  FindMailPoints: "MailPointsFound",
+  RestoreMail: "MailRestored",
   CountRemovedMailboxes: "RemovedMailboxesCounted",
   SetGoogleClient: "GoogleClientSet",
   ClearGoogleClient: "GoogleClientCleared",
@@ -309,8 +337,17 @@ export const openAdminChallenge = async (
   return json(200, opened);
 };
 
+interface LabelledPoint {
+  readonly label: string;
+  readonly bookmark: string;
+}
+
 type Outcome =
-  | { readonly ok: true; readonly message?: string }
+  | {
+      readonly ok: true;
+      readonly message?: string;
+      readonly points?: readonly LabelledPoint[];
+    }
   | { readonly ok: false; readonly status: number; readonly message: string };
 
 const userIdOf = (db: D1Database, email: string) =>
@@ -318,6 +355,48 @@ const userIdOf = (db: D1Database, email: string) =>
     .prepare("SELECT id, banned FROM user WHERE email = ?")
     .bind(email)
     .first<{ id: string; banned: number | null }>();
+
+const toTheSecond = (at: number): string =>
+  `${new Date(at).toISOString().slice(0, 19).replace("T", " ")} UTC`;
+
+const labelled = ({ now, before, after }: MailPoints): LabelledPoint[] => [
+  ...(before === undefined
+    ? []
+    : [{ label: `Last point before: ${toTheSecond(before.at)}`, bookmark: before.bookmark }]),
+  ...(after === undefined
+    ? []
+    : [{ label: `First point after: ${toTheSecond(after.at)}`, bookmark: after.bookmark }]),
+  { label: "The mail as it is now", bookmark: now },
+];
+
+const pointsMessage = ({ before, after }: MailPoints): string =>
+  [
+    "Each point holds everything that was stored until its time. Choose one to fill in its bookmark below.",
+    ...(before === undefined ? ["Cloudflare has no point before that time."] : []),
+    ...(after === undefined ? ["Cloudflare has no point after that time yet."] : []),
+  ].join("\n");
+
+const restoredMessage = (
+  email: string,
+  {
+    undoBookmark,
+    stoppedMails,
+    newestChange,
+    migrationsRunAgain,
+  }: Extract<MailRestore, { ok: true }>,
+): string =>
+  [
+    `The mail of ${email} was put back.`,
+    `To undo it, put the mail back to this bookmark, within 30 days: ${undoBookmark}`,
+    "Write the bookmark down now. This page shows it once.",
+    ...(newestChange === null
+      ? []
+      : [`The newest change in this mail is from ${toTheSecond(newestChange)}.`]),
+    `Mails that were waiting and now say "May have been sent": ${stoppedMails}.`,
+    ...(migrationsRunAgain.length > 0
+      ? [`Migrations that ran again: ${migrationsRunAgain.join(", ")}.`]
+      : []),
+  ].join("\n");
 
 export const countMessage = ({
   expected,
@@ -349,12 +428,30 @@ const runAction = async (
   action: AdminAction,
   targetEmail: string,
   entry: AuditEntry,
-  classification: ClassificationInput | undefined,
-  googleClient: GoogleClientInput | undefined,
+  { classification, googleClient, time, bookmark }: ActionInput,
 ): Promise<Outcome> => {
   const { db } = context;
   const now = Date.now();
   const audited = auditStatement(db, entry, now);
+  if (action === "FindMailPoints" || action === "RestoreMail") {
+    const target = await userIdOf(db, targetEmail);
+    if (target === null || !(await context.settings.hasTenant(targetEmail)))
+      return { ok: false, status: 404, message: `${targetEmail} has no account.` };
+    if (action === "FindMailPoints") {
+      const points = await context.settings.mailPoints(targetEmail, time ?? "");
+      if (!points.ok) return { ok: false, status: 400, message: points.message };
+      await audited.run();
+      return { ok: true, message: pointsMessage(points), points: labelled(points) };
+    }
+    // Written first, because a restore that breaks off here can still happen later.
+    await audited.run();
+    const restored = await context.settings.restoreMail(targetEmail, bookmark ?? "");
+    if (!restored.ok) {
+      if (!restored.armed) await audit(db, { ...entry, outcome: "Refused" });
+      return { ok: false, status: restored.armed ? 502 : 400, message: restored.message };
+    }
+    return { ok: true, message: restoredMessage(targetEmail, restored) };
+  }
   if (action === "CountRemovedMailboxes") {
     const count = await context.settings.countRemovedMailboxes();
     await audited.run();
@@ -513,7 +610,7 @@ export const runAdminAction = async (
   if (!parsed.success || !isAdminAction(parsed.data.action)) {
     return json(400, { message: "Unknown admin action." });
   }
-  const { adminChallengeId, assertion, totpCode, classification, googleClient } = parsed.data;
+  const { adminChallengeId, assertion, totpCode, ...input } = parsed.data;
   const action = parsed.data.action;
   const targetEmail = normalizeEmail(parsed.data.targetEmail);
   const address = addressOf(request);
@@ -589,9 +686,8 @@ export const runAdminAction = async (
       event: AUDIT_EVENT[action],
       outcome: "Succeeded",
     },
-    classification,
-    googleClient,
+    input,
   );
   if (!outcome.ok) return json(outcome.status, { message: outcome.message });
-  return json(200, { message: outcome.message });
+  return json(200, { message: outcome.message, points: outcome.points });
 };

@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { OtherReleaseError } from "../error-kind";
+import { OtherReleaseError, PutBackError } from "../error-kind";
 import type { MailCost } from "../log";
 import type { MailUnit, MailUnitResult } from "../mail/mail-sql";
+import type { Restored } from "../mail/restore";
 import type { TenantMail } from "../mail/tenant-mail";
 
 export type MailSqlStub = Pick<DurableObjectStub<TenantMail>, "mailSql">;
@@ -23,27 +24,45 @@ const PROBE_KEY = "probe";
 // The runtime's words when the object's code has no such method yet.
 const NO_MAIL_SQL = /does not implement the method "mailSql"/;
 
+interface Caller {
+  readonly storage: Pick<DurableObjectStorage, "get">;
+  readonly stub: () => MailSqlStub;
+  readonly tenantId: string;
+  readonly release: string;
+  // Stops the object that calls, with every job in it.
+  readonly stop: () => void;
+}
+
 // Cloudflare may start a new sync object while the old one still runs a job. Only
 // a storage access tells the old one so, by failing, so each call starts with one.
 // The stub is new for each call, because a stub that failed once keeps failing.
-export const mailCaller =
-  (
-    storage: Pick<DurableObjectStorage, "get">,
-    stub: () => MailSqlStub,
-    release: string,
-  ): MailCall =>
-  async (units) => {
+//
+// What this object read before a restore is wrong after it, and a job that saved a folder's
+// position from it would skip mail. So the first answer decides which restore the object
+// works on, and after another one it stops: its jobs go back to their queues.
+export const mailCaller = ({ storage, stub, tenantId, release, stop }: Caller) => {
+  let restored: Restored | null | undefined;
+  const call: MailCall = async (units) => {
     await storage.get(PROBE_KEY, { noCache: true });
+    const restore = restored === undefined ? undefined : (restored?.attempt ?? null);
     const answer = await stub()
-      .mailSql(units, release)
+      .mailSql(units, { tenantId, release, restore })
       .catch((error: unknown) => {
         throw error instanceof Error && NO_MAIL_SQL.test(error.message)
           ? new OtherReleaseError()
           : error;
       });
-    if (!Array.isArray(answer)) throw new OtherReleaseError();
-    return answer;
+    if (answer.state === "OtherRelease") throw new OtherReleaseError();
+    // Two first calls can be under way at once, with a restore between their answers.
+    if (answer.state === "Done" && restored === undefined) restored = answer.restored ?? null;
+    if (answer.state === "PutBack" || answer.restored?.attempt !== restored?.attempt) {
+      stop();
+      throw new PutBackError();
+    }
+    return answer.units;
   };
+  return { call, restored: () => restored ?? undefined };
+};
 
 // Every job that shares the call counts it, and is marked when the call breaks.
 export const callFor = async <Answer>(

@@ -14,6 +14,7 @@ import { MemoryMailboxLock, type TenantRepositories } from "../mail/memory-mailb
 import { meteredPool } from "../mail/pool";
 import { processContext } from "../mail/process-context";
 import { clientDeps, mailQueues, syncClient } from "../mail/remit-client";
+import { keepingDraftFiles, undoableSince } from "../mail/restore";
 import type { JobFamily, QueueEnvelope } from "../queue/routing";
 import { tenantMail } from "../stubs";
 import { type MailCall, mailCaller, newMailJob, runOverMail } from "./mail-call";
@@ -55,10 +56,19 @@ export class TenantSync extends DurableObject<SyncEnv> {
 
   private composeFor(tenantId: string, transport: WorkersTransport): Composed {
     const { ctx, env } = this;
-    const call = mailCaller(ctx.storage, () => tenantMail(env, tenantId), commit);
+    const { call, restored } = mailCaller({
+      storage: ctx.storage,
+      stub: () => tenantMail(env, tenantId),
+      tenantId,
+      release: commit,
+      stop: () => ctx.abort("the mail database was put back"),
+    });
     const mail = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);
     const app = openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS);
-    const storage = r2Storage(env.MAIL, env.PUBLIC_ORIGIN);
+    // The job that files a sent mail deletes its draft files, which an undo may still need.
+    const storage = keepingDraftFiles(r2Storage(env.MAIL, env.PUBLIC_ORIGIN), env.MAIL, () =>
+      undoableSince(restored()),
+    );
     const repositories: TenantRepositories = {
       ...composeSqliteRepositories({ app, mail, search: mail }, { storage }),
       mailboxLock: new MemoryMailboxLock(),

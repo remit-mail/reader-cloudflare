@@ -31,32 +31,36 @@ it("answers in order and rolls back only the unit that fails", async () => {
         ],
       },
     ],
-    commit,
+    { tenantId: "mail-sql", release: commit },
   );
 
-  expect(answers).toEqual([
-    { state: "Done", results: [undefined, null, [["a", 1]]] },
-    {
-      state: "Failed",
-      name: "Error",
-      message: expect.stringContaining("UNIQUE constraint failed"),
-    },
-    { state: "Done", results: [null] },
-    {
-      state: "Done",
-      results: [
-        [
-          ["a", 1],
-          ["c", 4],
-        ],
-        [
+  expect(answers).toEqual({
+    state: "Done",
+    restored: undefined,
+    units: [
+      { state: "Done", results: [undefined, null, [["a", 1]]] },
+      {
+        state: "Failed",
+        name: "Error",
+        message: expect.stringContaining("UNIQUE constraint failed"),
+      },
+      { state: "Done", results: [null] },
+      {
+        state: "Done",
+        results: [
+          [
+            ["a", 1],
+            ["c", 4],
+          ],
+          [
+            { mailbox_id: "a", ttl: 1 },
+            { mailbox_id: "c", ttl: 4 },
+          ],
           { mailbox_id: "a", ttl: 1 },
-          { mailbox_id: "c", ttl: 4 },
         ],
-        { mailbox_id: "a", ttl: 1 },
-      ],
-    },
-  ]);
+      },
+    ],
+  });
 });
 
 it("leaves no table locked after a get that matches several rows", async () => {
@@ -73,8 +77,8 @@ it("leaves no table locked after a get that matches several rows", async () => {
       run("SELECT x FROM kept", "get"),
       run("DROP TABLE dropped"),
     ],
-    commit,
+    { tenantId: "mail-sql", release: commit },
   );
 
-  expect(answers).toMatchObject(Array(5).fill({ state: "Done" }));
+  expect(answers).toMatchObject({ units: Array(5).fill({ state: "Done" }) });
 });

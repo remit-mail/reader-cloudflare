@@ -17,7 +17,11 @@ import {
 } from "../../src/sync/mail-call";
 import { openMailStore } from "../../src/sync/mail-store";
 
-const storage = { get: async () => undefined };
+const callOver = (
+  stub: () => MailSqlStub,
+  release = commit,
+  storage: Pick<DurableObjectStorage, "get"> = { get: async () => undefined },
+): MailCall => mailCaller({ storage, stub, tenantId: "sync-job", release, stop: () => {} }).call;
 
 const tenantObject = (): MailSqlStub => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName("sync-job"));
 
@@ -60,14 +64,14 @@ it("sends no SQL once a read of its own storage fails", async () => {
   const stub = vi.fn(tenantObject);
   const replaced = { get: () => Promise.reject(new Error("this object was replaced")) };
 
-  await expect(mailCaller(replaced, stub, commit)([])).rejects.toThrow("this object was replaced");
+  await expect(callOver(stub, commit, replaced)([])).rejects.toThrow("this object was replaced");
 
   expect(stub).not.toHaveBeenCalled();
 });
 
 it.each([
-  ["runs another release", mailCaller(storage, tenantObject, "another release")],
-  ["has no mailSql", mailCaller(storage, objectWithoutMailSql, commit)],
+  ["runs another release", callOver(tenantObject, "another release")],
+  ["has no mailSql", callOver(objectWithoutMailSql)],
 ])("never starts a job against an object that %s", async (_object, call) => {
   const handle = vi.fn(async () => {});
 
@@ -80,7 +84,7 @@ it.each([
 
 it("sends a job back that was refused halfway, although its handler hid the error", async () => {
   let switched = false;
-  const call = mailCaller(storage, () => (switched ? refusing : tenantObject()), commit);
+  const call = callOver(() => (switched ? refusing : tenantObject()));
   const hidden = vi.fn();
 
   const message = await deliver(call, async () => {
@@ -116,7 +120,7 @@ const runTogether = (
 
 it("counts a shared call for each of its jobs", async () => {
   const jobs = [newMailJob(), newMailJob()];
-  const call = vi.fn(mailCaller(storage, tenantObject, commit));
+  const call = vi.fn(callOver(tenantObject));
   const { db } = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);
 
   await runTogether(jobs, call, () => db.get("SELECT 1"));
