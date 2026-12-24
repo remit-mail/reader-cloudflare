@@ -16,10 +16,16 @@ import { meteredPool } from "../mail/pool";
 import { processContext } from "../mail/process-context";
 import { clientDeps, mailQueues, syncClient } from "../mail/remit-client";
 import { keepingDraftFiles, undoableSince } from "../mail/restore";
+import {
+  type MailCall,
+  mailCaller,
+  newMailJob,
+  readPastCache,
+  runOverMail,
+} from "../mail-port/mail-call";
+import { openMailStore } from "../mail-port/mail-store";
 import type { JobFamily, QueueEnvelope } from "../queue/routing";
 import { nearTenantSync, tenantMail } from "../stubs";
-import { type MailCall, mailCaller, newMailJob, readPastCache, runOverMail } from "./mail-call";
-import { openMailStore } from "./mail-store";
 
 interface Composed {
   readonly tenantId: string;

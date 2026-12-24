@@ -9,8 +9,8 @@ import { expect, it } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { mailContract } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
-import { mailCaller } from "../../src/sync/mail-call";
-import { openMailStore } from "../../src/sync/mail-store";
+import { mailCaller } from "../../src/mail-port/mail-call";
+import { openMailStore } from "../../src/mail-port/mail-store";
 
 const open = (tenant: string) => {
   const calls = { made: 0 };

@@ -27,25 +27,42 @@ export const readPastCache = (storage: Pick<DurableObjectStorage, "get">) =>
 // The runtime's words when the object's code has no such method yet.
 const NO_MAIL_SQL = /does not implement the method "mailSql"/;
 
-interface Caller {
-  readonly storage: Pick<DurableObjectStorage, "get">;
+interface Connection {
   readonly stub: () => MailSqlStub;
   readonly tenantId: string;
   readonly contract: string;
+}
+
+// An object that keeps what it read from one job to the next.
+interface ManyJobs {
+  readonly storage: Pick<DurableObjectStorage, "get">;
   // Stops the object that calls, with every job in it.
   readonly stop: () => void;
 }
 
-// Each call starts with a storage access, so an object that was replaced stops there.
+// A caller made for one job, which can run anywhere. All it read ends with that job, so there
+// is nothing to stop: each call after a restore is refused, and `runOverMail` fails the job.
+interface OneJob {
+  readonly storage?: never;
+  readonly stop?: never;
+}
+
+// Each call of an object starts with a storage access, so one that was replaced stops there.
 // The stub is new for each call, because a stub that failed once keeps failing.
 //
-// What this object read before a restore is wrong after it, and a job that saved a folder's
-// position from it would skip mail. So the first answer decides which restore the object
-// works on, and after another one it stops: its jobs go back to their queues.
-export const mailCaller = ({ storage, stub, tenantId, contract, stop }: Caller) => {
+// What a caller read before a restore is wrong after it, and a job that saved a folder's
+// position from it would skip mail. So the first answer decides which restore the caller
+// works on, and after another one an object stops: its jobs go back to their queues.
+export const mailCaller = ({
+  storage,
+  stub,
+  tenantId,
+  contract,
+  stop,
+}: Connection & (ManyJobs | OneJob)) => {
   let restored: Restored | null | undefined;
   const call: MailCall = async (units) => {
-    await readPastCache(storage);
+    if (storage !== undefined) await readPastCache(storage);
     const restore = restored === undefined ? undefined : (restored?.attempt ?? null);
     const answer = await stub()
       .mailSql(units, { tenantId, contract, restore })
@@ -58,7 +75,7 @@ export const mailCaller = ({ storage, stub, tenantId, contract, stop }: Caller) 
     // Two first calls can be under way at once, with a restore between their answers.
     if (answer.state === "Done" && restored === undefined) restored = answer.restored ?? null;
     if (answer.state === "PutBack" || answer.restored?.attempt !== restored?.attempt) {
-      stop();
+      stop?.();
       throw new PutBackError();
     }
     return answer.units;
