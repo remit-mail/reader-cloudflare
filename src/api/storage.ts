@@ -25,6 +25,7 @@ import { CONTENT_PREFIX } from "../content/route";
 const STORAGE_URI_BUCKET_LABEL = "reader-cloudflare-mail";
 const PART_BYTES = 8 * 1024 * 1024;
 const FIRST_PART_BYTES = 64 * 1024;
+const READ_BYTES = 64 * 1024;
 const R2_DELETE_BATCH_SIZE = 1000;
 
 // reader tells a missing object from any other storage failure by this name.
@@ -133,6 +134,22 @@ const storeSizedStream = async (
   return { sizeBytes, checksumSha256: hash.digest("hex") };
 };
 
+// Asked for no size, the runtime hands over 4 KB at a time: thousands of pieces for one file.
+const inLargerPieces = (body: ReadableStream): ReadableStream<Uint8Array> => {
+  const reader = body.getReader({ mode: "byob" });
+  return new ReadableStream(
+    {
+      pull: async (controller) => {
+        const { done, value } = await reader.readAtLeast(READ_BYTES, new Uint8Array(READ_BYTES));
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
+};
+
 const listKeys = async (bucket: R2Bucket, prefix: string): Promise<R2Object[]> => {
   const objects: R2Object[] = [];
   let cursor: string | undefined;
@@ -214,7 +231,7 @@ export const r2Storage = (bucket: R2Bucket, origin: string): R2Storage => {
   // Reads as fast as the caller takes it, and closes the object when the caller stops.
   const readStream = async (key: string): Promise<Readable | null> => {
     const object = await bucket.get(key);
-    return object === null ? null : Readable.fromWeb(object.body);
+    return object === null ? null : Readable.fromWeb(inLargerPieces(object.body));
   };
 
   const readExisting = async (key: string): Promise<Buffer> => {

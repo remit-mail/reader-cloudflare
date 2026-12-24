@@ -39,7 +39,8 @@ it("streams a stored part, and says when there is none", async () => {
 it("reads no further than its caller, and closes the object when the caller stops", async () => {
   let given = 0;
   let closed = false;
-  const body = new ReadableStream<Uint8Array>({
+  const body = new ReadableStream({
+    type: "bytes",
     pull: (controller) => {
       given += 1;
       if (given === PIECES) return controller.close();
