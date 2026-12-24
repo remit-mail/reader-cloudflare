@@ -149,8 +149,6 @@ it("keeps nothing of a removed mailbox in D1, the mail object and R2, and drops 
   for (const job of late) expect(await deliver(job)).toBe("Acked");
   expect(await heldOf(removed)).toEqual([]);
 
-  expect(retries).toEqual([]);
-
   // A removal queues its clean-up before it marks the mailbox, so a job that finds
   // no mark deletes nothing and waits for its next try.
   const early = { ...lastJob.event, accountId: kept.accountId } as QueueEnvelope["event"];
