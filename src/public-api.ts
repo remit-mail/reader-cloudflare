@@ -5,7 +5,7 @@ import {
   readCalendarFeedToken,
   redactCalendarFeedPath,
 } from "@remit/calendar-service";
-import type { ListedProvider } from "@remit/mail-oauth-service";
+import type { SignInClient } from "@remit/mail-oauth-service";
 import { apiConfig } from "./api/config";
 import { API_ROOT, oauthCallbackPath } from "./api/paths";
 import type { Env } from "./env";
@@ -13,7 +13,7 @@ import { tenantOfAccountConfig } from "./tenant-directory";
 
 export type CallbackTenant =
   | { readonly ok: true; readonly tenantId: string }
-  | { readonly ok: false; readonly oauthError: "config_error" | "invalid_state" };
+  | { readonly ok: false; readonly oauthError: "invalid_state" };
 
 export const calendarFeedTokenHash = (url: URL): string | undefined => {
   const token = readCalendarFeedToken(url.pathname.slice(API_ROOT.length));
@@ -41,19 +41,18 @@ export const feedRateLimited = (periodSeconds: number): Response =>
 
 const CALLBACK_PATH = new RegExp(`^${oauthCallbackPath("([^/]+)")}$`);
 
-/** The provider in this host's list that sends the browser back to this path. */
-export const callbackProvider = async (path: string): Promise<ListedProvider | undefined> => {
+/** The client whose provider sends the browser back to this path. Without one nobody signs in there. */
+export const callbackClient = async (path: string): Promise<SignInClient | undefined> => {
   const key = CALLBACK_PATH.exec(path)?.[1];
   if (key === undefined) return undefined;
-  return (await apiConfig.providers()).find(({ provider }) => provider.key === key);
+  return (await apiConfig.providers()).find(({ provider }) => provider.key === key)?.client;
 };
 
 export const callbackTenant = async (
   env: Env,
   url: URL,
-  { client }: ListedProvider,
+  client: SignInClient,
 ): Promise<CallbackTenant> => {
-  if (client === undefined) return { ok: false, oauthError: "config_error" };
   const state = await verifyState(url.searchParams.get("state") ?? "", client.clientSecret).then(
     (verified) => verified,
     () => undefined,
