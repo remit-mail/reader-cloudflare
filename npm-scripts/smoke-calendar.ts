@@ -19,6 +19,8 @@ const LOOK_EVERY_MS = 500;
 // The jobs Worker gives up on a feed after 30 s.
 const SHOWN_WITHIN_MS = 47_000;
 const HANGS_AFTER_MS = 5_000;
+// Long enough for the second delivery, which starts after 60 s and waits for the feed once more.
+const GIVEN_UP_WITHIN_MS = 100_000;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -79,6 +81,24 @@ const shows = async (what: string, publishedId: string, subscribedId: string): P
   }
 };
 
+/** Logs when the refresh gave up on a feed. Well under 60 s means that its first delivery did it. */
+const givesUp = async (calendarId: string, since: number): Promise<void> => {
+  for (;;) {
+    const { subscriptionError } = await must(
+      "hanging calendar",
+      calendarDetailOperationsGetCalendar({ path: { calendarId } }),
+    );
+    const tookMs = Date.now() - since;
+    if (subscriptionError) {
+      console.log(`calendar refresh: gave up on the feed that hangs: ok in ${tookMs}ms`);
+      return;
+    }
+    if (tookMs > GIVEN_UP_WITHIN_MS)
+      throw new Error("calendar refresh: never gave up on the feed that hangs");
+    await wait(LOOK_EVERY_MS);
+  }
+};
+
 /**
  * Subscribes to a calendar that this Worker publishes itself, and has a refresh bring in each change.
  * Then does it again beside a feed that hangs: in the job that waits for that feed, and in the next
@@ -100,9 +120,14 @@ export const checkCalendarRefresh = async (appUrl: string): Promise<void> => {
   await shown("a change");
 
   const hangsFrom = Date.now() + HANGS_AFTER_MS;
-  await subscribe(HANGING, new URL(`${HANGING_FEED_ROOT}${hangsFrom}.ics`, appUrl).href);
+  const hanging = await subscribe(
+    HANGING,
+    new URL(`${HANGING_FEED_ROOT}${hangsFrom}.ics`, appUrl).href,
+  );
   await wait(hangsFrom - Date.now());
+  const asked = Date.now();
   await shown("beside a feed that hangs");
   await shown("in the next job, while that feed still hangs");
+  await givesUp(hanging.calendarId, asked);
   await removeCalendars();
 };

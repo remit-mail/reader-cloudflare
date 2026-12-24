@@ -1,7 +1,7 @@
 import { runCalendarRefresh } from "@remit/backend/calendar-refresh";
 import type { RemitClient } from "@remit/backend/client";
 import { createLogger } from "@remit/logger";
-import { CALENDAR_FEED_MAX_BYTES } from "../api/host-limits";
+import { CALENDAR_FEED_MAX_BYTES, CALENDAR_READS_AT_ONCE } from "../api/host-limits";
 import { errorKindOf, messageOf } from "../error-kind";
 import { log } from "../log";
 import { UnservedEventError } from "../mail/mail-jobs";
@@ -23,9 +23,9 @@ const logFaults = (error: unknown): never => {
 
 export const runCalendarJob = (event: ReaderEvent, client: RemitClient): Promise<void> => {
   switch (event.type) {
-    // Reader reads the feeds of a person side by side, so one that hangs holds up no other.
     case "CalendarRefresh":
       return runCalendarRefresh(client, event, remitLog, {
+        readsAtOnce: CALENDAR_READS_AT_ONCE,
         maxFeedBytes: CALENDAR_FEED_MAX_BYTES,
       }).catch(logFaults);
     default:

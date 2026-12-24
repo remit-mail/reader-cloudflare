@@ -58,7 +58,7 @@ export const personWith = async (
     ...(queues as unknown as Pick<JobsEnv, keyof typeof queues>),
     SELF: {
       fetch: async (url: string, init: RequestInit) =>
-        jobsWorker.fetch(new Request(url, init), jobsEnv),
+        jobsWorker.fetch(new Request(url, init), jobsEnv, createExecutionContext()),
     } as unknown as Fetcher,
   };
 
@@ -124,11 +124,12 @@ export const personWith = async (
       // The queue result of the test pool leaves the delay out.
       const retry = vi.spyOn(message, "retry");
       await bindQueues();
+      const ctx = createExecutionContext();
       await (queue === "calendar" || (queue === "fanout" && fanoutIn === "JobsWorker")
-        ? jobsWorker.queue(batch, jobsEnv)
+        ? jobsWorker.queue(batch, jobsEnv, ctx)
         : worker.queue(batch, env));
       retries.push(...retry.mock.calls);
-      const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
+      const { explicitAcks } = await getQueueResult(batch, ctx);
       return explicitAcks.length === 1 ? "Acked" : "Retried";
     },
   };

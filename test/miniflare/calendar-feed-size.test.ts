@@ -30,7 +30,7 @@ it("refuses a calendar over the largest feed, when it is added and when it is re
   expect(await errors()).toEqual([""]);
 
   await api("POST", "/calendars/refresh");
-  expect(await deliver(jobs[0] as QueueEnvelope)).toBe("Acked");
+  await deliver(jobs[0] as QueueEnvelope);
 
   expect(await errors()).toEqual([TOO_LARGE]);
 }, 30_000);

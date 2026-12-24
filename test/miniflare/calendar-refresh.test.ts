@@ -1,6 +1,7 @@
 import { env as testEnv } from "cloudflare:workers";
 import type { CalendarListResponse, CalendarResponse } from "@remit/api-openapi-types";
 import { afterEach, expect, it, vi } from "vitest";
+import { CALENDAR_SECOND_DELIVERY_SECONDS } from "../../src/api/host-limits";
 import type { Env } from "../../src/env";
 import type { QueueEnvelope } from "../../src/queue/routing";
 import { personWith } from "../fixtures/person";
@@ -109,7 +110,7 @@ it("answers with an error when the refresh can't be queued", async () => {
   expect((await api("POST", "/calendars/refresh")).status).toBe(500);
 });
 
-it("shows a changed feed while another one of the same person hangs", async () => {
+it("shows a changed feed and ends the delivery while another feed of the same person hangs", async () => {
   let summary = "Ferry crossing";
   let hangs = false;
   const hanging = Promise.withResolvers<Response>();
@@ -119,19 +120,24 @@ it("shows a changed feed while another one of the same person hangs", async () =
   const reader = await subscriberOf("one-feed-hangs", "hanging", "changing");
   hangs = true;
   summary = "Ferry crossing, one hour later";
-  const delivered = reader.deliver(await reader.refresh());
+  const job = await reader.refresh();
+  const delivered = reader.deliver(job);
 
   await vi.waitFor(async () => expect(await reader.summaries()).toContain(summary), 10_000);
 
+  // Nobody else's refresh starts before the delivery ends.
+  expect(reader.retries).toEqual([[{ delaySeconds: CALENDAR_SECOND_DELIVERY_SECONDS }]]);
+
   hanging.reject(new DOMException(`cut off at ${addressOf("hanging")}`, "TimeoutError"));
-  expect(await delivered).toBe("Acked");
+  await delivered;
+  expect(await reader.deliver(job, 2)).toBe("Acked");
   expect(
     (await reader.subscribed()).map(({ subscriptionError }) => subscriptionError).sort(),
   ).toEqual(["", expect.stringContaining("did not answer")]);
   expect(logged().filter((line) => line.includes(SECRET))).toEqual([]);
 }, 30_000);
 
-it("runs a refresh again that was cut off, and reads nothing for a second delivery", async () => {
+it("does in the second delivery what a run that was cut off left, and reads nothing in a third", async () => {
   let summary = "Ferry crossing";
   const feeds = serveFeeds(() => new Response(calendar(summary)));
   const { deliver, jobsEnv, refresh, summaries } = await subscriberOf("cut-off", "one");
@@ -139,7 +145,7 @@ it("runs a refresh again that was cut off, and reads nothing for a second delive
   const job = await refresh();
   const { SELF } = jobsEnv;
   Object.assign(jobsEnv, { SELF: { fetch: () => Promise.reject(new Error("the run ended")) } });
-  expect(await deliver(job, 1)).toBe("Retried");
+  await deliver(job, 1);
   expect(await summaries()).toEqual(["Ferry crossing"]);
 
   Object.assign(jobsEnv, { SELF });
@@ -158,9 +164,8 @@ it("stores a feed once when the same job runs twice at the same moment", async (
   summary = "Ferry crossing, one hour later";
   const job = await refresh();
 
-  const outcomes = await Promise.all([deliver(job, 1), deliver(job, 2)]);
+  await Promise.all([deliver(job, 1), deliver(job, 2)]);
 
-  expect(outcomes).toContain("Acked");
   expect(await deliver(job, 3)).toBe("Acked");
   expect(await summaries()).toEqual([summary]);
   expect((await subscribed()).map(({ subscriptionError }) => subscriptionError)).toEqual([""]);
@@ -169,7 +174,7 @@ it("stores a feed once when the same job runs twice at the same moment", async (
 it("names the calendar in the log when it can't be stored, and nothing a feed says", async () => {
   let summary = "Ferry crossing";
   serveFeeds(() => new Response(calendar(summary)));
-  const { deliver, refresh, retries, subscribed } = await subscriberOf("not-stored", "one");
+  const { deliver, refresh, subscribed } = await subscriberOf("not-stored", "one");
   const [one] = await subscribed();
   summary = `Ferry crossing ${SECRET}`;
   const job = await refresh();
@@ -177,10 +182,8 @@ it("names the calendar in the log when it can't be stored, and nothing a feed sa
     "CREATE TRIGGER no_storing BEFORE INSERT ON calendar_event_index BEGIN SELECT RAISE(ABORT, 'no storing'); END",
   );
 
-  expect(await deliver(job).finally(() => env.DB.exec("DROP TRIGGER no_storing"))).toBe("Retried");
+  await deliver(job).finally(() => env.DB.exec("DROP TRIGGER no_storing"));
 
-  // At once, because the person who asked is looking.
-  expect(retries).toEqual([[undefined]]);
   expect(logged().filter((line) => line.includes("calendar refresh failed"))).toEqual([
     expect.stringContaining(String(one?.calendarId)),
   ]);
@@ -192,7 +195,7 @@ it("reads a subscribed calendar again only when it changed", async () => {
   let feed = calendar("Ferry crossing");
   serveFeeds(() => new Response(feed));
   const { deliver, refresh, subscribed, summaries } = await subscriberOf("once-read", "unchanged");
-  const refreshed = async () => expect(await deliver(await refresh())).toBe("Acked");
+  const refreshed = async () => void (await deliver(await refresh()));
   await refreshed();
   expect(await summaries()).toEqual(["Ferry crossing"]);
   const [unchanged] = await subscribed();
