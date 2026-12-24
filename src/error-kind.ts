@@ -32,7 +32,7 @@ export class NotComposedError extends Error {
 
 export class OtherReleaseError extends Error {
   constructor() {
-    super("the tenant object runs another release than this job");
+    super("the tenant object still runs a release this job does not fit");
     this.name = "OtherReleaseError";
   }
 }

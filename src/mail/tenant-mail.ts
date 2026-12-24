@@ -69,7 +69,7 @@ import {
 import { API_ROOT } from "../api/paths";
 import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
-import { commit } from "../commit";
+import { mailContract } from "../commit";
 import { bootstrapTenant } from "../crypto/envelope";
 import { d1Queries, openAppStore, tally, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
@@ -453,16 +453,16 @@ export class TenantMail extends DurableObject<Env> {
     family: QueueFamily,
     envelope: QueueEnvelope,
     attempts: number,
-    release: string,
+    contract: string,
   ): Promise<ConsumeReport> {
     return reportedJob(family, envelope, attempts, noMailCalls(), () =>
-      this.dispatch(family, envelope, attempts, release),
+      this.dispatch(family, envelope, attempts, contract),
     );
   }
 
-  /** Runs SQL for the sync object, unless it began on another release or before a restore. */
+  /** Runs SQL for the sync object, unless its release has another contract or it began before a restore. */
   async mailSql(units: MailUnit[], caller: MailCaller): Promise<MailAnswer> {
-    if (caller.release !== commit) return { state: "OtherRelease" };
+    if (caller.contract !== mailContract) return { state: "OtherRelease" };
     await this.settleRestore(caller.tenantId);
     const restored = restoredOf(this.ctx.storage);
     if (caller.restore !== undefined && caller.restore !== (restored?.attempt ?? null)) {
@@ -620,7 +620,7 @@ export class TenantMail extends DurableObject<Env> {
     family: QueueFamily,
     envelope: QueueEnvelope,
     attempts: number,
-    release: string,
+    contract: string,
   ): Promise<void> {
     const { tenantId, event } = envelope;
     if (family === "fanout") {
@@ -633,7 +633,7 @@ export class TenantMail extends DurableObject<Env> {
       if (this.isFromBeforeRestore(envelope.restore)) return;
       return consumeSmtp(event, send, attempts);
     }
-    if (release !== commit) throw new OtherReleaseError();
+    if (contract !== mailContract) throw new OtherReleaseError();
     return runMailJob(family, event, (await this.compose(tenantId)).process, attempts);
   }
 

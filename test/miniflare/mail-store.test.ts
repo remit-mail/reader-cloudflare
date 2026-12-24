@@ -7,7 +7,7 @@ import {
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
-import { commit } from "../../src/commit";
+import { mailContract } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
 import { mailCaller } from "../../src/sync/mail-call";
 import { openMailStore } from "../../src/sync/mail-store";
@@ -21,7 +21,7 @@ const open = (tenant: string) => {
       return env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenant));
     },
     tenantId: tenant,
-    release: commit,
+    contract: mailContract,
     stop: () => {},
   });
   const mail = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);

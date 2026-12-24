@@ -35,7 +35,8 @@ export type MailUnitResult =
 
 export interface MailCaller {
   readonly tenantId: string;
-  readonly release: string;
+  // What the caller's build agrees on with the tenant object, see npm-scripts/mail-contract.mjs.
+  readonly contract: string;
   // The restore the caller's first answer named, null for none. Missing on its first call.
   readonly restore?: string | null | undefined;
 }
@@ -46,7 +47,7 @@ export type MailAnswer =
       readonly units: MailUnitResult[];
       readonly restored: Restored | undefined;
     }
-  // The caller runs another release than this object. Nothing was done.
+  // The caller comes from a release with another contract. Nothing was done.
   | { readonly state: "OtherRelease" }
   // The database went back since the caller's first call. Nothing was done.
   | { readonly state: "PutBack" };

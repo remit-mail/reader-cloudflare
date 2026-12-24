@@ -11,7 +11,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { expect, it, vi } from "vitest";
 import migrations from "../../migrations/mail/migrations";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
-import { commit } from "../../src/commit";
+import { mailContract } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
 import { migrateDurableObject } from "../../src/db/durable-migrate";
 import type { Env } from "../../src/env";
@@ -165,7 +165,7 @@ it("keeps a job that changes the mail it finds until the index is filled", async
     await storage.setAlarm(Date.now() + HOUR_MS);
   });
   const deliver = (envelope: QueueEnvelope) =>
-    mail.inObject((_, object) => object.consume("fanout", envelope, 1, commit));
+    mail.inObject((_, object) => object.consume("fanout", envelope, 1, mailContract));
   const category = () =>
     mail.inObject(({ storage }) =>
       storage.sql

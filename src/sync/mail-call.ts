@@ -28,7 +28,7 @@ interface Caller {
   readonly storage: Pick<DurableObjectStorage, "get">;
   readonly stub: () => MailSqlStub;
   readonly tenantId: string;
-  readonly release: string;
+  readonly contract: string;
   // Stops the object that calls, with every job in it.
   readonly stop: () => void;
 }
@@ -40,13 +40,13 @@ interface Caller {
 // What this object read before a restore is wrong after it, and a job that saved a folder's
 // position from it would skip mail. So the first answer decides which restore the object
 // works on, and after another one it stops: its jobs go back to their queues.
-export const mailCaller = ({ storage, stub, tenantId, release, stop }: Caller) => {
+export const mailCaller = ({ storage, stub, tenantId, contract, stop }: Caller) => {
   let restored: Restored | null | undefined;
   const call: MailCall = async (units) => {
     await storage.get(PROBE_KEY, { noCache: true });
     const restore = restored === undefined ? undefined : (restored?.attempt ?? null);
     const answer = await stub()
-      .mailSql(units, { tenantId, release, restore })
+      .mailSql(units, { tenantId, contract, restore })
       .catch((error: unknown) => {
         throw error instanceof Error && NO_MAIL_SQL.test(error.message)
           ? new OtherReleaseError()
@@ -84,7 +84,7 @@ export const callFor = async <Answer>(
   }
 };
 
-// An empty call asks for the release before the handler touches anything. A
+// An empty call asks for the contract before the handler touches anything. A
 // handler may swallow a broken call and report success, so the job fails for it.
 export const runOverMail = async (
   job: MailJob,

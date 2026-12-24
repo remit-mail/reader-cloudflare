@@ -18,7 +18,7 @@ import {
   REMOVED_MAILBOX_COUNT_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
-import { commit } from "./commit";
+import { commit, mailContract } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
@@ -441,7 +441,7 @@ export default {
     if (role.kind === "consumed") {
       const { family } = role;
       await consumeBatch(batch, family, (envelope, attempt) =>
-        tenantMail(env, envelope.tenantId).consume(family, envelope, attempt, commit),
+        tenantMail(env, envelope.tenantId).consume(family, envelope, attempt, mailContract),
       );
       return;
     }

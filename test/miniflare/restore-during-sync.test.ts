@@ -6,7 +6,7 @@ import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-im
 import { buildOutboxAttachmentKey, buildOutboxAttachmentPrefix } from "@remit/storage-service";
 import { expect, it, vi } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
-import { commit } from "../../src/commit";
+import { mailContract } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
 import type { SyncEnv } from "../../src/env";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
@@ -48,7 +48,7 @@ const personAt = async (tenantId: string) => {
       storage: { get: async () => undefined },
       stub: () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId)),
       tenantId,
-      release: commit,
+      contract: mailContract,
       stop,
     });
     let made = 0;

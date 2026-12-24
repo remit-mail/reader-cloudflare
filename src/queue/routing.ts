@@ -67,8 +67,9 @@ export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] +
 const backoffSeconds = (family: QueueFamily, attempt: number): number =>
   10 ** (family === "sync" ? attempt : Math.min(attempt, 2));
 
-// As long as a running object may keep its old code. A refusal uses up a try, so when releases
-// follow each other closely, a job is refused once for each: a mutation has a try more for that.
+// As long as a running object may keep its old code. A refusal uses up a try, so when such
+// releases follow each other closely, a job is refused once for each: a mutation has a try more
+// for that.
 const OTHER_RELEASE_DELAY_SECONDS = 300;
 
 export const retryOptionsOf = (

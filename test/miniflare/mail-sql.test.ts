@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
-import { commit } from "../../src/commit";
+import { mailContract } from "../../src/commit";
 import type { MailStatement } from "../../src/mail/mail-sql";
 
 const insertLock = (mailboxId: string, ttl: number): MailStatement => ({
@@ -31,7 +31,7 @@ it("answers in order and rolls back only the unit that fails", async () => {
         ],
       },
     ],
-    { tenantId: "mail-sql", release: commit },
+    { tenantId: "mail-sql", contract: mailContract },
   );
 
   expect(answers).toEqual({
@@ -77,7 +77,7 @@ it("leaves no table locked after a get that matches several rows", async () => {
       run("SELECT x FROM kept", "get"),
       run("DROP TABLE dropped"),
     ],
-    { tenantId: "mail-sql", release: commit },
+    { tenantId: "mail-sql", contract: mailContract },
   );
 
   expect(answers).toMatchObject({ units: Array(5).fill({ state: "Done" }) });

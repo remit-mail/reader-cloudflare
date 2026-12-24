@@ -4,7 +4,7 @@ import { composeSqliteRepositories } from "@remit/drizzle-service";
 import type { ProcessContext } from "@remit/imap-worker/process";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { r2Storage } from "../api/storage";
-import { commit } from "../commit";
+import { mailContract } from "../commit";
 import { openAppStore } from "../db/client";
 import type { SyncEnv } from "../env";
 import type { ConsumeReport } from "../log";
@@ -60,7 +60,7 @@ export class TenantSync extends DurableObject<SyncEnv> {
       storage: ctx.storage,
       stub: () => tenantMail(env, tenantId),
       tenantId,
-      release: commit,
+      contract: mailContract,
       stop: () => ctx.abort("the mail database was put back"),
     });
     const mail = openMailStore(call, CLOUDFLARE_SQLITE_LIMITS);

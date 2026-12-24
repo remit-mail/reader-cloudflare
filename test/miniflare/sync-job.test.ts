@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
-import { commit } from "../../src/commit";
+import { mailContract } from "../../src/commit";
 import type { Env } from "../../src/env";
 import { reportedJob } from "../../src/mail/mail-jobs";
 import { consumeBatch } from "../../src/queue/consume";
@@ -19,9 +19,9 @@ import { openMailStore } from "../../src/sync/mail-store";
 
 const callOver = (
   stub: () => MailSqlStub,
-  release = commit,
+  contract = mailContract,
   storage: Pick<DurableObjectStorage, "get"> = { get: async () => undefined },
-): MailCall => mailCaller({ storage, stub, tenantId: "sync-job", release, stop: () => {} }).call;
+): MailCall => mailCaller({ storage, stub, tenantId: "sync-job", contract, stop: () => {} }).call;
 
 const tenantObject = (): MailSqlStub => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName("sync-job"));
 
@@ -64,13 +64,15 @@ it("sends no SQL once a read of its own storage fails", async () => {
   const stub = vi.fn(tenantObject);
   const replaced = { get: () => Promise.reject(new Error("this object was replaced")) };
 
-  await expect(callOver(stub, commit, replaced)([])).rejects.toThrow("this object was replaced");
+  await expect(callOver(stub, mailContract, replaced)([])).rejects.toThrow(
+    "this object was replaced",
+  );
 
   expect(stub).not.toHaveBeenCalled();
 });
 
 it.each([
-  ["runs another release", callOver(tenantObject, "another release")],
+  ["has another contract", callOver(tenantObject, "another contract")],
   ["has no mailSql", callOver(objectWithoutMailSql)],
 ])("never starts a job against an object that %s", async (_object, call) => {
   const handle = vi.fn(async () => {});
