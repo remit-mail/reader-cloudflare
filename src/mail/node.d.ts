@@ -24,6 +24,14 @@ declare module "node:buffer" {
   }
 }
 
+declare module "node:crypto" {
+  export interface Hash {
+    update(data: Uint8Array): Hash;
+    digest(encoding: "hex"): string;
+  }
+  export function createHash(algorithm: "sha256"): Hash;
+}
+
 declare module "node:stream" {
   export class Readable implements AsyncIterable<Uint8Array> {
     static fromWeb(stream: ReadableStream<Uint8Array>): Readable;
