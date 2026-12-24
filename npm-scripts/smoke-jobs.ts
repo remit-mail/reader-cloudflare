@@ -21,13 +21,13 @@ const fail = (what: string): never => {
 
 const ended = async <T extends { state: string }>(
   what: string,
-  done: string,
   read: () => Promise<{ readonly data?: T; readonly error?: unknown }>,
+  done: (job: T) => boolean,
 ): Promise<T> => {
   const started = Date.now();
   for (;;) {
     const { data, error } = await read();
-    if (data?.state === done) {
+    if (data !== undefined && done(data)) {
       console.log(`${STEP}: ${what}: ok in ${Date.now() - started}ms`);
       return data;
     }
@@ -38,11 +38,24 @@ const ended = async <T extends { state: string }>(
   }
 };
 
-/**
- * Moves and exports made-up mails of a mailbox, which the caller then removes. The place of each
- * run and the time of its calls are in the log: `npm run logs -- 30 "queue message consumed" dev`.
- */
-export const checkJobs = async (target: Target, accountId: string): Promise<void> => {
+/** A move of made-up mails that was asked for. */
+export interface Move {
+  readonly accountId: string;
+  readonly organizeJobId: string;
+  readonly mails: number;
+}
+
+const readMove = ({ accountId, organizeJobId }: Move) =>
+  organizeJobDetailOperationsGetOrganizeJob({ path: { accountId, organizeJobId } });
+
+type MoveJob = NonNullable<Awaited<ReturnType<typeof readMove>>["data"]>;
+
+// A run that a release cuts off can say Complete with a failed mail, and the queue then runs the
+// job again. So only a run without a failed mail is the last one.
+const isOver = ({ state, failedCount }: MoveJob): boolean =>
+  state === "Complete" && failedCount === 0;
+
+const askForMove = async (target: Target, accountId: string): Promise<Move> => {
   const response = await fetch(new URL(MADE_UP_MAILS_PATH, target.appUrl), {
     method: "POST",
     headers: { ...accessHeaders(target), "content-type": "application/json" },
@@ -65,11 +78,54 @@ export const checkJobs = async (target: Target, accountId: string): Promise<void
       },
     }),
   );
-  const move = await ended(`a move of ${mails} mails`, "Complete", () =>
-    organizeJobDetailOperationsGetOrganizeJob({ path: { accountId, organizeJobId } }),
+  return { accountId, organizeJobId, mails };
+};
+
+/** Starts a move on the live release, and answers once it runs. */
+export const startMove = async (target: Target, accountId: string): Promise<Move> => {
+  const move = await askForMove(target, accountId);
+  await ended(
+    "the start of a move",
+    () => readMove(move),
+    ({ state }) => state !== "Pending",
   );
-  if (move.appliedCount !== mails) fail(`moved ${move.appliedCount} of ${mails} mails`);
+  return move;
+};
+
+/** Whether a move from before the release still ran when the new release answered. */
+export const ranDuringRelease = async (move: Move): Promise<boolean> => {
+  const job = await must("read the move from before the release", readMove(move));
+  const ran = !isOver(job);
+  console.log(
+    ran
+      ? `${STEP}: a move ran while the release replaced the Workers and the mail object`
+      : `${STEP}: the move was over before the new release answered, so this release shows nothing about a job that runs meanwhile`,
+  );
+  return ran;
+};
+
+/**
+ * Moves and exports made-up mails of a mailbox, which the caller then removes. A move that ran
+ * during the release takes the place of a new one. The place of each run and the time of its
+ * calls are in the log: `npm run logs -- 30 "queue message consumed" dev`.
+ */
+export const checkJobs = async (
+  target: Target,
+  accountId: string,
+  duringRelease?: Move,
+): Promise<void> => {
+  const move = duringRelease ?? (await askForMove(target, accountId));
+  const { appliedCount } = await ended(
+    `a move of ${move.mails} mails`,
+    () => readMove(move),
+    isOver,
+  );
+  if (appliedCount !== move.mails) fail(`moved ${appliedCount} of ${move.mails} mails`);
 
   const { exportId } = await must("ask for an export", meOperationsCreateExport());
-  await ended("an export", "Ready", () => meOperationsGetExport({ path: { exportId } }));
+  await ended(
+    "an export",
+    () => meOperationsGetExport({ path: { exportId } }),
+    ({ state }) => state === "Ready",
+  );
 };
