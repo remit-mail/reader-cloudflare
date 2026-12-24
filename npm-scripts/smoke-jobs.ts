@@ -12,8 +12,6 @@ const STEP = "jobs outside the mail object";
 // A job that the mail object refuses because of another release waits 300 s for its next try. One
 // that a release cuts off waits 10 s, and then 100 s twice.
 const ENDS_WITHIN_MS = 10 * 60_000;
-// A job can wait behind the one before it, which Cloudflare ends after 15 minutes.
-const STARTS_WITHIN_MS = 16 * 60_000;
 // Longer than the 100 s that a job waits for its third try. It must not hold up a release.
 const EARLIER_ENDS_WITHIN_MS = 2 * 60_000;
 const LOOK_EVERY_MS = 2_000;
@@ -43,10 +41,9 @@ const ended = async <T>(
   what: string,
   read: () => Promise<Outcome<T>>,
   done: (job: T) => boolean,
-  withinMs = ENDS_WITHIN_MS,
 ): Promise<T> => {
   const started = Date.now();
-  const { data, error } = await lookUntil(read, done, withinMs);
+  const { data, error } = await lookUntil(read, done, ENDS_WITHIN_MS);
   if (data === undefined || !done(data)) {
     return fail(`${what} did not end, ${JSON.stringify(data ?? error)}`);
   }
@@ -104,7 +101,6 @@ export const startMove = async (target: Target, accountId: string): Promise<Move
     "the start of a move",
     () => readMove(move),
     (job) => job.state === "Running" || isOver(job),
-    STARTS_WITHIN_MS,
   );
   return move;
 };
@@ -116,8 +112,7 @@ const describeMove = ({ mails }: Move, { data, error }: Outcome<MoveJob>): strin
   return `${data.state}, ${data.appliedCount} of ${mails} mails moved, ${data.failedCount} failed`;
 };
 
-// It started on the release before this one, which can be the broken one that this deploy repairs.
-// So how it goes is said and stops nothing.
+// It started on the release before this one. So how it goes is said and stops nothing.
 const sayMove = (when: string, move: Move, look: Outcome<MoveJob>): void =>
   console.log(`${STEP}: the move from before the release, ${when}: ${describeMove(move, look)}`);
 
@@ -142,7 +137,7 @@ export const awaitEarlierMove = async (move: Move): Promise<void> =>
  * run and the time of its calls are in the log: `npm run logs -- 30 "queue message consumed" dev`.
  */
 export const checkJobs = async (target: Target, accountId: string): Promise<void> => {
-  const move = await startMove(target, accountId);
+  const move = await askForMove(target, accountId);
   const { appliedCount } = await ended(
     `a move of ${move.mails} mails`,
     () => readMove(move),
