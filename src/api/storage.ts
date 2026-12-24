@@ -133,6 +133,12 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
     return stored.state === "Stored" ? stored.content : null;
   };
 
+  // Reads as fast as the caller takes it, and closes the object when the caller stops.
+  const readStream = async (key: string): Promise<Readable | null> => {
+    const object = await bucket.get(key);
+    return object === null ? null : Readable.fromWeb(object.body);
+  };
+
   const readExisting = async (key: string): Promise<Buffer> => {
     const content = await read(key);
     if (content === null) throw new NoSuchKeyError(key);
@@ -172,6 +178,8 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
       read(buildBodyPartKey(accountConfigId, accountId, messageId, partPath)),
     retrieveBodyPartWithin: (accountConfigId, accountId, messageId, partPath, maxBytes) =>
       readWithin(buildBodyPartKey(accountConfigId, accountId, messageId, partPath), maxBytes),
+    retrieveBodyPartStream: (accountConfigId, accountId, messageId, partPath) =>
+      readStream(buildBodyPartKey(accountConfigId, accountId, messageId, partPath)),
     storeOutboxAttachment: ({
       accountConfigId,
       accountId,
@@ -246,10 +254,8 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
     },
     retrieveMessageBody: (accountConfigId, accountId, messageId) =>
       read(buildMessageBodyKey(accountConfigId, accountId, messageId)),
-    retrieveMessageBodyStream: async (accountConfigId, accountId, messageId) => {
-      const content = await read(buildMessageBodyKey(accountConfigId, accountId, messageId));
-      return content === null ? null : Readable.from([content]);
-    },
+    retrieveMessageBodyStream: (accountConfigId, accountId, messageId) =>
+      readStream(buildMessageBodyKey(accountConfigId, accountId, messageId)),
     retrieve: (uri) => readExisting(parseStorageUri(uri).storageKey),
     exists: async (uri) => (await bucket.head(parseStorageUri(uri).storageKey)) !== null,
     delete: (uri) => bucket.delete(parseStorageUri(uri).storageKey),
