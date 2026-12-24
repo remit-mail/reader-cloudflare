@@ -12,6 +12,8 @@ const STEP = "jobs outside the mail object";
 // A job that the mail object refuses because of another release waits 300 s for its next try. One
 // that a release cuts off waits 10 s, and then 100 s twice.
 const ENDS_WITHIN_MS = 10 * 60_000;
+// Longer than the 100 s that a job waits for its third try. It must not hold up a release.
+const EARLIER_ENDS_WITHIN_MS = 2 * 60_000;
 const LOOK_EVERY_MS = 2_000;
 
 const fail = (what: string): never => {
@@ -28,11 +30,12 @@ interface Look<T> {
 const lookUntil = async <T>(
   read: () => Promise<Look<T>>,
   done: (job: T) => boolean,
+  withinMs: number,
 ): Promise<Look<T>> => {
   const started = Date.now();
   for (;;) {
     const { data, error } = await read();
-    if (data === undefined || done(data) || Date.now() - started > ENDS_WITHIN_MS) {
+    if (data === undefined || done(data) || Date.now() - started > withinMs) {
       return { data, error };
     }
     await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
@@ -45,7 +48,7 @@ const ended = async <T>(
   done: (job: T) => boolean,
 ): Promise<T> => {
   const started = Date.now();
-  const { data, error } = await lookUntil(read, done);
+  const { data, error } = await lookUntil(read, done, ENDS_WITHIN_MS);
   if (data === undefined || !done(data)) {
     return fail(`${what} did not end, ${JSON.stringify(data ?? error)}`);
   }
@@ -108,22 +111,30 @@ export const startMove = async (target: Target, accountId: string): Promise<Move
 };
 
 // It started on the release before this one, which can be the broken one that this deploy repairs.
-// So how it ends is said and stops nothing.
+// So how it goes is said and stops nothing.
 const sayMove = (when: string, { mails }: Move, { data, error }: Look<MoveJob>): void => {
-  const say = (what: string) =>
-    console.log(`${STEP}: the move from before the release, ${when}: ${what}`);
-  if (data === undefined) return say(`can't be read, ${JSON.stringify(error)}`);
-  // A job counts its mails at the end of a run.
-  if (data.state === "Running") return say(data.state);
-  say(`${data.state}, ${data.appliedCount} of ${mails} mails moved, ${data.failedCount} failed`);
+  const found =
+    data === undefined
+      ? `can't be read, ${JSON.stringify(error)}`
+      : `${data.state}, ${data.appliedCount} of ${mails} mails moved, ${data.failedCount} failed`;
+  console.log(`${STEP}: the move from before the release, ${when}: ${found}`);
 };
 
-/** Only `Running` here says that the move ran while the Workers were replaced. */
-export const lookAtEarlierMove = async (move: Move): Promise<void> =>
-  sayMove("when the new release answered", move, await readMove(move));
+/** Says that the move ran through the release only when it still does. A run counts at its end. */
+export const lookAtEarlierMove = async (move: Move): Promise<void> => {
+  const look = await readMove(move);
+  sayMove("when the new release answered", move, look);
+  if (look.data?.state === "Running") {
+    console.log(`${STEP}: that move ran while the release replaced the Workers`);
+  }
+};
 
 export const awaitEarlierMove = async (move: Move): Promise<void> =>
-  sayMove("at the last look", move, await lookUntil(() => readMove(move), isOver));
+  sayMove(
+    "at the last look",
+    move,
+    await lookUntil(() => readMove(move), isOver, EARLIER_ENDS_WITHIN_MS),
+  );
 
 /**
  * Moves and exports made-up mails of a mailbox, which the caller then removes. The place of each
