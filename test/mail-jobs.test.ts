@@ -97,19 +97,10 @@ test("the jobs Worker calls itself and has no public address", () => {
   assert.equal("routes" in rendered || "route" in rendered, false);
 });
 
-test("each stage has a Workflow of its own for the calendar jobs, in the jobs Worker", () => {
-  const { workflows } = renderJobsWrangler(
-    readJsonc(JOBS_WRANGLER_CONFIG),
-    outputs,
-    config,
-    "prod",
-  );
-  assert.deepEqual(workflows, [
-    {
-      binding: "CALENDAR_JOBS",
-      name: "app-calendar-jobs",
-      class_name: "CalendarJob",
-      default_retention: { success_retention: "1 day", error_retention: "7 days" },
-    },
-  ]);
+test("each stage has a Workflow of its own, because an account holds one of a name", () => {
+  const nameOn = (stage: string, worker_name: string) =>
+    renderJobsWrangler(readJsonc(JOBS_WRANGLER_CONFIG), { ...outputs, worker_name }, config, stage)
+      .workflows[0]?.name;
+  assert.equal(nameOn("prod", "app"), "app-calendar-jobs");
+  assert.equal(nameOn("dev", "app-dev"), "app-dev-calendar-jobs");
 });

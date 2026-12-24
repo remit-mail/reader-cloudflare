@@ -19,6 +19,33 @@ export const refuseQueue = ({ queue, messages }: MessageBatch<unknown>): never =
   throw new UnknownQueueError(queue);
 };
 
+/** Runs one try of a job and logs how it went and what it took. */
+export const deliverOnce = (
+  family: QueueFamily,
+  envelope: QueueEnvelope,
+  attempt: number,
+  deliver: Deliver,
+) =>
+  withLogContext(
+    { correlationId: envelope.correlationId, tenantId: envelope.tenantId },
+    async () => {
+      const started = Date.now();
+      const report = await deliver(envelope, attempt).catch((error: unknown) => ({
+        outcome: "Unreachable" as const,
+        errorKind: errorKindOf(error),
+        error: messageOf(error),
+      }));
+      logQueueConsume({
+        family,
+        type: envelope.event.type,
+        attempt,
+        durationMs: Date.now() - started,
+        ...report,
+      });
+      return report;
+    },
+  );
+
 const consumeMessage = async (
   message: Message<unknown>,
   family: QueueFamily,
@@ -41,35 +68,9 @@ const consumeMessage = async (
     });
     return;
   }
-  const { envelope } = parsed;
-  const fields = { family, type: envelope.event.type, attempt: message.attempts };
-  await withLogContext(
-    { correlationId: envelope.correlationId, tenantId: envelope.tenantId },
-    () => {
-      const started = Date.now();
-      return deliver(envelope, message.attempts).then(
-        (report) => {
-          logQueueConsume({ ...fields, durationMs: Date.now() - started, ...report });
-          if (report.outcome === "Acked") {
-            message.ack();
-            return;
-          }
-          message.retry(retryOptionsOf(family, message.attempts, report.errorKind));
-        },
-        (error: unknown) => {
-          const errorKind = errorKindOf(error);
-          message.retry(retryOptionsOf(family, message.attempts, errorKind));
-          logQueueConsume({
-            ...fields,
-            durationMs: Date.now() - started,
-            outcome: "Unreachable",
-            errorKind,
-            error: messageOf(error),
-          });
-        },
-      );
-    },
-  );
+  const report = await deliverOnce(family, parsed.envelope, message.attempts, deliver);
+  if (report.outcome === "Acked") message.ack();
+  else message.retry(retryOptionsOf(family, message.attempts, report.errorKind));
 };
 
 export const consumeBatch = async (
