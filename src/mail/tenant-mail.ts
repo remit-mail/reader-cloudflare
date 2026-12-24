@@ -17,9 +17,15 @@ import {
   updateUserSettingsFor,
   userSettingsDepsOf,
 } from "@remit/backend/user-settings-operations";
-import { type QueueMessage, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
+import {
+  isSentCopyFiled,
+  type QueueMessage,
+  type SpamPipeline,
+  spamPipelineFromEnv,
+} from "@remit/data-ports";
+import { isNotFoundError } from "@remit/data-ports/errors";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MailboxSyncStatus } from "@remit/domain-enums";
+import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";
 import {
   composeSqliteRepositories,
   SearchIndex,
@@ -45,6 +51,7 @@ import {
   mcpDepsOf,
 } from "@remit/mcp-server/app";
 import {
+  type AppendSentMessageEvent,
   handleDeadSendMessage,
   handleSendMessage,
   type SendMessageContext,
@@ -106,6 +113,9 @@ import {
 import { schedulerTick } from "./scheduler-tick";
 import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
 import { workersSmtpSocket } from "./smtp-connect";
+
+const NEVER_FILED =
+  "Sent, but not filed: storing a copy in the Sent folder never completed. The message was delivered.";
 
 class UnservedEventError extends Error {
   readonly family: QueueFamily;
@@ -554,6 +564,33 @@ export class TenantMail extends DurableObject<Env> {
       const { send } = await this.compose(tenantId);
       if (this.isFromBeforeRestore(restore)) return;
       return handleDeadSendMessage(event, send);
+    });
+  }
+
+  /**
+   * Shows a mail that went out when the queue gave up on its copy for Sent. It is at
+   * `sent` until then, which the app shows nowhere.
+   */
+  async settleDeadFiling(
+    tenantId: string,
+    { outboxMessageId }: AppendSentMessageEvent,
+    correlationId: string,
+  ): Promise<void> {
+    return withLogContext({ correlationId, tenantId }, async () => {
+      await this.compose(tenantId);
+      const { outboxMessage } = this.mail;
+      const accountConfigId = deriveAccountConfigId(tenantId);
+      const sent = await outboxMessage
+        .get(accountConfigId, outboxMessageId)
+        .catch((error: unknown) => {
+          if (isNotFoundError(error)) return null;
+          throw error;
+        });
+      if (sent?.status !== OutboxMessageStatus.sent || isSentCopyFiled(sent)) return;
+      await outboxMessage.updateIfUnchanged(accountConfigId, sent, {
+        status: OutboxMessageStatus.unfiled,
+        lastError: NEVER_FILED,
+      });
     });
   }
 

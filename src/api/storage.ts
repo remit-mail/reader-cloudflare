@@ -180,6 +180,8 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
       readWithin(buildBodyPartKey(accountConfigId, accountId, messageId, partPath), maxBytes),
     retrieveBodyPartStream: (accountConfigId, accountId, messageId, partPath) =>
       readStream(buildBodyPartKey(accountConfigId, accountId, messageId, partPath)),
+    // A file copied from a mail has the same id each time. The first one stays, with the
+    // time it was stored, because an undo of a restore may need a file from before it.
     storeOutboxAttachment: ({
       accountConfigId,
       accountId,
@@ -190,6 +192,7 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
       put(
         buildOutboxAttachmentKey(accountConfigId, accountId, outboxMessageId, outboxAttachmentId),
         content,
+        { onlyIf: new Headers({ "if-none-match": "*" }) },
       ),
     listOutboxAttachments: async (accountConfigId, accountId, outboxMessageId) => {
       const prefix = buildOutboxAttachmentPrefix(accountConfigId, accountId, outboxMessageId);

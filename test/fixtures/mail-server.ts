@@ -11,7 +11,7 @@ interface MailServer {
 declare module "vitest" {
   interface ProvidedContext {
     // One for each test file, because files run side by side and share no count.
-    mailServers: { sendOnce: MailServer; mailRestore: MailServer };
+    mailServers: { sendOnce: MailServer; mailRestore: MailServer; forwardFiles: MailServer };
   }
 }
 
@@ -29,6 +29,7 @@ const END_OF_MAIL = "\r\n.\r\n";
 const run = () => ({
   connections: 0,
   mails: 0,
+  lastMail: "",
   refuses: false,
   answer: Promise.withResolvers<void>(),
 });
@@ -42,7 +43,8 @@ const portOf = async (server: Pick<Server, "listen" | "address" | "once">): Prom
 /**
  * A mail server that counts the connections and the whole mails it took. It holds
  * back its answer to a mail until `POST /answer`, and refuses every sender for now
- * after `POST /refuse`; `POST /reset` starts a new count.
+ * after `POST /refuse`; `POST /reset` starts a new count, and `GET /mail` gives the
+ * last mail it took.
  */
 const startMailServer = async (): Promise<MailServer & { close: () => void }> => {
   let current = run();
@@ -59,6 +61,7 @@ const startMailServer = async (): Promise<MailServer & { close: () => void }> =>
       const end = received.indexOf(inMail ? END_OF_MAIL : "\r\n");
       if (end === -1) return;
       const verb = received.slice(0, 4).toUpperCase();
+      if (inMail) mine.lastMail = received.slice(0, end);
       received = "";
       if (inMail) {
         inMail = false;
@@ -80,7 +83,8 @@ const startMailServer = async (): Promise<MailServer & { close: () => void }> =>
     if (request.url === "/reset") current = run();
     if (request.url === "/refuse") current.refuses = true;
     if (request.url === "/answer") current.answer.resolve();
-    const { connections, mails } = current;
+    const { connections, mails, lastMail } = current;
+    if (request.url === "/mail") return void response.end(lastMail);
     response.end(JSON.stringify({ connections, mails }));
   });
 
@@ -97,9 +101,11 @@ const startMailServer = async (): Promise<MailServer & { close: () => void }> =>
 export default async ({ provide }: TestProject): Promise<() => void> => {
   const { close: closeSendOnce, ...sendOnce } = await startMailServer();
   const { close: closeMailRestore, ...mailRestore } = await startMailServer();
-  provide("mailServers", { sendOnce, mailRestore });
+  const { close: closeForwardFiles, ...forwardFiles } = await startMailServer();
+  provide("mailServers", { sendOnce, mailRestore, forwardFiles });
   return () => {
     closeSendOnce();
     closeMailRestore();
+    closeForwardFiles();
   };
 };
