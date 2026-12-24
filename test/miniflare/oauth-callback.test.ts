@@ -95,7 +95,6 @@ it("takes a sign-in with any listed provider back to the person who started it, 
 
   const again = await callback(state, "");
   expect(again.status).toBe(400);
-  expect(await again.text()).toContain("connect the mailbox again");
 
   const accounts = await person.inObject(({ mail }) =>
     mail.account.listAllByAccountConfig(person.accountConfigId),

@@ -94,6 +94,7 @@ test.describe("public routes", () => {
       email,
       services: ["Mail"],
     });
+    expect(started.status, await started.clone().text()).toBe(200);
     const { authorizationUrl } = (await started.json()) as { authorizationUrl: string };
     const [cookie = ""] = (started.headers.get("set-cookie") ?? "").split(";");
     const authorize = new URL(authorizationUrl);
