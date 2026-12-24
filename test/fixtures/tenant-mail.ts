@@ -78,6 +78,7 @@ export const syncFolder = (
     mail.threadMessage,
     new SyncWarningService(mail.syncWarning),
     storage,
+    async () => {},
     silent,
     mail.flagPush,
     mail.messageFlag,
