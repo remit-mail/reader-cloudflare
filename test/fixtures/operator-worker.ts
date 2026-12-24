@@ -8,6 +8,7 @@ import { TenantMail as ProductionTenantMail } from "../../src/mail/tenant-mail";
 import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
 import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
 import { classificationDefaultStore } from "../../src/operator-settings";
+import { withPointInTime } from "./point-in-time";
 
 interface TestEnv {
   readonly DB: D1Database;
@@ -63,6 +64,7 @@ export const login = {
 /** The production object, on the bindings a local Worker cannot declare. */
 export class TenantMail extends ProductionTenantMail {
   constructor(ctx: DurableObjectState, env: TestEnv) {
+    withPointInTime(ctx);
     super(ctx, {
       ...env,
       ...workerEnv(env),

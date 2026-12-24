@@ -94,8 +94,45 @@ const googleClientOf = (form: HTMLFormElement): Record<string, unknown> => {
   };
 };
 
+interface Point {
+  readonly label: string;
+  readonly bookmark: string;
+}
+
+const fillRestore = (targetEmail: string, bookmark: string): void => {
+  const form = document.querySelector<HTMLFormElement>('form[data-action="RestoreMail"]');
+  if (form === null) throw new Error("the form that puts mail back is missing");
+  const fields = form.elements as typeof form.elements & Record<string, HTMLInputElement>;
+  fields.targetEmail.value = targetEmail;
+  fields.bookmark.value = bookmark;
+  form.scrollIntoView({ block: "center" });
+};
+
+const showPoints = (message: string, points: readonly Point[], targetEmail: string): void => {
+  const element = document.getElementById("mail-points");
+  if (element === null) throw new Error("the list of points is missing");
+  const text = document.createElement("p");
+  text.textContent = message;
+  element.replaceChildren(
+    text,
+    ...points.map(({ label, bookmark }) => {
+      const choose = document.createElement("button");
+      choose.type = "button";
+      choose.className = "button";
+      choose.textContent = label;
+      choose.addEventListener("click", () => fillRestore(targetEmail, bookmark));
+      return choose;
+    }),
+  );
+  element.hidden = false;
+};
+
 const settingsOf = (form: HTMLFormElement): Record<string, unknown> => {
   if (form.dataset.action === "SetGoogleClient") return { googleClient: googleClientOf(form) };
+  if (form.dataset.action === "FindMailPoints") return { time: new FormData(form).get("time") };
+  if (form.dataset.action === "RestoreMail") {
+    return { bookmark: new FormData(form).get("bookmark") };
+  }
   if (
     form.dataset.action !== "SetClassification" &&
     form.dataset.action !== "SetTenantClassification"
@@ -117,7 +154,7 @@ const settingsOf = (form: HTMLFormElement): Record<string, unknown> => {
 
 const runAction = async (form: HTMLFormElement): Promise<void> => {
   const action = form.dataset.action ?? "";
-  const input = form.querySelector<HTMLInputElement>("input[name=targetEmail]");
+  const input = form.querySelector<HTMLInputElement | HTMLSelectElement>("[name=targetEmail]");
   const targetEmail = input ? input.value : (form.dataset.target ?? "");
   const opened = await postJson("/app/admin/challenge", { action, targetEmail });
   if (opened.status !== 200) {
@@ -145,6 +182,11 @@ const runAction = async (form: HTMLFormElement): Promise<void> => {
     return;
   }
   const answer = done.body.message;
+  if (Array.isArray(done.body.points)) {
+    // No reload: the operator chooses one of these for the next form.
+    showPoints(String(answer), done.body.points as Point[], targetEmail);
+    return;
+  }
   if (typeof answer === "string") remember({ tone: "ok", message: answer });
   // The browser scrolls back down to the form. An answer shows once, at the top, so stay there.
   history.scrollRestoration = typeof answer === "string" ? "manual" : "auto";

@@ -6,6 +6,7 @@ import { countMessage } from "../src/routes/admin";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
+  CUT_OFF,
   call,
   classificationClears,
   classificationWrites,
@@ -13,7 +14,10 @@ import {
   fromAddress,
   googleClients,
   mailDeps,
+  mailRestores,
   mailsTo,
+  mailTenants,
+  NO_POINTS,
   OPERATOR,
   OTHER_OPERATOR,
   type SignedIn,
@@ -24,6 +28,7 @@ import {
   tenantClassificationWrites,
   testEnv,
   totpCode,
+  UNFINISHED,
   uniqueEmail,
 } from "./helpers";
 
@@ -424,6 +429,104 @@ describe("admin step-up", () => {
       expect(tenantClassificationClears.slice(clears)).toEqual([alice]);
     } finally {
       tenantClassifications.splice(0);
+    }
+  });
+
+  it("finds the points of a person or of the operator, only on a fresh proof", async () => {
+    mailTenants.push(alice, OPERATOR);
+    try {
+      const find = async (email: string, at: number, time: string, proof?: string) => {
+        vi.setSystemTime(at * STEP_MS + 10_000);
+        const adminChallengeId = await openTotpChallenge(operator, "FindMailPoints", email);
+        return call("/app/admin/action", {
+          cookie: operator.cookie,
+          body: {
+            adminChallengeId,
+            action: "FindMailPoints",
+            targetEmail: email,
+            totpCode: proof ?? (await totpCode(at)),
+            time,
+          },
+        });
+      };
+      const found = await find(alice, step, "2026-01-31T14:02:00Z");
+      expect(found.status).toBe(200);
+      expect(await found.json()).toEqual({
+        message: expect.stringContaining("Choose one"),
+        points: [
+          { label: "Last point before: 2026-01-31 14:00:40 UTC", bookmark: "before" },
+          { label: "First point after: 2026-01-31 14:02:40 UTC", bookmark: "after" },
+          { label: "The mail as it is now", bookmark: "now" },
+        ],
+      });
+      const alone = await find(OPERATOR, step + 1, NO_POINTS);
+      expect(await alone.json()).toEqual({
+        message: expect.stringMatching(/no point before[\s\S]*no point after/),
+        points: [{ label: "The mail as it is now", bookmark: "now" }],
+      });
+      expect((await find(alice, step + 2, "yesterday")).status).toBe(400);
+      expect((await find(alice, step + 3, NO_POINTS, await totpCode(step))).status).toBe(403);
+      expect((await find(bob, step + 4, NO_POINTS)).status).toBe(404);
+      expect((await challenge(operator, "FindMailPoints", OTHER_OPERATOR)).status).toBe(403);
+    } finally {
+      mailTenants.splice(0);
+    }
+  });
+
+  it("puts back the mail of a person or of the operator, not of another operator", async () => {
+    await createUser(OTHER_OPERATOR, { totp: true });
+    mailTenants.push(alice, OPERATOR, OTHER_OPERATOR);
+    try {
+      const page = await (await call("/admin", { cookie: operator.cookie })).text();
+      expect(page).toContain(`<option value="${alice}">`);
+      expect(page).toContain(`<option value="${OPERATOR}">`);
+      expect(page).not.toContain(`<option value="${OTHER_OPERATOR}">`);
+
+      const restores = mailRestores.length;
+      const restore = async (email: string, at: number, bookmark?: string, proof?: string) => {
+        vi.setSystemTime(at * STEP_MS + 10_000);
+        const adminChallengeId = await openTotpChallenge(operator, "RestoreMail", email);
+        return call("/app/admin/action", {
+          cookie: operator.cookie,
+          body: {
+            adminChallengeId,
+            action: "RestoreMail",
+            targetEmail: email,
+            totpCode: proof ?? (await totpCode(at)),
+            bookmark,
+          },
+        });
+      };
+      const bookmark = "the-bookmark-of-a-point";
+      const done = await restore(alice, step, bookmark);
+      expect(done.status).toBe(200);
+      expect(((await done.json()) as { message: string }).message).toContain("undo-bookmark");
+      expect((await restore(OPERATOR, step + 1, bookmark)).status).toBe(200);
+      expect(mailRestores.slice(restores)).toEqual([
+        { email: alice, bookmark },
+        { email: OPERATOR, bookmark },
+      ]);
+
+      expect((await restore(alice, step + 2, bookmark, await totpCode(step + 1))).status).toBe(403);
+      expect((await challenge(operator, "RestoreMail", OTHER_OPERATOR)).status).toBe(403);
+      expect(mailRestores).toHaveLength(restores + 2);
+      expect((await restore(alice, step + 3)).status).toBe(400);
+      expect((await restore(bob, step + 4, bookmark)).status).toBe(404);
+      expect((await restore(alice, step + 5, UNFINISHED)).status).toBe(502);
+      await expect(restore(alice, step + 6, CUT_OFF)).rejects.toThrow("cut off");
+      const audited = (email: string, outcome: string) =>
+        count(
+          "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND email = ? AND event = 'MailRestored' AND outcome = ?",
+          OPERATOR,
+          email,
+          outcome,
+        );
+      // One line for each restore that was started, and one more for the bookmark that was refused.
+      expect(await audited(alice, "Succeeded")).toBe(4);
+      expect(await audited(alice, "Refused")).toBe(1);
+      expect(await audited(OTHER_OPERATOR, "Refused")).toBe(1);
+    } finally {
+      mailTenants.splice(0);
     }
   });
 
