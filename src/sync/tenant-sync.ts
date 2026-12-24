@@ -17,8 +17,8 @@ import { processContext } from "../mail/process-context";
 import { clientDeps, mailQueues, syncClient } from "../mail/remit-client";
 import { keepingDraftFiles, undoableSince } from "../mail/restore";
 import type { JobFamily, QueueEnvelope } from "../queue/routing";
-import { tenantMail } from "../stubs";
-import { type MailCall, mailCaller, newMailJob, runOverMail } from "./mail-call";
+import { nearTenantSync, tenantMail } from "../stubs";
+import { type MailCall, mailCaller, newMailJob, readPastCache, runOverMail } from "./mail-call";
 import { openMailStore } from "./mail-store";
 
 interface Composed {
@@ -29,6 +29,10 @@ interface Composed {
 
 // Runs one tenant's mail jobs over one connection per account. The mail rows live in the
 // tenant object, and its locks end with this instance. It stores nothing.
+//
+// A tenant has two: every job enters through the first, which only hands it on to the one near
+// the mail. That order keeps one object at work while a release replaces the first, which
+// used to run the jobs itself.
 export class TenantSync extends DurableObject<SyncEnv> {
   private readonly spamPipeline: SpamPipeline;
   private composed: Composed | null = null;
@@ -44,6 +48,11 @@ export class TenantSync extends DurableObject<SyncEnv> {
     attempt: number,
     contract: string,
   ): Promise<ConsumeReport> {
+    const near = nearTenantSync(this.env, envelope.tenantId);
+    if (!this.ctx.id.equals(near.id)) {
+      await readPastCache(this.ctx.storage);
+      return near.run(family, envelope, attempt, contract);
+    }
     const job = newMailJob();
     return reportedJob(family, envelope, attempt, job, async () => {
       if (contract !== mailContract) throw new OtherReleaseError();

@@ -19,7 +19,10 @@ const running = new AsyncLocalStorage<MailJob>();
 
 export const currentMailJob = (): MailJob | undefined => running.getStore();
 
-const PROBE_KEY = "probe";
+// Cloudflare may start a new sync object while the old one still runs a job. Only
+// a storage access tells the old one so, by failing.
+export const readPastCache = (storage: Pick<DurableObjectStorage, "get">) =>
+  storage.get("probe", { noCache: true });
 
 // The runtime's words when the object's code has no such method yet.
 const NO_MAIL_SQL = /does not implement the method "mailSql"/;
@@ -33,8 +36,7 @@ interface Caller {
   readonly stop: () => void;
 }
 
-// Cloudflare may start a new sync object while the old one still runs a job. Only
-// a storage access tells the old one so, by failing, so each call starts with one.
+// Each call starts with a storage access, so an object that was replaced stops there.
 // The stub is new for each call, because a stub that failed once keeps failing.
 //
 // What this object read before a restore is wrong after it, and a job that saved a folder's
@@ -43,7 +45,7 @@ interface Caller {
 export const mailCaller = ({ storage, stub, tenantId, contract, stop }: Caller) => {
   let restored: Restored | null | undefined;
   const call: MailCall = async (units) => {
-    await storage.get(PROBE_KEY, { noCache: true });
+    await readPastCache(storage);
     const restore = restored === undefined ? undefined : (restored?.attempt ?? null);
     const answer = await stub()
       .mailSql(units, { tenantId, contract, restore })
