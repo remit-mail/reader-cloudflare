@@ -58,11 +58,17 @@ it("takes a sign-in with any listed provider back to the person who started it",
   vi.spyOn(apiConfig, "providers").mockResolvedValue([listed]);
   const email = "any-provider@remit.test";
   const person = await personAt(email);
+  const body = JSON.stringify({ services: [Mail, Calendar] });
   const started = await send(
     new Request(`${ORIGIN}/api/accounts/oauth/example/start`, {
       method: "POST",
-      headers: { "x-dev-identity": email, origin: ORIGIN, "content-type": "application/json" },
-      body: JSON.stringify({ services: [Mail, Calendar] }),
+      headers: {
+        "x-dev-identity": email,
+        origin: ORIGIN,
+        "content-type": "application/json",
+        "content-length": String(body.length),
+      },
+      body,
     }),
   );
   expect(started.status, await started.clone().text()).toBe(200);
