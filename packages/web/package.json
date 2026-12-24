@@ -9,7 +9,7 @@
   "dependencies": {
     "@remit/api-http-client": "0.0.176",
     "@remit/ui": "0.0.285",
-    "@remit/web-client": "0.0.417",
+    "@remit/web-client": "0.0.418",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
