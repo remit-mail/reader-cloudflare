@@ -244,6 +244,7 @@ const release = (from: MailWorker, to: MailWorker): Promise<void> => {
     }),
     wait,
     awaitRelease: () => undefined,
+    sameContract: () => false,
   });
 };
 

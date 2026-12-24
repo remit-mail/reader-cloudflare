@@ -45,6 +45,7 @@ export const releaseWorkers = async ({
   queueState,
   wait,
   awaitRelease,
+  sameContract,
 }) => {
   const mailWorker = { AppWorker: app.name, SyncWorker: sync.name }[mailJobs];
   // Only the app Worker sends, so the send queue never changes hands.
@@ -55,6 +56,14 @@ export const releaseWorkers = async ({
   const resume = (queue) => run(onQueues("resume-delivery", queue));
   const consumersOf = async (queue) =>
     JSON.parse(await output(onQueues("consumer", "worker", "list", queue, "--json")));
+
+  const states = await Promise.all(queues.map(queueState));
+  if (states.every(({ paused }) => !paused) && (await sameContract())) {
+    // The sync Worker goes first: its jobs may meet an older app Worker, and never the reverse.
+    await run(["deploy", "--config", sync.config]);
+    await run(["deploy", "--config", app.config]);
+    return;
+  }
 
   try {
     // The others pause after the send queue and resume before it. So when both stand still, a

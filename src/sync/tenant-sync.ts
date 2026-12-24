@@ -7,6 +7,7 @@ import { r2Storage } from "../api/storage";
 import { mailContract } from "../commit";
 import { openAppStore } from "../db/client";
 import type { SyncEnv } from "../env";
+import { OtherReleaseError } from "../error-kind";
 import type { ConsumeReport } from "../log";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "../mail/imap-connect";
 import { reportedJob, runMailJob } from "../mail/mail-jobs";
@@ -37,9 +38,15 @@ export class TenantSync extends DurableObject<SyncEnv> {
     this.spamPipeline = spamPipelineFromEnv(env);
   }
 
-  async run(family: JobFamily, envelope: QueueEnvelope, attempt: number): Promise<ConsumeReport> {
+  async run(
+    family: JobFamily,
+    envelope: QueueEnvelope,
+    attempt: number,
+    contract: string,
+  ): Promise<ConsumeReport> {
     const job = newMailJob();
     return reportedJob(family, envelope, attempt, job, async () => {
+      if (contract !== mailContract) throw new OtherReleaseError();
       const { call, process } = await this.compose(envelope.tenantId);
       await runOverMail(job, call, () => runMailJob(family, envelope.event, process, attempt));
     });

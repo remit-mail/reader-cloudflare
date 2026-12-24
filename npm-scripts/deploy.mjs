@@ -11,6 +11,7 @@ import {
   tofuVars,
 } from "./deploy-config.mjs";
 import { PROJECT } from "./env.mjs";
+import { mailContractOf } from "./mail-contract.mjs";
 import { oauthClientUpsertSql } from "./oauth-client.mjs";
 import { releaseWorkers } from "./release.mjs";
 import { repairFilterFromDomain } from "./repair-filter-from-domain.mjs";
@@ -106,6 +107,18 @@ const queueState = async (name) => {
   return { paused: queue.settings.delivery_paused === true, backlog: backlog_count };
 };
 
+// A Worker that can't be reached or sends no contract gets the release that pauses the queues.
+const sameContract = async ({ APP_URL, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET }) => {
+  const live = await fetch(`${APP_URL}/api/config`, {
+    redirect: "manual",
+    headers: {
+      "CF-Access-Client-Id": CF_ACCESS_CLIENT_ID,
+      "CF-Access-Client-Secret": CF_ACCESS_CLIENT_SECRET,
+    },
+  }).catch(() => undefined);
+  return live?.headers.get("x-remit-mail-contract") === mailContractOf();
+};
+
 const upsertOAuthClient = (outputs) => {
   const sql = oauthClientUpsertSql({
     clientId: outputs.login_oidc_client_id,
@@ -186,6 +199,7 @@ const deployStage = async (stage) => {
     queueState,
     wait,
     awaitRelease: () => throwOnFailure("await:release", npmRun("await:release", agent)),
+    sameContract: () => sameContract(agent),
   });
   return { agent, loginUrl: `https://${outputs.login_hostname}` };
 };

@@ -41,3 +41,22 @@ it.each<QueueFamily>(["fanout", "smtp"])(
     );
   },
 );
+
+it("the sync object refuses a job of a Worker with another contract", async () => {
+  const run = (contract: string) =>
+    env.TENANT_SYNC.get(env.TENANT_SYNC.idFromName("consume-release")).run(
+      "sync",
+      envelopeOf({ tenantId: "tenant", correlationId: "test" }, {
+        type: "AccountExport",
+      } as ReaderEvent),
+      1,
+      contract,
+    );
+
+  expect(await run("another contract")).toMatchObject({
+    outcome: "Retried",
+    errorKind: "otherRelease",
+    mailCalls: 0,
+  });
+  expect(await run(mailContract)).toMatchObject(unserved);
+});

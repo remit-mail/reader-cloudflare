@@ -35,6 +35,7 @@ const account = (consumers: Record<string, string> = {}) => {
   let waiting = 0;
   let endsIn = 0;
   let stopAt = Number.POSITIVE_INFINITY;
+  let sameContract = false;
   const step = (name: string) => {
     if (log.length === stopAt) throw new Error(`stopped at ${name}`);
     log.push(name);
@@ -73,7 +74,7 @@ const account = (consumers: Record<string, string> = {}) => {
         const path = args.at(-1) as keyof typeof rendered;
         step([...command, ...(command[0] === "deploy" ? [path] : [])].join(" "));
         if (command[0] === "deploy") {
-          assert.equal(underWay, 0, "a Worker resets during a send");
+          if (!sameContract) assert.equal(underWay, 0, "a Worker resets during a send");
           const { name, queues } = rendered[path];
           for (const { queue } of queues.consumers) {
             assert.ok([undefined, name].includes(consumers[queue]), `${queue} has a consumer`);
@@ -102,6 +103,7 @@ const account = (consumers: Record<string, string> = {}) => {
       }),
       wait: async (ms: number) => pass(ms),
       awaitRelease: () => step("await the release"),
+      sameContract: async () => sameContract,
     });
   };
 
@@ -114,6 +116,9 @@ const account = (consumers: Record<string, string> = {}) => {
     },
     queueOne: () => {
       waiting = 1;
+    },
+    keepContract: () => {
+      sameContract = true;
     },
     stop: (at: number) => {
       stopAt = at;
@@ -206,4 +211,38 @@ test("None leaves no consumer on the four queues", async () => {
   const cloudflare = account(heldBy("app"));
   await cloudflare.release("None");
   assert.deepEqual(cloudflare.state(), { paused: [], consumers: {} });
+});
+
+test("the same contract pauses nothing, also while a send is under way", async () => {
+  const cloudflare = account(heldBy("app-sync"));
+  cloudflare.keepContract();
+  cloudflare.send(Number.POSITIVE_INFINITY);
+  await cloudflare.release("SyncWorker");
+  assert.deepEqual(cloudflare.log, ["deploy sync.jsonc", "deploy app.jsonc"]);
+});
+
+test("the same contract: a stop leaves the queues running, and the next release finishes", async () => {
+  for (const at of [0, 1]) {
+    const cloudflare = account(heldBy("app-sync"));
+    cloudflare.keepContract();
+    cloudflare.stop(at);
+    await assert.rejects(() => cloudflare.release("SyncWorker"), /^Error: stopped at/);
+    assert.deepEqual(cloudflare.state().paused, [], `at ${at}`);
+    cloudflare.stop(Number.POSITIVE_INFINITY);
+    await cloudflare.release("SyncWorker");
+    assert.deepEqual(cloudflare.log, ["deploy sync.jsonc", "deploy app.jsonc"], `at ${at}`);
+  }
+});
+
+test("a queue that stands still takes the long way, whatever the contract is", async (t) => {
+  t.mock.method(console, "error", () => undefined);
+  const cloudflare = account(heldBy("app-sync"));
+  cloudflare.stop(1);
+  await assert.rejects(() => cloudflare.release("SyncWorker"), /^Error: stopped at/);
+  assert.deepEqual(cloudflare.state().paused, [sendQueue]);
+  cloudflare.stop(Number.POSITIVE_INFINITY);
+  cloudflare.keepContract();
+  await cloudflare.release("SyncWorker");
+  assert.ok(cloudflare.log.includes("await the release"));
+  assert.deepEqual(cloudflare.state().paused, []);
 });

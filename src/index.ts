@@ -81,6 +81,7 @@ installRemitLogger();
 const CORRELATION_HEADER = "x-correlation-id";
 // An open tab whose own build differs from this one moves to the new release.
 const BUILD_HEADER = "x-remit-build";
+const MAIL_CONTRACT_HEADER = "x-remit-mail-contract";
 const INBOUND_CORRELATION = /^[A-Za-z0-9._:-]{1,128}$/;
 
 const correlationIdOf = (request: Request): string => {
@@ -405,6 +406,7 @@ const tagged = (response: Response, correlationId: string): Response => {
   const copy = new Response(response.body, response);
   copy.headers.set(CORRELATION_HEADER, correlationId);
   copy.headers.set(BUILD_HEADER, commit);
+  copy.headers.set(MAIL_CONTRACT_HEADER, mailContract);
   dropTenantWork(copy.headers);
   return copy;
 };

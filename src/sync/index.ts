@@ -1,3 +1,4 @@
+import { mailContract } from "../commit";
 import type { SyncEnv } from "../env";
 import { installRemitLogger } from "../log";
 import { consumeBatch, refuseQueue } from "../queue/consume";
@@ -15,7 +16,7 @@ export default {
       return refuseQueue(batch);
     const { family } = role;
     await consumeBatch(batch, family, (envelope, attempt) =>
-      tenantSync(env, envelope.tenantId).run(family, envelope, attempt),
+      tenantSync(env, envelope.tenantId).run(family, envelope, attempt, mailContract),
     );
   },
 } satisfies ExportedHandler<SyncEnv, unknown>;
