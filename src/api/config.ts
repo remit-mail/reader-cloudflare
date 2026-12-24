@@ -3,6 +3,7 @@ import type { ApiConfig } from "@remit/backend/serve";
 import { AccountService } from "@remit/domain-enums";
 import { createAccessTokenService, type ProviderList } from "@remit/mail-oauth-service";
 import { API_PATH } from "@remit/mcp-server/app";
+import { googleProvider } from "@remit/provider-google";
 import { type MicrosoftOverrides, microsoftProvider } from "@remit/provider-microsoft";
 import { z } from "zod";
 import { commit } from "../commit";
@@ -36,12 +37,15 @@ const microsoftOverrides = (): MicrosoftOverrides => {
   };
 };
 
+// Nobody can sign in at Google here. Reader reads the list to know what holds for an account there.
+const google = googleProvider({});
+
 const providers: ProviderList = async () => {
   const clientId = env.MSOAUTH_CLIENT_ID;
   const clientSecret = env.MSOAUTH_CLIENT_SECRET;
   const overrides = microsoftOverrides();
   if (clientId === undefined || clientSecret === undefined) {
-    return [microsoftProvider({ overrides })];
+    return [microsoftProvider({ overrides }), google];
   }
   return [
     microsoftProvider({
@@ -53,6 +57,7 @@ const providers: ProviderList = async () => {
       },
       overrides,
     }),
+    google,
   ];
 };
 

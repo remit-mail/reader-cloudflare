@@ -56,7 +56,7 @@ import {
 import { isMcpUploadPath, serveMcpUpload } from "./mcp/upload";
 import {
   calendarFeedTokenHash,
-  callbackProvider,
+  callbackClient,
   callbackTenant,
   feedNotFound,
   feedRateLimited,
@@ -284,12 +284,12 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     if (tenantId === undefined) return feedNotFound();
     return servePublic(request, env, tenantId);
   }
-  const listed = await callbackProvider(url.pathname);
-  if (listed !== undefined) {
-    const callback = await callbackTenant(env, url, listed);
+  const client = await callbackClient(url.pathname);
+  if (client !== undefined) {
+    const callback = await callbackTenant(env, url, client);
     if (!callback.ok) {
       log.warn("oauth callback refused", {
-        provider: listed.provider.key,
+        path: url.pathname,
         oauthError: callback.oauthError,
       });
       return oauthRefused(env, callback.oauthError);
