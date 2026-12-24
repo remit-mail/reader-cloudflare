@@ -102,6 +102,11 @@ resource "cloudflare_queue" "fanout" {
   queue_name = "${local.name}-fanout"
 }
 
+resource "cloudflare_queue" "calendar" {
+  account_id = var.account_id
+  queue_name = "${local.name}-calendar"
+}
+
 resource "cloudflare_queue" "dlq" {
   account_id = var.account_id
   queue_name = "${local.name}-dlq"

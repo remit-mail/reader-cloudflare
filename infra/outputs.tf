@@ -31,6 +31,7 @@ output "queues" {
     mutation = cloudflare_queue.mutation.queue_name
     smtp     = cloudflare_queue.smtp.queue_name
     fanout   = cloudflare_queue.fanout.queue_name
+    calendar = cloudflare_queue.calendar.queue_name
     dlq      = cloudflare_queue.dlq.queue_name
   }
 }
