@@ -26,6 +26,7 @@ export const ADMIN_ACTIONS: readonly AdminAction[] = [
   "FindMailPoints",
   "RestoreMail",
   "CountRemovedMailboxes",
+  "CountUnlistedMails",
   "SetGoogleClient",
   "ClearGoogleClient",
 ];
@@ -36,6 +37,7 @@ export const SELF_ACTIONS: ReadonlySet<AdminAction> = new Set([
   "SetClassification",
   "ClearClassification",
   "CountRemovedMailboxes",
+  "CountUnlistedMails",
   "SetGoogleClient",
   "ClearGoogleClient",
 ]);

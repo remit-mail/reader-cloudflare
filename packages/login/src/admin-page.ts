@@ -325,6 +325,11 @@ export const adminPage = (
     </section>
     ${restoreSection(restorable)}
     <section class="card">
+      <h2>Mails that are not listed</h2>
+      <p class="muted">Counts, for each folder, how many mails the mail server holds that Remit doesn't list. It changes nothing.</p>
+      ${actionForm("CountUnlistedMails", operatorEmail, "Count unlisted mails")}
+    </section>
+    <section class="card">
       <h2>Removed mailboxes</h2>
       <p class="muted">Counts what the clean-up of mailboxes that were removed earlier would delete, and how much of it belongs to a mailbox that still exists. It deletes nothing.</p>
       ${actionForm("CountRemovedMailboxes", operatorEmail, "Count")}
