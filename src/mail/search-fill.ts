@@ -33,6 +33,9 @@ const waitingJobs = ({ kv }: DurableObjectStorage): readonly QueueEnvelope[] =>
 // brings up to 512 KB of text.
 const MESSAGES_PER_PAGE = 50;
 
+export const changesWhatSearchFinds = ({ event: { type } }: QueueEnvelope): boolean =>
+  type === "OrganizeJob" || type === "SenderCategoryBackApply";
+
 // These jobs change the mail a search finds. Before the fill is done they would
 // skip older mail and still report that they are complete, so the object keeps
 // them until then. The check and the write are one step, so the end of the fill
@@ -42,7 +45,7 @@ export const waitsForSearchFill = (
   envelope: QueueEnvelope,
 ): boolean => {
   const { type } = envelope.event;
-  if (type !== "OrganizeJob" && type !== "SenderCategoryBackApply") return false;
+  if (!changesWhatSearchFinds(envelope)) return false;
   const fill = readFill(storage);
   if (fill?.state === "Filled") return false;
   storage.kv.put(WAITING_JOBS_KEY, [...waitingJobs(storage), envelope]);

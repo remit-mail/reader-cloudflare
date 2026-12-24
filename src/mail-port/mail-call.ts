@@ -10,10 +10,22 @@ export type MailSqlStub = Pick<DurableObjectStub<TenantMail>, "mailSql">;
 export type MailCall = (units: MailUnit[]) => Promise<MailUnitResult[]>;
 
 export interface MailJob extends MailCost {
+  readonly tookMs: number[];
   broken: { readonly error: unknown } | null;
 }
 
-export const newMailJob = (): MailJob => ({ mailCalls: 0, slowestMailCallMs: 0, broken: null });
+export const newMailJob = (): MailJob => {
+  const tookMs: number[] = [];
+  return {
+    mailCalls: 0,
+    slowestMailCallMs: 0,
+    tookMs,
+    get medianMailCallMs() {
+      return tookMs.toSorted((left, right) => left - right)[tookMs.length >> 1] ?? 0;
+    },
+    broken: null,
+  };
+};
 
 const running = new AsyncLocalStorage<MailJob>();
 
@@ -25,7 +37,11 @@ export const readPastCache = (storage: Pick<DurableObjectStorage, "get">) =>
   storage.get("probe", { noCache: true });
 
 // The runtime's words when the object's code has no such method yet.
-const NO_MAIL_SQL = /does not implement the method "mailSql"/;
+const NO_METHOD = /does not implement the method "/;
+
+const fromOlderObject = (error: unknown): never => {
+  throw error instanceof Error && NO_METHOD.test(error.message) ? new OtherReleaseError() : error;
+};
 
 interface Connection {
   readonly stub: () => MailSqlStub;
@@ -66,11 +82,7 @@ export const mailCaller = ({
     const restore = restored === undefined ? undefined : (restored?.attempt ?? null);
     const answer = await stub()
       .mailSql(units, { tenantId, contract, restore })
-      .catch((error: unknown) => {
-        throw error instanceof Error && NO_MAIL_SQL.test(error.message)
-          ? new OtherReleaseError()
-          : error;
-      });
+      .catch(fromOlderObject);
     if (answer.state === "OtherRelease") throw new OtherReleaseError();
     // Two first calls can be under way at once, with a restore between their answers.
     if (answer.state === "Done" && restored === undefined) restored = answer.restored ?? null;
@@ -98,10 +110,23 @@ export const callFor = async <Answer>(
     const tookMs = Date.now() - started;
     for (const job of jobs) {
       job.mailCalls += 1;
+      job.tookMs.push(tookMs);
       job.slowestMailCallMs = Math.max(job.slowestMailCallMs, tookMs);
     }
   }
 };
+
+/** A call of a job to another method of the tenant object, which refuses the way `mailSql` does. */
+export const askObject = <State extends string>(
+  job: MailJob,
+  ask: () => Promise<{ readonly state: State }>,
+): Promise<State> =>
+  callFor([job], async () => {
+    const { state } = await ask().catch(fromOlderObject);
+    if (state === "OtherRelease") throw new OtherReleaseError();
+    if (state === "PutBack") throw new PutBackError();
+    return state;
+  });
 
 // An empty call asks for the contract before the handler touches anything. A
 // handler may swallow a broken call and report success, so the job fails for it.

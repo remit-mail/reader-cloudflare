@@ -4,7 +4,7 @@ import type { LoginOperatorService } from "./operator-audit-contract";
 import type { QueueEnvelope } from "./queue/routing";
 import type { TenantSync } from "./sync/tenant-sync";
 
-// What the app Worker and the sync Worker both bind.
+// What all three Workers bind.
 export interface MailEnv {
   readonly DB: D1Database;
   readonly MAIL: R2Bucket;
@@ -27,6 +27,10 @@ export interface MailEnv {
 
 export interface SyncEnv extends MailEnv {
   readonly TENANT_SYNC: DurableObjectNamespace<TenantSync>;
+}
+
+export interface JobsEnv extends MailEnv {
+  readonly SELF: Fetcher;
 }
 
 export interface Env extends MailEnv {

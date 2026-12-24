@@ -55,7 +55,7 @@ export const MAX_RETRIES = {
   body: 3,
   mutation: 3,
   smtp: 2,
-  fanout: 2,
+  fanout: 3,
 } as const satisfies Record<QueueFamily, number>;
 
 export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] + 1;

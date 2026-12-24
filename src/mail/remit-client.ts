@@ -46,6 +46,17 @@ export const mailQueues = (env: MailEnv, tenantId: string) => ({
   ),
 });
 
+/** Every queue of reader's client but the fanout queue, which the tenant object wraps. */
+export const clientQueues = (
+  env: MailEnv,
+  tenantId: string,
+  restoreOf: () => string | undefined,
+) => ({
+  ...mailQueues(env, tenantId),
+  smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", env, tenantId, restoreOf),
+  body: queueProducer<"Standard", EventOn<"body">>("Standard", env, tenantId),
+});
+
 /** The part of reader's client that a mail job uses. */
 export const syncClient = (
   deps: CoreDeps,
