@@ -12,6 +12,7 @@ import type { SyncEnv } from "../../src/env";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import { restoreMail } from "../../src/mail-restore";
 import { envelopeOf } from "../../src/queue/routing";
+import { nearTenantSync, tenantSync } from "../../src/stubs";
 import { type MailCall, mailCaller } from "../../src/sync/mail-call";
 import { openMailStore } from "../../src/sync/mail-store";
 import type { TenantSync } from "../../src/sync/tenant-sync";
@@ -111,12 +112,10 @@ const syncObjectOf = (tenantId: string) => {
     { tenantId, correlationId: "test" },
     { type: "SYNC_MAILBOXES", eventId: "event", timestamp: 1, accountId: "no such account" },
   );
-  // A stopped object breaks its stub, so each call takes a new one.
-  const stub = () => env.TENANT_SYNC.get(env.TENANT_SYNC.idFromName(tenantId));
   return {
-    run: () => stub().run("sync", job, 1, mailContract),
+    run: () => tenantSync(env, tenantId).run("sync", job, 1, mailContract),
     inObject: <T>(work: (object: TenantSync) => T | Promise<T>) =>
-      runInDurableObject(stub(), (object: TenantSync) => work(object)),
+      runInDurableObject(nearTenantSync(env, tenantId), (object: TenantSync) => work(object)),
   };
 };
 

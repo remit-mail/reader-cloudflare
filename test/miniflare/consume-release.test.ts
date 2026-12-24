@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { mailContract } from "../../src/commit";
@@ -7,6 +8,7 @@ import {
   type QueueFamily,
   type ReaderEvent,
 } from "../../src/queue/routing";
+import { nearTenantSync, tenantSync } from "../../src/stubs";
 
 const deliver = (family: QueueFamily, event: Partial<ReaderEvent>, contract: string) =>
   env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName("consume-release")).consume(
@@ -59,4 +61,16 @@ it("the sync object refuses a job of a Worker with another contract", async () =
     mailCalls: 0,
   });
   expect(await run(mailContract)).toMatchObject(unserved);
+});
+
+it("the first sync object hands a job on and does no mail work itself", async () => {
+  const composed = (stub: ReturnType<typeof tenantSync>) =>
+    runInDurableObject(stub, (object) => Reflect.get(object, "composed") !== null);
+  const event = { type: "AccountExport" } as ReaderEvent;
+  const job = envelopeOf({ tenantId: "door", correlationId: "test" }, event);
+
+  expect(await tenantSync(env, "door").run("sync", job, 1, mailContract)).toMatchObject(unserved);
+
+  expect(await composed(nearTenantSync(env, "door"))).toBe(true);
+  expect(await composed(tenantSync(env, "door"))).toBe(false);
 });
