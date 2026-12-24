@@ -57,11 +57,11 @@ import {
 import { isMcpUploadPath, serveMcpUpload } from "./mcp/upload";
 import {
   calendarFeedTokenHash,
+  callbackProvider,
+  callbackTenant,
   feedNotFound,
   feedRateLimited,
   loggedPath,
-  callbackProvider,
-  callbackTenant,
   oauthRefused,
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
