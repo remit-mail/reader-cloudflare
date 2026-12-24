@@ -2,6 +2,7 @@ import type { RemitClient } from "@remit/backend/client";
 import { handlers, publicHandlers } from "@remit/backend/handlers";
 import {
   type AccessLine,
+  type ApiConfig,
   type ApiRegistry,
   type HandlerIdentity,
   serveApi,
@@ -105,13 +106,14 @@ export const serveRequest = (
   client: RemitClient,
   correlationId: string,
   accessLine: AccessLine,
+  config: ApiConfig = apiConfig,
 ): Promise<Response> => {
   const url = new URL(request.url);
   url.pathname = url.pathname.slice(API_ROOT.length);
   return servedApi().handleFetch(
     new Request(url, request),
     {
-      config: apiConfig,
+      config,
       accessLine,
       client: async () => client,
       identity: async () => identity,

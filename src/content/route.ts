@@ -15,6 +15,8 @@ const UNTYPED = "application/octet-stream";
 export const isContentPath = (path: string): boolean => path.startsWith(CONTENT_PREFIX);
 export const isExportPath = (path: string): boolean => path.startsWith(EXPORT_PREFIX);
 
+type ContentOwner = Pick<Tenant, "tenantId" | "accountConfigId">;
+
 const served = (object: R2ObjectBody, headers: Record<string, string> = {}): Response =>
   new Response(object.body, {
     headers: {
@@ -38,7 +40,7 @@ const unrecoverable = (): Response => {
 
 const missed = async (
   env: Env,
-  tenant: Tenant,
+  tenant: ContentOwner,
   [, accountConfigId = "", accountId = "", messageId = "", partPath = ""]: RegExpExecArray,
 ): Promise<Response> => {
   const miss = await tenantMail(env, tenant.tenantId).bodyReadMiss(tenant.tenantId, {
@@ -60,7 +62,7 @@ const missed = async (
 export const serveContent = async (
   request: Request,
   env: Env,
-  tenant: Tenant,
+  tenant: ContentOwner,
   recorded?: Promise<void>,
 ): Promise<Response> => {
   const { pathname } = new URL(request.url);
