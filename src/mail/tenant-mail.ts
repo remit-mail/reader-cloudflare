@@ -94,7 +94,6 @@ import { metered, meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
 import {
   armRestore,
-  canUndoRestore,
   checkRestore,
   keepingDraftFiles,
   lastRestoreOf,
@@ -102,6 +101,7 @@ import {
   type PreparedRestore,
   type RestoreCheck,
   stopWaitingMails,
+  undoableSince,
 } from "./restore";
 import { schedulerTick } from "./scheduler-tick";
 import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
@@ -261,8 +261,8 @@ export class TenantMail extends DurableObject<Env> {
     );
     this.stores = { app: openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS), mail, search: mail };
     this.searchIndex = new SearchIndex(mail.db, mail);
-    this.storage = keepingDraftFiles(r2Storage(env.MAIL, env.PUBLIC_ORIGIN), () =>
-      canUndoRestore(ctx.storage),
+    this.storage = keepingDraftFiles(r2Storage(env.MAIL, env.PUBLIC_ORIGIN), env.MAIL, () =>
+      undoableSince(ctx.storage),
     );
     this.mail = {
       ...composeSqliteRepositories(this.stores, { storage: this.storage }),
@@ -548,7 +548,7 @@ export class TenantMail extends DurableObject<Env> {
         composed.process,
         deriveAccountConfigId(tenantId),
         now,
-        canUndoRestore(this.ctx.storage),
+        undoableSince(this.ctx.storage) !== undefined,
       );
     });
   }

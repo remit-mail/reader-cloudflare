@@ -100,12 +100,12 @@ interface Point {
 }
 
 const fillRestore = (targetEmail: string, bookmark: string): void => {
-  const form = document.querySelector<HTMLFormElement>('form[data-action="RestoreMail"]');
-  if (form === null) throw new Error("the form that puts mail back is missing");
-  const fields = form.elements as typeof form.elements & Record<string, HTMLInputElement>;
-  fields.targetEmail.value = targetEmail;
-  fields.bookmark.value = bookmark;
-  form.scrollIntoView({ block: "center" });
+  const person = document.querySelector<HTMLSelectElement>("#restore-email");
+  const field = document.querySelector<HTMLInputElement>("#restore-bookmark");
+  if (person === null || field === null) throw new Error("the form that puts mail back is missing");
+  person.value = targetEmail;
+  field.value = bookmark;
+  field.scrollIntoView({ block: "center" });
 };
 
 const showPoints = (message: string, points: readonly Point[], targetEmail: string): void => {

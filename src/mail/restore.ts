@@ -1,7 +1,7 @@
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { OutboxMessageStatus } from "@remit/domain-enums";
 import { outboxMessages, threadMessages } from "@remit/drizzle-sqlite-schema";
-import type { StorageService } from "@remit/storage-service";
+import { buildOutboxAttachmentKey, type StorageService } from "@remit/storage-service";
 import { inArray, max, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import type { MailPoint, MailPoints } from "../operator-settings-contract";
@@ -49,30 +49,42 @@ export const lastRestoreOf = (storage: DurableObjectStorage): string | undefined
   restoredOf(storage)?.attempt;
 
 /**
- * Whether the last restore can still be undone. Until then a draft file without a
- * row here may belong to a draft that the undo brings back.
+ * When the last restore happened, as long as it can still be undone. Until then a
+ * draft file from before it may belong to a draft that the undo brings back.
  */
-export const canUndoRestore = (storage: DurableObjectStorage): boolean => {
+export const undoableSince = (storage: DurableObjectStorage): number | undefined => {
   const restored = restoredOf(storage);
-  return restored !== undefined && Date.now() < restored.at + HISTORY_MS;
+  return restored !== undefined && Date.now() < restored.at + HISTORY_MS ? restored.at : undefined;
 };
 
 /**
- * Keeps the files of a draft that is deleted, sent or loses a file while an undo can
- * still bring that draft back. The scheduler's sweep takes them once it no longer can.
+ * Keeps the files an undo needs when their draft is deleted, sent or loses a file.
+ * The scheduler's sweep takes them once the restore can no longer be undone.
  */
 export const keepingDraftFiles = (
   storage: StorageService,
-  keeps: () => boolean,
-): StorageService => ({
-  ...storage,
-  deleteOutboxAttachments: async (...draft) => {
-    if (!keeps()) await storage.deleteOutboxAttachments(...draft);
-  },
-  deleteOutboxAttachment: async (...file) => {
-    if (!keeps()) await storage.deleteOutboxAttachment(...file);
-  },
-});
+  bucket: R2Bucket,
+  since: () => number | undefined,
+): StorageService => {
+  const deleteOutboxAttachment: StorageService["deleteOutboxAttachment"] = async (...file) => {
+    const restoredAt = since();
+    if (restoredAt !== undefined) {
+      const stored = await bucket.head(buildOutboxAttachmentKey(...file));
+      if (stored !== null && stored.uploaded.getTime() < restoredAt) return;
+    }
+    await storage.deleteOutboxAttachment(...file);
+  };
+  return {
+    ...storage,
+    deleteOutboxAttachment,
+    deleteOutboxAttachments: async (...draft) => {
+      if (since() === undefined) return storage.deleteOutboxAttachments(...draft);
+      for (const { outboxAttachmentId } of await storage.listOutboxAttachments(...draft)) {
+        await deleteOutboxAttachment(...draft, outboxAttachmentId);
+      }
+    },
+  };
+};
 
 const SECOND_MS = 1000;
 

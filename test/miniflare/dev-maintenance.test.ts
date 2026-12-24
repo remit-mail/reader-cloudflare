@@ -5,6 +5,7 @@ import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import type { MailPoints } from "../../src/operator-settings-contract";
 import { personWith } from "../fixtures/person";
+import { remember } from "../fixtures/point-in-time";
 
 const TEAM = "team.example.com";
 const AGENT = "agent.access";
@@ -99,6 +100,7 @@ it("lets nobody but the agent token on dev count, find points or restore", async
 
 it("gives the points of the agent's own mail database, and puts it back only to a bookmark", async () => {
   const { inObject } = await personWith(AGENT);
+  await inObject((_, state) => remember(state));
   const time = new Date().toISOString();
   const { now } = await (await post(devEnv, POINTS, await agent(), { time })).json<MailPoints>();
   await inObject((_, { storage }) => storage.kv.put("later", true));

@@ -428,6 +428,7 @@ it("leaves a mail alone while a restore is armed but has not happened", async ()
 });
 
 const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 
 it("finds the points on both sides of a time, and goes back to an exact bookmark", async () => {
   const owner = await person("points");
@@ -488,11 +489,14 @@ it("gives no point rather than one with a wrong time when a lookup fails halfway
   await owner.inObject((_, state) => remember(state, Date.now() - 24 * 60 * MINUTE_MS));
   await owner.inObject((_, { storage }) => {
     const lookup = storage.getBookmarkForTime;
-    let asked = 0;
+    let failed = false;
     Object.defineProperty(storage, "getBookmarkForTime", {
       value: async (time: number) => {
-        asked += 1;
-        if (asked === 6) throw new Error("Cloudflare is away");
+        // Only a time that has the point: that answer moves its time when it is lost.
+        if (!failed && Date.now() - time < 23 * 60 * MINUTE_MS && Date.now() - time > HOUR_MS) {
+          failed = true;
+          throw new Error("Cloudflare is away");
+        }
         return lookup(time);
       },
     });
@@ -649,29 +653,39 @@ it("hides a moved draft when its first account is removed since, and the undo br
 });
 
 it("brings back the file of a draft that was sent or deleted between the restore and its undo", async () => {
-  const sent = await mover("sent-between");
-  await sent.attach();
-  const point = await sent.remember();
-  const { undoBookmark } = await sent.restore(point);
-  await sent.send(sent.id);
-  expect(await sent.deliver(sent.jobOf(sent.id))).toBe("Acked");
-  // What the job that files the copy in Sent does with a mail that went out.
-  await sent.inObject((_, __, ___, composed) =>
+  const owner = await mover("file-between");
+  await owner.attach();
+  const { undoBookmark } = await owner.restore(await owner.remember());
+  await owner.send(owner.id);
+  expect(await owner.deliver(owner.jobOf(owner.id))).toBe("Acked");
+  // What the job that files the copy in Sent does with the files of a mail that went out.
+  await owner.inObject((_, __, ___, composed) =>
     composed?.client.outboxAttachment.discardAll(
-      deriveAccountConfigId(sent.tenantId),
-      sent.accountId,
-      sent.id,
+      deriveAccountConfigId(owner.tenantId),
+      owner.accountId,
+      owner.id,
     ),
   );
 
-  await sent.restore(undoBookmark);
-  expect(await sent.mail(sent.id)).toMatchObject({ status: "draft" });
-  expect(await sent.files(sent.id)).toEqual([FILE]);
+  await owner.restore(undoBookmark);
+  expect(await owner.mail(owner.id)).toMatchObject({ status: "draft" });
+  expect(await owner.files(owner.id)).toEqual([FILE]);
 
-  await sent.api("DELETE", `/outbox/${sent.id}`);
-  await sent.sweep();
-  await sent.restore(undoBookmark);
-  expect(await sent.files(sent.id)).toEqual([FILE]);
+  await owner.api("DELETE", `/outbox/${owner.id}`);
+  await owner.restore(undoBookmark);
+  expect(await owner.files(owner.id)).toEqual([FILE]);
+});
+
+it("deletes a file that was added after the restore together with its draft", async () => {
+  const owner = await mover("file-after");
+  await owner.restore(await owner.remember());
+  await owner.attach();
+  expect(await owner.files(owner.id)).toEqual([FILE]);
+
+  await owner.api("DELETE", `/outbox/${owner.id}`);
+
+  const prefix = owner.filesOf(owner.id, owner.accountId);
+  expect((await env.MAIL.list({ prefix })).objects).toEqual([]);
 });
 
 it("refuses a time where it asks for a bookmark, and a time that is not in the last 30 days", async () => {

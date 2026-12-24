@@ -77,6 +77,7 @@ export const withPointInTime = ({ id, storage }: DurableObjectState): void => {
   if (copy !== undefined) storage.transactionSync(() => putBack(storage, copy));
   Object.defineProperties(storage, {
     getBookmarkForTime: {
+      configurable: true,
       value: async (time: number) => {
         const [bookmark] =
           [...history.copies].findLast(([, { pointAt = Infinity }]) => pointAt <= time) ?? [];
