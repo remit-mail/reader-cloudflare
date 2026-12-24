@@ -96,3 +96,20 @@ test("the jobs Worker calls itself and has no public address", () => {
   assert.deepEqual({ workers_dev, preview_urls }, { workers_dev: false, preview_urls: false });
   assert.equal("routes" in rendered || "route" in rendered, false);
 });
+
+test("each stage has a Workflow of its own for the calendar jobs, in the jobs Worker", () => {
+  const { workflows } = renderJobsWrangler(
+    readJsonc(JOBS_WRANGLER_CONFIG),
+    outputs,
+    config,
+    "prod",
+  );
+  assert.deepEqual(workflows, [
+    {
+      binding: "CALENDAR_JOBS",
+      name: "app-calendar-jobs",
+      class_name: "CalendarJob",
+      default_retention: { success_retention: "1 day", error_retention: "7 days" },
+    },
+  ]);
+});

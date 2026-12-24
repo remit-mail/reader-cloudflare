@@ -25,6 +25,11 @@
       { "name": "TENANT_SYNC", "class_name": "TenantSync" }
     ]
   },
+  "workflows": [
+    { "binding": "CALENDAR_JOBS", "name": "calendar-jobs-test", "class_name": "CalendarJob" }
+  ],
+  // The jobs Worker calls itself.
+  "services": [{ "binding": "SELF", "service": "operator-api-test" }],
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["DefaultTenant", "TenantMail", "TenantSync"] }
   ]
