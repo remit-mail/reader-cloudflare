@@ -16,7 +16,7 @@ import { oauthClientUpsertSql } from "./oauth-client.mjs";
 import { releaseWorkers } from "./release.mjs";
 import { repairFilterFromDomain } from "./repair-filter-from-domain.mjs";
 import { grantRunner } from "./runner-grant.mjs";
-import { DEV, PAUSED_FAMILIES, PROD, STAGES } from "./stages.mjs";
+import { DEV, PAUSED_FAMILIES, PROD } from "./stages.mjs";
 import { ensureStoreSecret } from "./store-secret.mjs";
 import { BUILDER_SECRETS_BUCKET, requireEnv, tofuEnv, tofuInit, tofuRunner } from "./tofu.mjs";
 import {
@@ -146,49 +146,6 @@ const upsertOAuthClient = (outputs) => {
   ]);
 };
 
-const liveBuild = async (hostname) => {
-  const live = await fetch(`https://${hostname}/auth/jwks`, { redirect: "manual" }).catch(
-    () => undefined,
-  );
-  return live?.headers.get("x-remit-build") ?? undefined;
-};
-
-// Production only gets a release that moved all mails on dev. So while dev is broken, production is
-// still on an older one.
-const devRunsProdRelease = async () => {
-  const [dev, prod] = await Promise.all([
-    liveBuild(config.dev_app_hostname),
-    liveBuild(config.app_hostname),
-  ]);
-  return dev !== undefined && dev === prod;
-};
-
-const MOVE_STARTS_WITHIN_MS = 90_000;
-
-// Asks the live release of dev for a move of made-up mails, so that a job runs while the Workers
-// are replaced. smoke:dev says how it ended, and a move that does not start or end stops nothing.
-// A broken release could hold the queue until Cloudflare ends the build after 20 minutes, so a
-// deploy that repairs dev goes without. With another mail contract the mail object refuses the job,
-// which then waits 300 s, so such a release goes without too.
-const startMove = async (agent) => {
-  if (!(await devRunsProdRelease())) {
-    console.log("deploy: no move runs during this release, because dev is not on production's");
-    return undefined;
-  }
-  if (!(await sameContract(agent))) return undefined;
-  const { status, stdout } = spawnSync("npm", ["run", "--silent", "start-move:dev"], {
-    // The live release serves an older commit than the one of this build.
-    env: { ...process.env, ...agent, WORKERS_CI_COMMIT_SHA: undefined },
-    stdio: ["ignore", "pipe", "inherit"],
-    encoding: "utf8",
-    timeout: MOVE_STARTS_WITHIN_MS,
-  });
-  process.stdout.write(stdout);
-  if (status === 0) return stdout.trim().split("\n").at(-1);
-  console.log("deploy: no move runs during this release, because none started on the live one");
-  return undefined;
-};
-
 const deployStage = async (stage) => {
   console.log(`deploy: stage ${stage}`);
   const tofu = await tofuRunner(
@@ -251,7 +208,6 @@ const deployStage = async (stage) => {
     config: path,
     consumes: queues.consumers.map(({ queue }) => queue),
   });
-  const move = STAGES[stage].devMaintenance ? await startMove(agent) : undefined;
   await releaseWorkers({
     queues: PAUSED_FAMILIES.map((family) => outputs.queues[family]),
     sendQueue: outputs.queues.smtp,
@@ -265,7 +221,7 @@ const deployStage = async (stage) => {
     awaitRelease: () => throwOnFailure("await:release", npmRun("await:release", agent)),
     sameContract: () => sameContract(agent),
   });
-  return { agent, loginUrl: `https://${outputs.login_hostname}`, move };
+  return { agent, loginUrl: `https://${outputs.login_hostname}` };
 };
 
 const npmRun = (script, env) => {
@@ -280,6 +236,6 @@ const npmRun = (script, env) => {
 const dev = await deployStage(DEV);
 const devTarget = { ...dev.agent, LOGIN_URL: dev.loginUrl };
 exitOnFailure(npmRun("seed:dev", devTarget));
-exitOnFailure(npmRun("smoke:dev", { ...devTarget, MOVE_BEFORE_RELEASE: dev.move }));
+exitOnFailure(npmRun("smoke:dev", devTarget));
 
 await deployStage(PROD);

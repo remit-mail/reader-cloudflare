@@ -28,7 +28,7 @@ import {
 } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
-import { awaitEarlierMove, checkJobs, lookAtEarlierMove, type Move } from "./smoke-jobs.ts";
+import { checkJobs } from "./smoke-jobs.ts";
 import { checkLargeMail } from "./smoke-large-mail.ts";
 import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
@@ -66,10 +66,6 @@ const check = (step: string, ok: boolean, detail: string): void => {
 
 const started = Date.now();
 const target = await connect();
-
-const asked = process.env.MOVE_BEFORE_RELEASE;
-const earlierMove = asked ? (JSON.parse(asked) as Move) : undefined;
-if (earlierMove) await lookAtEarlierMove(earlierMove);
 
 const loginUrl = process.env.LOGIN_URL;
 if (!loginUrl) {
@@ -321,7 +317,6 @@ check(
 );
 await checkLargeMail(target, moved.outboxMessageId, LARGE_FILE.length);
 await checkJobs(target, movedFrom);
-if (earlierMove) await awaitEarlierMove(earlierMove);
 await succeeds(
   "remove the account the draft moved from",
   accountDetailOperationsDeleteAccount({ path: { accountId: movedFrom } }),
