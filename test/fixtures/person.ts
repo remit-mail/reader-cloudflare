@@ -7,6 +7,7 @@ import {
 import { env as testEnv } from "cloudflare:workers";
 import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
+import { vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import type { TenantMail } from "../../src/mail/tenant-mail";
@@ -27,6 +28,7 @@ export const personWith = async (tenantId: string) => {
     email: `${tenantId}@remit.test`,
   };
   const jobs: QueueEnvelope[] = [];
+  const retries: Parameters<Message["retry"]>[] = [];
   const queue = {
     send: async (job: QueueEnvelope) => void jobs.push(job),
     sendBatch: async (batch: { body: QueueEnvelope }[]) =>
@@ -54,6 +56,8 @@ export const personWith = async (tenantId: string) => {
   return {
     accountConfigId,
     jobs,
+    /** The arguments of each `message.retry` a delivery ended with. */
+    retries,
     inObject,
     /** Stops the object at its next send, just before or just after the job is on the queue. */
     stopAtSend: (moment: "before" | "after") =>
@@ -90,8 +94,13 @@ export const personWith = async (tenantId: string) => {
       const batch = createMessageBatch(`test-${queue}`, [
         { id: `${tenantId}-${queue}-${attempts}`, timestamp: new Date(), attempts, body: job },
       ]);
+      const [message] = batch.messages;
+      if (message === undefined) throw new Error("the batch is empty");
+      // The queue result of the test pool leaves the delay out.
+      const retry = vi.spyOn(message, "retry");
       await bindQueues();
       await worker.queue(batch, env);
+      retries.push(...retry.mock.calls);
       const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
       return explicitAcks.length === 1 ? "Acked" : "Retried";
     },

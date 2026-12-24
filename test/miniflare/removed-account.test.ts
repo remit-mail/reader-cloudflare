@@ -2,7 +2,7 @@ import { env as testEnv } from "cloudflare:workers";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { expect, it } from "vitest";
 import type { Env } from "../../src/env";
-import { type QueueEnvelope, retryOptionsOf } from "../../src/queue/routing";
+import type { QueueEnvelope } from "../../src/queue/routing";
 import { personWith } from "../fixtures/person";
 import { folderIn, syncFolder } from "../fixtures/tenant-mail";
 
@@ -26,7 +26,8 @@ const rowsWith = async (query: Query, texts: string[]): Promise<string[]> => {
 };
 
 it("keeps nothing of a removed mailbox in D1, the mail object and R2, and drops its late jobs", async () => {
-  const { accountConfigId, api, deliver, inObject, jobs } = await personWith("removed-account");
+  const { accountConfigId, api, deliver, inObject, jobs, retries } =
+    await personWith("removed-account");
   const inApp: Query = async (sql) => (await env.DB.prepare(sql).all()).results;
   const inMail: Query = (sql) =>
     inObject(async (_, { storage }) => storage.sql.exec(sql).toArray());
@@ -148,11 +149,13 @@ it("keeps nothing of a removed mailbox in D1, the mail object and R2, and drops 
   for (const job of late) expect(await deliver(job)).toBe("Acked");
   expect(await heldOf(removed)).toEqual([]);
 
+  expect(retries).toEqual([]);
+
   // A removal queues its clean-up before it marks the mailbox, so a job that finds
   // no mark deletes nothing and waits for its next try.
   const early = { ...lastJob.event, accountId: kept.accountId } as QueueEnvelope["event"];
   expect(await deliver({ ...lastJob, event: early })).toBe("Retried");
-  expect(retryOptionsOf("fanout", 1)).toEqual({ delaySeconds: 10 });
+  expect(retries).toEqual([[{ delaySeconds: 10 }]]);
   expect(await heldOf(kept)).toEqual(heldOfKept);
   expect(await env.MAIL.head(kept.file)).not.toBeNull();
 });
