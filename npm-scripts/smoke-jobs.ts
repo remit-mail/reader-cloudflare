@@ -21,17 +21,20 @@ const fail = (what: string): never => {
 const ended = async <T extends { state: string }>(
   what: string,
   done: string,
-  read: () => Promise<T>,
+  read: () => Promise<{ readonly data?: T; readonly error?: unknown }>,
 ): Promise<T> => {
   const started = Date.now();
-  let job = await read();
-  while (job.state !== done) {
-    if (Date.now() - started > ENDS_WITHIN_MS) fail(`${what} is still ${JSON.stringify(job)}`);
+  for (;;) {
+    const { data, error } = await read();
+    if (data?.state === done) {
+      console.log(`${STEP}: ${what}: ok in ${Date.now() - started}ms`);
+      return data;
+    }
+    if (data === undefined || Date.now() - started > ENDS_WITHIN_MS) {
+      return fail(`${what} did not end, ${JSON.stringify(data ?? error)}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
-    job = await read();
   }
-  console.log(`${STEP}: ${what}: ok in ${Date.now() - started}ms`);
-  return job;
 };
 
 /**
@@ -62,15 +65,10 @@ export const checkJobs = async (target: Target, accountId: string): Promise<void
     }),
   );
   const move = await ended(`a move of ${mails} mails`, "Complete", () =>
-    must(
-      "read the move",
-      organizeJobDetailOperationsGetOrganizeJob({ path: { accountId, organizeJobId } }),
-    ),
+    organizeJobDetailOperationsGetOrganizeJob({ path: { accountId, organizeJobId } }),
   );
   if (move.appliedCount !== mails) fail(`moved ${move.appliedCount} of ${mails} mails`);
 
   const { exportId } = await must("ask for an export", meOperationsCreateExport());
-  await ended("an export", "Ready", () =>
-    must("read the export", meOperationsGetExport({ path: { exportId } })),
-  );
+  await ended("an export", "Ready", () => meOperationsGetExport({ path: { exportId } }));
 };
