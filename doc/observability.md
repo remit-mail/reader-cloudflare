@@ -84,6 +84,16 @@ Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a f
 
 **Count unlisted mails** on `/admin` compares, for each folder, the number of mails the server gave at the last sync with the mails Remit lists. It only reads, and asks no mail server. Its log line `unlisted mails counted` (event `unlisted-mails.counted`) holds numbers and folder roles only. `folders` has each folder that lists fewer mails than the server holds: `mailbox` (a number for this count only), `role` (`Other` for a folder whose role neither the server nor its name tells; a role the person chose is not read), `onServer` (its size), `listed`, `unlisted` and `syncing` (its mails are still being read, so a difference is normal). `labelFolders` counts such folders at a server whose folders are labels, such as Gmail: Remit lists a mail with several labels once, so only `Junk` and `Trash` say something there. `unreachable` mailboxes belong to people without a `tenant_account_config`. A mail that Remit could not read (`sync_warning`, stage `Header`) is counted too. Equal numbers prove nothing, because a row of a mail that is gone hides a missing one. Find it with `npm run logs -- 30 "unlisted mails counted"`.
 
+## Count of waiting read and star changes
+
+Once for each release, on the scheduler tick between 10 and 15 minutes after the build, every mail object logs how many read and star changes wait for its mail server. It only reads, after the other work of that tick. Find the lines with `npm run logs -- 60 "waiting read and star changes"`.
+
+- `waiting read and star changes counted` (event `flag-changes.counted`) comes once for each mail object, also when nothing waits. `read`, `star` and `other` (the spam mark, which waits in the same table) are totals. `changes` has one entry for each `flag`, `operation` (`add` or `remove`) and `state` (`pending`, `queued` or `processing`), with `waiting`, `olderThan20Minutes`, `oldestMinutes` and `newestMinutes`. An age counts from the moment the person made the change.
+- `waiting read and star changes: all mail objects` (event `flag-changes.total`) comes last and holds `mailObjects`, `counted` and `missing`. Without this line the count did not finish.
+- `waiting read and star changes not counted` (event `flag-changes.failed`) comes instead of the first for a mail object that could not be read.
+
+The next release counts again; `npm run builds:retry` makes one without a change.
+
 ## Saved queries
 
 `npm run dashboards` creates or updates these saved queries in Observability / Queries, each filtered on `$metadata.service = reader-cloudflare` and named `reader-cloudflare: ...`. The definitions live in `npm-scripts/dashboards.mjs`. The Observability API has saved queries but no dashboards; each saved query renders its own charts over time.
