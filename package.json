@@ -51,7 +51,6 @@
     "smoke:operator": "tsx npm-scripts/smoke-operator.mjs",
     "await:release": "tsx npm-scripts/await-release.ts",
     "seed:dev": "tsx npm-scripts/seed-dev.ts",
-    "start-move:dev": "tsx npm-scripts/start-move-dev.ts",
     "smoke:dev": "tsx npm-scripts/smoke-dev.ts",
     "timing:thread": "tsx npm-scripts/timing-thread.ts",
     "test": "npm run build:schema && npm run test:app && npm run test --workspace login",
