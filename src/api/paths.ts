@@ -8,4 +8,6 @@ export const LOGIN_MAIL_PATH = `${API_ROOT}/dev/login-mail`;
 
 export const REMOVED_MAILBOX_COUNT_PATH = `${API_ROOT}/dev/removed-mailbox-count`;
 
+export const TIME_LOOKUP_PATH = `${API_ROOT}/dev/time-lookup`;
+
 export const CLIENT_ERROR_PATH = `${API_ROOT}/client-errors`;

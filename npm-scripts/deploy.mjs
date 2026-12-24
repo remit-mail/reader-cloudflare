@@ -174,3 +174,6 @@ exitOnFailure(npmRun("seed:dev", devTarget));
 exitOnFailure(npmRun("smoke:dev", devTarget));
 
 await deployStage(PROD);
+
+// After prod, so that it neither delays a release nor stops one.
+exitOnFailure(npmRun("measure:time-lookup", devTarget));
