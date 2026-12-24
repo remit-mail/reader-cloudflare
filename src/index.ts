@@ -175,8 +175,8 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
   if (parsed.ok) {
     const { envelope } = parsed;
     const { tenantId, event } = envelope;
-    // The last delivery of a folder create or a send can die before it writes its
-    // outcome, and nothing after the dead letter would settle the folder or the
+    // The last delivery of a folder create, a send or a copy for Sent can die before it
+    // writes its outcome, and nothing after the dead letter would settle the folder or the
     // mail. One store being down must not keep the other from its write.
     const results = await Promise.allSettled([
       event.type === "MAILBOX_CREATE" &&
@@ -188,6 +188,8 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
           envelope.correlationId,
           envelope.restore,
         ),
+      event.type === "APPEND_SENT_MESSAGE" &&
+        tenantMail(env, tenantId).settleDeadFiling(tenantId, event, envelope.correlationId),
       parkDeadLetter(env.DB, message.id, message.attempts, envelope),
     ]);
     const failure = results.find((result) => result.status === "rejected");

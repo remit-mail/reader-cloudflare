@@ -37,4 +37,11 @@ declare module "node:stream" {
     static fromWeb(stream: ReadableStream<Uint8Array>): Readable;
     [Symbol.asyncIterator](): AsyncIterator<Uint8Array>;
   }
+  export class Duplex {
+    constructor(options: {
+      read(): void;
+      write(chunk: Uint8Array, encoding: string, done: () => void): void;
+    });
+    push(data: string): boolean;
+  }
 }

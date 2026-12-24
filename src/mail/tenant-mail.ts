@@ -17,9 +17,15 @@ import {
   updateUserSettingsFor,
   userSettingsDepsOf,
 } from "@remit/backend/user-settings-operations";
-import { type QueueMessage, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
+import {
+  isSentCopyFiled,
+  type QueueMessage,
+  type SpamPipeline,
+  spamPipelineFromEnv,
+} from "@remit/data-ports";
+import { isNotFoundError } from "@remit/data-ports/errors";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MailboxSyncStatus } from "@remit/domain-enums";
+import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";
 import {
   composeSqliteRepositories,
   SearchIndex,
@@ -45,6 +51,7 @@ import {
   mcpDepsOf,
 } from "@remit/mcp-server/app";
 import {
+  type AppendSentMessageEvent,
   handleDeadSendMessage,
   handleSendMessage,
   type SendMessageContext,
@@ -71,7 +78,7 @@ import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
 import { type ConsumeReport, log, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
-import type { MailPoints } from "../operator-settings-contract";
+import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
 import { queueProducer } from "../queue/producer";
 import type {
   CalendarRefresh,
@@ -90,6 +97,7 @@ import {
   pooledConnectionScope,
   type WorkersTransport,
 } from "./imap-connect";
+import { checkLargeMail } from "./large-mail-check";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
 import { metered, meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
@@ -107,6 +115,9 @@ import {
 import { schedulerTick } from "./scheduler-tick";
 import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
 import { workersSmtpSocket } from "./smtp-connect";
+
+const NEVER_FILED =
+  "Sent, but not filed: storing a copy in the Sent folder never completed. The message was delivered.";
 
 class UnservedEventError extends Error {
   readonly family: QueueFamily;
@@ -556,6 +567,40 @@ export class TenantMail extends DurableObject<Env> {
       if (this.isFromBeforeRestore(restore)) return;
       return handleDeadSendMessage(event, send);
     });
+  }
+
+  /**
+   * Shows a mail that went out when the queue gave up on its copy for Sent. It is at
+   * `sent` until then, which the app shows nowhere.
+   */
+  async settleDeadFiling(
+    tenantId: string,
+    { outboxMessageId }: AppendSentMessageEvent,
+    correlationId: string,
+  ): Promise<void> {
+    return withLogContext({ correlationId, tenantId }, async () => {
+      await this.compose(tenantId);
+      const { outboxMessage } = this.mail;
+      const accountConfigId = deriveAccountConfigId(tenantId);
+      const sent = await outboxMessage
+        .get(accountConfigId, outboxMessageId)
+        .catch((error: unknown) => {
+          if (isNotFoundError(error)) return null;
+          throw error;
+        });
+      if (sent?.status !== OutboxMessageStatus.sent || isSentCopyFiled(sent)) return;
+      await outboxMessage.updateIfUnchanged(accountConfigId, sent, {
+        status: OutboxMessageStatus.unfiled,
+        lastError: NEVER_FILED,
+      });
+    });
+  }
+
+  /** Sends a draft to a mail server in memory, for `smoke:dev`. Only dev sets the var. */
+  async checkLargeMail(tenantId: string, outboxMessageId: string): Promise<LargeMailCheck> {
+    if (this.env.DEV_MAINTENANCE === undefined) throw new Error("only dev checks a large mail");
+    const composed = await this.compose(tenantId);
+    return checkLargeMail(composed, deriveAccountConfigId(tenantId), outboxMessageId);
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
