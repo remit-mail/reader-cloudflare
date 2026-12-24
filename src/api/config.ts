@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { readableClient } from "@remit/backend/providers-from-env";
 import type { ApiConfig } from "@remit/backend/serve";
 import { AccountService } from "@remit/domain-enums";
 import { createAccessTokenService, type ProviderList } from "@remit/mail-oauth-service";
@@ -47,18 +48,13 @@ const providers: ProviderList = async () => {
   if (clientId === undefined || clientSecret === undefined) {
     return [microsoftProvider({ overrides }), google];
   }
-  return [
-    microsoftProvider({
-      client: {
-        clientId,
-        clientSecret: await clientSecret.get(),
-        redirectUri: `${env.PUBLIC_ORIGIN}${oauthCallbackPath("microsoft")}`,
-        services: Object.values(AccountService),
-      },
-      overrides,
-    }),
-    google,
-  ];
+  const client = await readableClient("microsoft", async () => ({
+    clientId,
+    clientSecret: await clientSecret.get(),
+    redirectUri: `${env.PUBLIC_ORIGIN}${oauthCallbackPath("microsoft")}`,
+    services: Object.values(AccountService),
+  }));
+  return [microsoftProvider({ ...(client !== undefined && { client }), overrides }), google];
 };
 
 export const apiConfig: ApiConfig = {

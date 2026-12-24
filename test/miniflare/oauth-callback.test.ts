@@ -85,7 +85,7 @@ it("takes a sign-in with any listed provider back to the person who started it, 
 
   const [payload] = state.split(".");
   const forged = await landingOf(await callback(`${payload}.${"A".repeat(43)}`, cookie));
-  expect(forged.searchParams.get("oauthError")).toBe("invalid_state");
+  expect(forged.href).toBe(`${ORIGIN}/settings/accounts?provider=example&oauthError=invalid_state`);
 
   const finished = await callback(state, cookie);
   const landing = await landingOf(finished);
