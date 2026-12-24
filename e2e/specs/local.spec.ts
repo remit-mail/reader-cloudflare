@@ -722,6 +722,7 @@ test.describe("reader on a local Worker", () => {
     await api.updateAccount(shared.accountId, {
       smtpHost: rejectingSmtpFromStack.host,
       smtpPort: rejectingSmtpFromStack.port,
+      password: imap.password,
     });
     const queued = await api.sendMessage({
       accountId: shared.accountId,
