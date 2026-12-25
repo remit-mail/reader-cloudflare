@@ -50,6 +50,7 @@ export const FAMILY_OF = {
   SenderNeverSpamBackApply: "fanout",
   CalendarRefresh: "calendar",
   PUSH_CALENDAR_CHANGE: "calendar",
+  SYNC_CALENDAR: "calendar",
 } as const satisfies Record<ReaderEventType, QueueFamily>;
 
 export const MAX_RETRIES = {

@@ -6,7 +6,7 @@ import {
   type RemitClientDeps,
 } from "@remit/backend/create-remit-client";
 import type { SpamPipeline } from "@remit/data-ports";
-import type { ConnectionPool } from "@remit/imap-worker/process";
+import type { ConnectionPool, ImapWorkerQueueName } from "@remit/imap-worker/process";
 import type { StorageService } from "@remit/storage-service";
 import { apiConfig } from "../api/config";
 import { tenantSecrets } from "../crypto/envelope";
@@ -46,6 +46,7 @@ export const mailQueues = (env: MailEnv, tenantId: string) => ({
     env,
     tenantId,
   ),
+  calendar: queueProducer<"Standard", EventOn<"calendar">>("Standard", env, tenantId),
 });
 
 /** Every queue of reader's client. */
@@ -57,7 +58,6 @@ export const clientQueues = (
   ...mailQueues(env, tenantId),
   smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", env, tenantId, restoreOf),
   body: queueProducer<"Standard", EventOn<"body">>("Standard", env, tenantId),
-  calendar: queueProducer<"Standard", EventOn<"calendar">>("Standard", env, tenantId),
   accountFanout: queueProducer<"Standard", EventOn<"accountFanout">>("Standard", env, tenantId),
 });
 
@@ -65,7 +65,7 @@ export const clientQueues = (
 export const syncClient = (
   deps: CoreDeps,
   queues: ReturnType<typeof mailQueues>,
-): RemitClient<"sync"> => {
+): RemitClient<ImapWorkerQueueName> => {
   const core = createRemitCore(deps);
   const sync = composeSyncServices(core, queues);
   return { ...core, ...sync, ...composeReadPathServices(core, queues, sync), queues };

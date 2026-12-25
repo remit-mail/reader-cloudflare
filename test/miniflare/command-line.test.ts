@@ -1,5 +1,3 @@
-import { Buffer } from "node:buffer";
-import { Readable } from "node:stream";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { describe, expect, it } from "vitest";
@@ -9,7 +7,8 @@ import { ORIGIN, personAt, type SignIn, signIn, workerWith } from "../fixtures/s
 import { accountIn, folderIn, syncFolder } from "../fixtures/tenant-mail";
 
 const FILE = "%PDF a file in a draft.";
-const COPY = "PK a copy of all mail.";
+// How an archive without files starts.
+const EMPTY_ZIP = "PK\x05\x06";
 
 const send = workerWith();
 
@@ -86,15 +85,9 @@ const withFiles = async (email: string) => {
   );
 
   const { exportId = "" } = await answered("POST", "/me/export");
-  // The archiver doesn't load in the test runner, so the finished copy is stored here.
-  await person.inObject(async ({ mail, storage }) => {
-    const objectKey = await storage.storeExportArchiveStream(
-      person.accountConfigId,
-      exportId,
-      Readable.from([Buffer.from(COPY)]),
-    );
-    await mail.accountExportRequest.update(exportId, { state: "Ready", objectKey });
-  });
+  const job = person.jobs.find(({ event }) => event.type === "AccountExport");
+  if (job === undefined) throw new Error("the copy is on the queue");
+  expect(await person.deliver(job)).toBe("Acked");
   const { downloadUrl = "" } = await answered("GET", `/me/export/${exportId}`);
   return {
     app,
@@ -164,7 +157,7 @@ describe("the links in an answer", () => {
     expect(await (await open(fileLink, app)).text()).toBe(FILE);
     const copy = await open(copyLink, app);
     expect(copy.headers.get("content-type")).toBe("application/zip");
-    expect(await copy.text()).toBe(COPY);
+    expect(await copy.text()).toMatch(EMPTY_ZIP);
 
     await app.disconnect();
     expect((await open(fileLink, app)).status).toBe(401);

@@ -232,6 +232,12 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
     return content;
   };
 
+  const readExistingStream = async (key: string): Promise<Readable> => {
+    const stream = await readStream(key);
+    if (stream === null) throw new NoSuchKeyError(key);
+    return stream;
+  };
+
   const deletePrefix = async (keyPrefix: string): Promise<void> => {
     let cursor: string | undefined;
     do {
@@ -356,12 +362,7 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
     retrieveMessageBodyStream: (accountConfigId, accountId, messageId) =>
       readStream(buildMessageBodyKey(accountConfigId, accountId, messageId)),
     retrieve: (uri) => readExisting(parseStorageUri(uri).storageKey),
-    retrieveStream: async (uri) => {
-      const key = parseStorageUri(uri).storageKey;
-      const stream = await readStream(key);
-      if (stream === null) throw new NoSuchKeyError(key);
-      return stream;
-    },
+    retrieveStream: (uri) => readExistingStream(parseStorageUri(uri).storageKey),
     exists: async (uri) => (await bucket.head(parseStorageUri(uri).storageKey)) !== null,
     delete: (uri) => bucket.delete(parseStorageUri(uri).storageKey),
     storeExportArchiveStream: async (accountConfigId, archiveId, body) => {
@@ -369,6 +370,8 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
       await storeStream(bucket, key, body, { httpMetadata: { contentType: "application/zip" } });
       return key;
     },
+    retrieveExportArchiveStream: (accountConfigId, archiveId) =>
+      readExistingStream(buildExportArchiveKey(accountConfigId, archiveId)),
     deleteExportArchive: (accountConfigId, archiveId) =>
       bucket.delete(buildExportArchiveKey(accountConfigId, archiveId)),
     getPresignedDownloadUrl: async (key) =>

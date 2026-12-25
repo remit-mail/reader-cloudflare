@@ -6,6 +6,7 @@ import {
   defaultImapWorkerConfig,
   type ImapEvent,
   type ImapWorkerConfig,
+  type ImapWorkerQueueName,
   type ProcessContext,
   type WorkerEvent,
   type WorkerMetrics,
@@ -79,7 +80,7 @@ const workerQueues = (env: MailEnv, tenantId: string): WorkerQueues => ({
 export const processContext = (
   env: MailEnv,
   tenantId: string,
-  client: RemitClient<"sync">,
+  client: RemitClient<ImapWorkerQueueName>,
   pool: ConnectionPool,
 ): ProcessContext => ({
   client,
