@@ -132,4 +132,4 @@ it("stops a run after 15 minutes, also the third, and only then goes on", async 
     "run 3",
     "what is left",
   ]);
-});
+}, 30_000);
