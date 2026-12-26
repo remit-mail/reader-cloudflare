@@ -11,7 +11,13 @@ export type EventOn<Q extends QueueName> = Parameters<ClientQueues[Q]["send"]>[0
 
 export type ReaderEvent = EventOn<QueueName> | WorkerEvent | AccountFinalizeEvent;
 
-export type ReaderEventType = ReaderEvent["type"];
+/**
+ * A job of a connected calendar. It goes on no queue: a long one would hold up everybody behind it,
+ * so the Workflow of the jobs Worker runs each by itself.
+ */
+export type CalendarJobEvent = EventOn<"calendar">;
+
+export type QueuedEvent = Exclude<ReaderEvent, CalendarJobEvent>;
 
 export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout" | "calendar";
 
@@ -49,9 +55,10 @@ export const FAMILY_OF = {
   SenderCategoryBackApply: "fanout",
   SenderNeverSpamBackApply: "fanout",
   CalendarRefresh: "calendar",
-  PUSH_CALENDAR_CHANGE: "calendar",
-  SYNC_CALENDAR: "calendar",
-} as const satisfies Record<ReaderEventType, QueueFamily>;
+} as const satisfies Record<QueuedEvent["type"], QueueFamily>;
+
+export const isQueued = (event: { readonly type: string }): event is QueuedEvent =>
+  Object.hasOwn(FAMILY_OF, event.type);
 
 export const MAX_RETRIES = {
   sync: 3,
@@ -64,29 +71,33 @@ export const MAX_RETRIES = {
 
 export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] + 1;
 
-// Reader finishes a half-done folder delete on redelivery, folder sync reads
-// stored bodies, and a clean-up can run before its mailbox is marked as removed,
-// so what they wait for needs time before the tries run out: 10 s, then 100 s,
-// then 1000 s for sync and 100 s again for a mutation or a fanout job, whose failure a person
-// waits for.
-const backoffSeconds = (family: QueueFamily, attempt: number): number =>
-  10 ** (family === "sync" ? attempt : Math.min(attempt, 2));
-
 // As long as a running object may keep its old code. A refusal uses up a try, so when such
 // releases follow each other closely, a job is refused once for each: a mutation and a fanout job
 // have a try more for that.
 const OTHER_RELEASE_DELAY_SECONDS = 300;
 
+// Reader finishes a half-done folder delete on redelivery, folder sync reads
+// stored bodies, and a clean-up can run before its mailbox is marked as removed,
+// so what they wait for needs time before the tries run out: 10 s, then 100 s,
+// then 1000 s for sync and 100 s again for a mutation or a fanout job, whose failure a person
+// waits for.
+export const retryDelaySeconds = (
+  family: QueueFamily,
+  attempt: number,
+  errorKind: string,
+): number =>
+  errorKind === "otherRelease"
+    ? OTHER_RELEASE_DELAY_SECONDS
+    : 10 ** (family === "sync" ? attempt : Math.min(attempt, 2));
+
 export const retryOptionsOf = (
   family: QueueFamily,
   attempt: number,
   errorKind: string,
-): { delaySeconds: number } | undefined => {
-  if (errorKind === "otherRelease") return { delaySeconds: OTHER_RELEASE_DELAY_SECONDS };
-  return family === "body" || family === "smtp"
+): { delaySeconds: number } | undefined =>
+  errorKind !== "otherRelease" && (family === "body" || family === "smtp")
     ? undefined
-    : { delaySeconds: backoffSeconds(family, attempt) };
-};
+    : { delaySeconds: retryDelaySeconds(family, attempt, errorKind) };
 
 export const DEAD_LETTER_SUFFIX = "dlq";
 
@@ -106,18 +117,21 @@ export const roleOfQueue = (queue: string): QueueRole => {
   return { kind: "unknown" };
 };
 
-export interface QueueEnvelope {
+export interface QueueEnvelope<Event extends ReaderEvent = QueuedEvent> {
   readonly v: 1;
   readonly tenantId: string;
   readonly correlationId: string;
   /** On a job that sends a mail: the restore the mail database last went through. */
   readonly restore?: string | undefined;
-  readonly event: ReaderEvent;
+  readonly event: Event;
 }
 
 export type QueueStamp = Pick<QueueEnvelope, "tenantId" | "correlationId" | "restore">;
 
-export const envelopeOf = (stamp: QueueStamp, event: ReaderEvent): QueueEnvelope => ({
+export const envelopeOf = <Event extends ReaderEvent>(
+  stamp: QueueStamp,
+  event: Event,
+): QueueEnvelope<Event> => ({
   v: 1,
   tenantId: stamp.tenantId,
   correlationId: stamp.correlationId,
@@ -133,9 +147,6 @@ const envelopeSchema = z.object({
   event: z.looseObject({ type: z.string() }),
 });
 
-const isReaderEvent = (event: { readonly type: string }): event is ReaderEvent =>
-  Object.hasOwn(FAMILY_OF, event.type);
-
 export type ParsedEnvelope =
   | { readonly ok: true; readonly envelope: QueueEnvelope }
   | { readonly ok: false; readonly reason: string };
@@ -144,6 +155,6 @@ export const parseEnvelope = (body: unknown): ParsedEnvelope => {
   const parsed = envelopeSchema.safeParse(body);
   if (!parsed.success) return { ok: false, reason: parsed.error.message };
   const { event } = parsed.data;
-  if (!isReaderEvent(event)) return { ok: false, reason: `unknown event type ${event.type}` };
+  if (!isQueued(event)) return { ok: false, reason: `unknown event type ${event.type}` };
   return { ok: true, envelope: { ...parsed.data, event } };
 };
