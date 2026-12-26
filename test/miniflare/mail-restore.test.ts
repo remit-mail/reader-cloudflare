@@ -289,6 +289,26 @@ it("never says that a mail was not sent because its job from before the restore 
   expect(await mailsSent()).toBe(2);
 });
 
+it("leaves a stopped mail as it is when the job for its copy in Sent is from before the restore", async () => {
+  const owner = await person("old-filing");
+  const id = await owner.writeAndSend();
+  await owner.deliver(owner.jobOf(id));
+  const filing = owner.jobs.find(({ event }) => event.type === "APPEND_SENT_MESSAGE");
+  if (filing === undefined) throw new Error("the copy for Sent was not queued");
+  await owner.inObject((_, { storage }) =>
+    storage.sql.exec(
+      "UPDATE outbox_message SET status = 'sending', sent_at = NULL, updated_at = claimed_at",
+    ),
+  );
+  expect(await owner.restore(await owner.remember())).toMatchObject({ stoppedMails: 1 });
+
+  expect(await owner.deliver(filing, 1, DEAD_LETTERS)).toBe("Acked");
+
+  const stopped = await owner.mail(id);
+  expect(stopped).toMatchObject(MAY_HAVE_BEEN_SENT);
+  expect(stopped.sentAt).toBeUndefined();
+});
+
 it("does not let the last try of an old job fail a mail that the person sent again", async () => {
   const owner = await person("last-try");
   const id = await owner.writeAndSend();

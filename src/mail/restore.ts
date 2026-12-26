@@ -209,6 +209,8 @@ export const stopWaitingMails = async (
         status: OutboxMessageStatus.unfiled,
         lastError: MAY_HAVE_BEEN_SENT,
         sentAt: null,
+        // Ends the send, so a job from before the restore can't write its result here.
+        claimedAt: null,
         updatedAt: sql`max(${outboxMessages.updatedAt} + 1, ${Date.now()})`,
       })
       .where(waits(db))

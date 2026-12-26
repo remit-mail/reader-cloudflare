@@ -34,6 +34,7 @@ import m0032 from "./20261223215211_outbox_queued_without_job/migration.sql";
 import m0033 from "./20261223220227_outbox_missing_original/migration.sql";
 import m0034 from "./20261224134521_outbox_draft_key/migration.sql";
 import m0035 from "./20261226164705_envelope_address_by_address_id/migration.sql";
+import m0036 from "./20261226195735_outbox_claimed_at/migration.sql";
 
 export default {
   migrations: {
@@ -73,5 +74,6 @@ export default {
     "20261223220227_outbox_missing_original": m0033,
     "20261224134521_outbox_draft_key": m0034,
     "20261226164705_envelope_address_by_address_id": m0035,
+    "20261226195735_outbox_claimed_at": m0036,
   },
 };
