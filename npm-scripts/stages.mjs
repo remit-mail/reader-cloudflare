@@ -22,7 +22,7 @@ export const STAGES = {
   },
   [PROD]: {
     mailJobs: "SyncWorker",
-    jobsQueues: [],
+    jobsQueues: ["fanout"],
     captureLoginMail: false,
     devMaintenance: false,
     codeUpdate: { mode: "deferred" },

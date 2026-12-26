@@ -185,7 +185,8 @@ const serveControl = (port, restartWrangler) =>
   });
 
 const main = async () => {
-  // E2E_JOBS_QUEUES=fanout runs every spec with that queue in the jobs Worker, as on dev.
+  // The tenant object stays the way back of the fanout jobs, so an empty E2E_JOBS_QUEUES= runs
+  // every spec with that queue in the app Worker.
   const jobsQueues =
     process.env.E2E_JOBS_QUEUES?.split(",").filter(Boolean) ?? STAGES[PROD].jobsQueues;
   const started = Date.now();
