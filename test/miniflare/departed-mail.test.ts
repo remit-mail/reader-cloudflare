@@ -75,7 +75,7 @@ const personWithDepartedMail = async (tenantId: string) => {
       if (!isJobFamily(family)) throw new Error(`${event.type} is no mail job`);
       const job = envelopeOf({ tenantId, correlationId: "test" }, {
         ...event,
-        eventId: crypto.randomUUID(),
+        eventId: "event",
         timestamp: 1,
       } as ReaderEvent);
       const report = await object.run(family, job, attempt, mailContract);
