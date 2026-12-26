@@ -1,8 +1,12 @@
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { OutboxMessageStatus } from "@remit/domain-enums";
-import { outboxMessages, threadMessages } from "@remit/drizzle-sqlite-schema";
+import {
+  outboxMessages,
+  outboxSchedulingParts,
+  threadMessages,
+} from "@remit/drizzle-sqlite-schema";
 import { buildOutboxAttachmentKey, type StorageService } from "@remit/storage-service";
-import { max, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, max, notInArray, or, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import type { MailPoint, MailPoints } from "../operator-settings-contract";
 
@@ -166,6 +170,20 @@ const newestChangeIn = (db: DrizzleSqliteDODatabase): number | null => {
   return times.length === 0 ? null : Math.max(...times);
 };
 
+// The mail to a guest says `failed` until it is on the queue, and saving or deleting the event
+// again sends it. So a restore stops that one too.
+const waits = (db: DrizzleSqliteDODatabase) =>
+  or(
+    notInArray(outboxMessages.status, FINISHED_OR_WITH_THE_PERSON),
+    and(
+      eq(outboxMessages.status, OutboxMessageStatus.failed),
+      inArray(
+        outboxMessages.outboxMessageId,
+        db.select({ id: outboxSchedulingParts.outboxMessageId }).from(outboxSchedulingParts),
+      ),
+    ),
+  );
+
 /**
  * Stops every waiting mail of a database that went back, once. A mail that waited
  * at that moment may have gone out since, and nothing stored here can tell.
@@ -192,7 +210,7 @@ export const stopWaitingMails = async (
         sentAt: null,
         updatedAt: sql`max(${outboxMessages.updatedAt} + 1, ${Date.now()})`,
       })
-      .where(notInArray(outboxMessages.status, FINISHED_OR_WITH_THE_PERSON))
+      .where(waits(db))
       .returning({ outboxMessageId: outboxMessages.outboxMessageId })
       .all();
     storage.kv.put<Restored>(RESTORED_KEY, {
