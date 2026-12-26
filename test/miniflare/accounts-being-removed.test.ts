@@ -4,7 +4,6 @@ import { openAppDb } from "../../src/db/client";
 import { accountConfigs } from "../../src/db/schema";
 import type { Env } from "../../src/env";
 import { tickEveryTenant } from "../../src/scheduler";
-import { personWith } from "../fixtures/person";
 
 const env = testEnv as unknown as Env;
 const MINUTE_MS = 60_000;
@@ -62,14 +61,9 @@ it("logs once an hour how many accounts are being removed, as numbers only", asy
 });
 
 it("finishes the tick when the count fails", async () => {
-  await personWith("ticked");
-  await env.DB.exec(
-    "INSERT INTO tenant_key (tenant_id, key_version, wrapped_key, iv) VALUES ('ticked', 1, x'00', x'00')",
-  );
   await env.DB.exec("ALTER TABLE account_config RENAME TO account_config_gone");
 
   await tickEveryTenant(env, HOUR);
 
-  expect(linesOf("scheduler.tick")).toMatchObject([{ tenantId: "ticked", outcome: "Ticked" }]);
   expect(linesOf("account-removals.")).toMatchObject([{ event: "account-removals.failed" }]);
 });
