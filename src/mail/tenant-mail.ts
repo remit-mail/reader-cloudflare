@@ -447,7 +447,7 @@ export class TenantMail extends DurableObject<Env> {
   async wipe(caller: MailCaller): Promise<WipeAnswer> {
     const refusal = await this.refusalOf(caller);
     if (refusal !== undefined) return refusal;
-    await this.erase();
+    await this.erase(caller.tenantId);
     return { state: "Wiped" };
   }
 
@@ -645,8 +645,12 @@ export class TenantMail extends DurableObject<Env> {
     return runMailJob(family, event, (await this.compose(tenantId)).process, attempts);
   }
 
-  private erase(): Promise<void> {
+  // Another run of the job can have ended the removal by now. Nothing gets into this object
+  // between the look at the mark and the wipe.
+  private erase(tenantId: string): Promise<void> {
     return this.ctx.blockConcurrencyWhile(async () => {
+      const [config] = await this.mail.accountConfig.get([deriveAccountConfigId(tenantId)]);
+      if (config?.deletedAt === undefined) return;
       await this.ctx.storage.deleteAll();
       await this.prepare();
     });
@@ -692,7 +696,7 @@ export class TenantMail extends DurableObject<Env> {
       client,
       process: processContext(this.env, tenantId, client, jobPool),
       send: sendContext(this.env, tenantId, this.mail, client),
-      purge: purgeContext(this.env, tenantId, client, this.stores, () => this.erase()),
+      purge: purgeContext(this.env, tenantId, client, this.stores, () => this.erase(tenantId)),
     };
     return this.composed;
   }
