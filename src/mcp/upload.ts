@@ -1,4 +1,4 @@
-import { OutboxAttachmentService } from "@remit/mailbox-service";
+import { OutboxAttachmentService, storageUntilRemoved } from "@remit/mailbox-service";
 import {
   authorizeUploadRequest,
   buildOutboxAttachmentKey,
@@ -37,7 +37,7 @@ export const linkedAttachments = (
     outboxMessageService: mail.outboxMessage,
     outboxAttachmentService: mail.outboxAttachment,
     storage: {
-      ...storage,
+      ...storageUntilRemoved(storage, mail.account),
       createOutboxAttachmentUploadUrl: async ({ sizeBytes, expiresAt, ...target }) => {
         const key = buildOutboxAttachmentKey(
           target.accountConfigId,
