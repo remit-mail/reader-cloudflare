@@ -94,6 +94,15 @@
       }
     ]
   },
+  // The jobs Worker has the class of this Workflow and declares its settings.
+  "workflows": [
+    {
+      "binding": "CALENDAR_JOBS",
+      "name": "reader-cloudflare-calendar-jobs",
+      "class_name": "CalendarJob",
+      "script_name": "reader-cloudflare-jobs"
+    }
+  ],
   "durable_objects": {
     // A running object restarts on the new code at once: a mail job that is cut off runs again.
     "code_update_strategy": { "mode": "immediate" },
@@ -198,6 +207,14 @@
           }
         ]
       },
+      "workflows": [
+        {
+          "binding": "CALENDAR_JOBS",
+          "name": "reader-cloudflare-calendar-jobs-e2e",
+          "class_name": "CalendarJob",
+          "script_name": "reader-cloudflare-jobs-e2e"
+        }
+      ],
       "durable_objects": {
         "bindings": [
           {

@@ -96,19 +96,31 @@ test("the jobs Worker calls itself and has no public address", () => {
   assert.equal("routes" in rendered || "route" in rendered, false);
 });
 
-test("each stage has a Workflow of its own for the calendar jobs, in the jobs Worker", () => {
-  const { workflows } = renderJobsWrangler(
-    readJsonc(JOBS_WRANGLER_CONFIG),
-    outputs,
-    config,
-    "prod",
-  );
-  assert.deepEqual(workflows, [
-    {
-      binding: "CALENDAR_JOBS",
-      name: "app-calendar-jobs",
-      class_name: "CalendarJob",
-      default_retention: { success_retention: "1 day", error_retention: "7 days" },
-    },
+test("each stage has a Workflow of its own, which every Worker starts in the jobs Worker", () => {
+  const boundOn = (stage: string, worker_name: string) =>
+    [
+      renderWrangler(readJsonc(WRANGLER_CONFIG), { ...outputs, worker_name }, config, stage),
+      renderSyncWrangler(
+        readJsonc(SYNC_WRANGLER_CONFIG),
+        { ...outputs, worker_name },
+        config,
+        stage,
+      ),
+      renderJobsWrangler(
+        readJsonc(JOBS_WRANGLER_CONFIG),
+        { ...outputs, worker_name },
+        config,
+        stage,
+      ),
+    ].map(({ workflows: [workflow] }) => [workflow?.name, workflow?.script_name]);
+  assert.deepEqual(boundOn("prod", "app"), [
+    ["app-calendar-jobs", "app-jobs"],
+    ["app-calendar-jobs", "app-jobs"],
+    ["app-calendar-jobs", undefined],
+  ]);
+  assert.deepEqual(boundOn("dev", "app-dev"), [
+    ["app-dev-calendar-jobs", "app-dev-jobs"],
+    ["app-dev-calendar-jobs", "app-dev-jobs"],
+    ["app-dev-calendar-jobs", undefined],
   ]);
 });

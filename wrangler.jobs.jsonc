@@ -99,7 +99,8 @@
       }
     ]
   },
-  // Nothing starts it yet. A job that ended well has nothing left to look up, and a failed one does.
+  // The app Worker and the sync Worker start it too. A job that ended well has nothing left to look up,
+  // and a failed one does.
   "workflows": [
     {
       "binding": "CALENDAR_JOBS",

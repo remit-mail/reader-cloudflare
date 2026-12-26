@@ -142,7 +142,7 @@ export class DefaultTenant extends DurableObject<TestEnv> {
 export default {
   fetch(request: Request, env: TestEnv, ctx: ExecutionContext): Promise<Response> {
     if (new URL(request.url).hostname === "jobs.internal") {
-      return jobsWorker.fetch(request, env as unknown as JobsEnv, ctx);
+      return jobsWorker.fetch(request, { ...env, ...workerEnv(env) } as unknown as JobsEnv, ctx);
     }
     if (isMcpMachinePath(new URL(request.url).pathname)) {
       return serveMcpMachine(request, mcpEnv(env));
