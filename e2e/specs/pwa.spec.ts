@@ -1,6 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type Response, test } from "@playwright/test";
 
-const RENEWAL_KEY = "remit-access-renewal-at";
 const securityPage = "/settings/security?from=mail#security";
 const navigate = { "Sec-Fetch-Mode": "navigate" };
 let consoleMessages: string[] = [];
@@ -61,14 +60,9 @@ const signedIn = async (page: Page, expired = () => false) => {
   );
 };
 
-test.beforeEach(async ({ context, page }) => {
+test.beforeEach(async ({ page }) => {
   consoleMessages = [];
   page.on("console", (message) => consoleMessages.push(message.text()));
-  // Keep the expired-session screen stable while installing the real shell SW.
-  await context.addInitScript(() => {
-    sessionStorage.setItem("remit-access-renewal-at", String(Date.now()));
-  });
-  await context.route("**/api/session", (route) => route.fulfill({ status: 401, json: {} }));
   await page.goto("/");
   await expect
     .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null), {
@@ -166,6 +160,11 @@ test("an active SW leaves missing icon navigations as 404", async ({ page, reque
 test("Access expiry renews through the network with an active SW", async ({ page }) => {
   let expired = false;
   await signedIn(page, () => expired);
+  // Access renews silently on the one navigation that reaches it.
+  await page.route("**/*reauth=1*", (route) => {
+    expired = false;
+    return route.continue();
+  });
   await page.goto(securityPage);
   const security = page.getByRole("link", {
     name: "Manage two-factor authentication and passkeys",
@@ -173,52 +172,41 @@ test("Access expiry renews through the network with an active SW", async ({ page
   await expect(security).toBeVisible();
   expired = true;
   const navigation = page.waitForNavigation();
-  await page.evaluate((key) => {
-    sessionStorage.removeItem(key);
-    window.dispatchEvent(new Event("online"));
-  }, RENEWAL_KEY);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
   const response = await navigation;
   expect(response?.fromServiceWorker()).toBe(false);
   expect(new URL(response?.url() ?? "").searchParams.get("reauth")).toBe("1");
-  // The renewal guard holds, so the remembered session settles signed out.
-  await expect(
-    page.getByRole("alertdialog").getByRole("button", { name: "Sign in", exact: true }),
-  ).toBeVisible();
-  expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
-  expect(new URL(page.url()).searchParams.get("from")).toBe("mail");
-  expect(new URL(page.url()).hash).toBe("#security");
-  expired = false;
-  await page.reload();
   await expect(security).toBeVisible();
   expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
   expect(new URL(page.url()).searchParams.get("from")).toBe("mail");
   expect(new URL(page.url()).hash).toBe("#security");
 });
 
-test("Sign in again reaches the network with an active SW", async ({ page }) => {
-  await page.goto(securityPage);
-  const signIn = page.getByRole("link", { name: "Sign in again", exact: true });
-  await expect(signIn).toHaveAttribute("href", "/settings/security?from=mail&reauth=1#security");
-  const navigation = page.waitForNavigation();
-  await signIn.click();
-  const response = await navigation;
-  expect(response?.fromServiceWorker()).toBe(false);
-  expect(new URL(response?.url() ?? "").searchParams.get("reauth")).toBe("1");
-});
+// Keeps the hop to the login Worker, which is another origin, local.
+const loginSignOut = async (page: Page) => {
+  const url = `${process.env.E2E_LOGIN_BASE_URL}/sign-out`;
+  await page.context().route(url, (route) => route.abort());
+  return page.waitForRequest(url);
+};
 
-test("session verification rejects a server failure without authenticating", async ({ page }) => {
-  await page.route("**/api/session", (route) =>
-    route.fulfill({ status: 503, contentType: "application/json", body: "{}" }),
-  );
-  await page.goto("/downloads");
-  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: /^Session verified$/ })).toHaveCount(0);
-  expect(new URL(page.url()).searchParams.has("reauth")).toBe(false);
-  expect(
-    await page.evaluate(async () =>
-      (await caches.keys()).some((name) => name.startsWith("remit-content-")),
-    ),
-  ).toBe(false);
+const signOutResponse = (page: Page) =>
+  page.waitForResponse((response) => new URL(response.url()).pathname === "/signout");
+
+const expectSignedOut = async (response: Response) => {
+  expect(response.status()).toBe(303);
+  expect(await response.headerValue("clear-site-data")).toBe('"cache", "storage"');
+  expect(response.fromServiceWorker()).toBe(false);
+};
+
+test("a session that a renewal did not bring back signs out", async ({ page }) => {
+  await signedIn(page, () => true);
+  const login = loginSignOut(page);
+  const signedOut = signOutResponse(page);
+  const renewal = page.waitForRequest((request) => request.url().includes("reauth=1"));
+  await page.goto(securityPage);
+  await renewal;
+  await expectSignedOut(await signedOut);
+  await login;
 });
 
 test.describe("first visit", () => {
@@ -244,26 +232,31 @@ test.describe("first visit", () => {
       await expect(prompt).toHaveCount(0);
     });
   }
+
+  test("a session check that the server fails keeps no mail and does not renew", async ({
+    page,
+  }) => {
+    await page.evaluate(() => localStorage.setItem("remit:offline", "yes"));
+    await page.route("**/api/session", (route) => route.fulfill({ status: 503, json: {} }));
+    await page.goto("/downloads");
+    await expect(page.getByText("Session check failed: 503")).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/downloads");
+    expect(
+      await page.evaluate(async () => ({
+        databases: (await indexedDB.databases()).map(({ name }) => name),
+        mail: (await caches.keys()).filter((name) => name.startsWith("remit-content-")),
+      })),
+    ).toEqual({ databases: [], mail: [] });
+  });
 });
 
-test("sign-out wipes the HTTP cache and hands on to the login Worker", async ({
-  context,
-  page,
-}) => {
+test("sign-out wipes the HTTP cache and hands on to the login Worker", async ({ page }) => {
   await signedIn(page);
-  // The login Worker is another origin; keep the hop local.
-  const signOutUrl = `${process.env.E2E_LOGIN_BASE_URL}/sign-out`;
-  await context.route(signOutUrl, (route) => route.abort());
-  const login = page.waitForRequest(signOutUrl);
+  const login = loginSignOut(page);
   await page.goto("/mail/inbox");
   await page.getByRole("button", { name: "Account", exact: true }).click();
-  const signedOut = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === "/signout",
-  );
+  const signedOut = signOutResponse(page);
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-  const response = await signedOut;
-  expect(response.status()).toBe(303);
-  expect(await response.headerValue("clear-site-data")).toBe('"cache", "storage"');
-  expect(response.fromServiceWorker()).toBe(false);
+  await expectSignedOut(await signedOut);
   await login;
 });
