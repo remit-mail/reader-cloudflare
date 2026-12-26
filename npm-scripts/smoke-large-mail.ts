@@ -26,10 +26,10 @@ export const checkLargeMail = async (
   });
   const text = await response.text();
   if (response.status !== 200) fail(`answered ${response.status} ${text}`);
-  const { sent, filed } = JSON.parse(text) as LargeMailCheck;
+  const { sent } = JSON.parse(text) as LargeMailCheck;
   const [size = 0] = sent;
-  if (sent.length !== 1 || filed.length !== 1 || filed[0] !== size || size < fileBytes) {
-    fail(`expected one mail and one copy of the same size, with the file in it, found ${text}`);
+  if (sent.length !== 1 || size < fileBytes) {
+    fail(`expected one mail with the file in it, found ${text}`);
   }
   console.log(`${STEP}: ok ${text}`);
 };

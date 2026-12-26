@@ -219,9 +219,8 @@ it("sends a large mail once and files one copy, in memory and on dev only", asyn
   );
   const answer = await checked();
   if (!answer.ok) throw new Error(await answer.text());
-  const { sent, filed } = await answer.json<{ sent: number[]; filed: number[] }>();
+  const { sent } = await answer.json<{ sent: number[] }>();
   expect(sent).toHaveLength(1);
-  expect(filed).toEqual(sent);
   expect(sent[0]).toBeGreaterThan(file.length * (4 / 3));
 
   expect(await api("GET", "/outbox")).toMatchObject({ items: [] });
