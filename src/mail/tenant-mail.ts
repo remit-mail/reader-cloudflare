@@ -28,7 +28,7 @@ import {
   syncStore,
 } from "@remit/drizzle-service";
 import { recordCreateOutcome } from "@remit/imap-worker/mailbox-management";
-import type { ProcessContext } from "@remit/imap-worker/process";
+import { createConnectionPool, type ProcessContext } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
@@ -82,7 +82,7 @@ import { checkLargeMail } from "./large-mail-check";
 import { reportedJob, runMailJob, UnservedEventError } from "./mail-jobs";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
-import { meteredPool, readingPool } from "./pool";
+import { meteredPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
 import { clientDeps, clientQueues } from "./remit-client";
 import {
@@ -674,7 +674,7 @@ export class TenantMail extends DurableObject<Env> {
     const connect = connectImap(transport);
     const jobPool = meteredPool({ size: 1, overflow: "Wait" }, connect);
     // Opening an email whose body is missing reads it here, so it waits for no job.
-    const readPool = readingPool(connect);
+    const readPool = createConnectionPool({ size: 1, overflow: "Wait" }, connect);
     const client = createRemitClient({
       ...clientDeps(
         this.env,
