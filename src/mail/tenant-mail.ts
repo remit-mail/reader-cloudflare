@@ -12,7 +12,12 @@ import {
   updateUserSettingsFor,
   userSettingsDepsOf,
 } from "@remit/backend/user-settings-operations";
-import { isSentCopyFiled, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
+import {
+  APPENDED_UID_BY_SERVER,
+  isSentCopyFiled,
+  type SpamPipeline,
+  spamPipelineFromEnv,
+} from "@remit/data-ports";
 import { isNotFoundError } from "@remit/data-ports/errors";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";
@@ -23,6 +28,7 @@ import {
   syncStore,
 } from "@remit/drizzle-service";
 import { recordCreateOutcome } from "@remit/imap-worker/mailbox-management";
+import { createConnectionPool } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
@@ -75,7 +81,6 @@ import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap
 import { checkLargeMail } from "./large-mail-check";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
-import { readingPool } from "./pool";
 import { queueingContext, sendContext } from "./process-context";
 import { clientDeps, clientQueues } from "./remit-client";
 import { reportedJob, UnservedEventError } from "./reported-job";
@@ -491,7 +496,8 @@ export class TenantMail extends DurableObject<Env> {
 
   /**
    * Shows a mail that went out when the queue gave up on its copy for Sent. It is at
-   * `sent` until then, which the app shows nowhere.
+   * `sent` until then, which the app shows nowhere. When the mail server files that copy
+   * itself, only the search for it was given up, so nothing is missing.
    */
   async settleDeadFiling(
     tenantId: string,
@@ -509,6 +515,7 @@ export class TenantMail extends DurableObject<Env> {
           throw error;
         });
       if (sent?.status !== OutboxMessageStatus.sent || isSentCopyFiled(sent)) return;
+      if (sent.appendedUid === APPENDED_UID_BY_SERVER) return;
       await outboxMessage.updateIfUnchanged(accountConfigId, sent, {
         status: OutboxMessageStatus.unfiled,
         lastError: NEVER_FILED,
@@ -662,7 +669,7 @@ export class TenantMail extends DurableObject<Env> {
       return this.composed;
     }
     // Opening an email whose body is missing reads it here, so it waits for no job.
-    const readPool = readingPool(connectImap(transport));
+    const readPool = createConnectionPool({ size: 1, overflow: "Wait" }, connectImap(transport));
     const client = createRemitClient({
       ...clientDeps(
         this.env,

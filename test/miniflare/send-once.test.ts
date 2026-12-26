@@ -1,3 +1,4 @@
+import { APPENDED_UID_BY_SERVER } from "@remit/data-ports";
 import { expect, inject, it, vi } from "vitest";
 import migrations from "../../migrations/mail/migrations";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
@@ -81,6 +82,11 @@ const sender = async (tenantId: string) => {
     deadLetter: (job = ownJob) => person.deliver(job, 1, "dlq"),
     stop: () => inObject((_, state) => state.abort()).catch(() => {}),
     outbox: () => api<{ status: string; lastError?: string }>("GET", `/outbox/${outboxMessageId}`),
+    filing: () => {
+      const job = queued("APPEND_SENT_MESSAGE").at(-1);
+      if (job === undefined) throw new Error("the copy for Sent was not queued");
+      return job;
+    },
     copiesForSent: () => queued("APPEND_SENT_MESSAGE").length,
   };
 };
@@ -127,6 +133,19 @@ it("lets the dead letter fail a mail that ran out of deliveries before its send"
     lastError: expect.stringContaining("it was not sent"),
   });
   expect(await mailServer("GET")).toEqual({ connections: 0, mails: 0 });
+});
+
+it("leaves a mail at sent when the queue gives up on a copy that the mail server files itself", async () => {
+  const mail = await sender("server-files-copy");
+  await mailServer("POST", "/answer");
+  expect(await mail.delivery(1)).toBe("Acked");
+  await mail.inObject((_, { storage }) =>
+    storage.sql.exec("UPDATE outbox_message SET appended_uid = ?", APPENDED_UID_BY_SERVER),
+  );
+
+  expect(await mail.deadLetter(mail.filing())).toBe("Acked");
+
+  expect(await mail.outbox()).toMatchObject({ status: "sent" });
 });
 
 it.each([

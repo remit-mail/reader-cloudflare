@@ -42,6 +42,7 @@ const MAY_HAVE_BEEN_SENT =
 
 // Reader sends none of these by itself. A restore stops a mail in any other state,
 // also in one that a later version of reader brings: it may be waiting to go out.
+// "failed" holds only for a mail that isn't about an event, and `waits` handles the rest.
 const FINISHED_OR_WITH_THE_PERSON = [
   OutboxMessageStatus.draft,
   OutboxMessageStatus.failed,
