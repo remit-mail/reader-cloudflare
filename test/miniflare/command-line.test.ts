@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { describe, expect, it } from "vitest";
@@ -7,8 +8,6 @@ import { ORIGIN, personAt, type SignIn, signIn, workerWith } from "../fixtures/s
 import { accountIn, folderIn, syncFolder } from "../fixtures/tenant-mail";
 
 const FILE = "%PDF a file in a draft.";
-// How an archive without files starts.
-const EMPTY_ZIP = "PK\x05\x06";
 
 const send = workerWith();
 
@@ -59,7 +58,25 @@ const withFiles = async (email: string) => {
     expect(response.status, await response.clone().text()).toBeLessThan(300);
     return response.json<Record<string, string>>();
   };
-  const accountId = await person.inObject(({ mail }) => accountIn(mail, person.accountConfigId));
+  // Two mails, and the text of only the first has arrived.
+  const { accountId, waiting } = await person.inObject(async (stores) => {
+    const { mail, storage } = stores;
+    const { accountConfigId } = person;
+    const accountId = await accountIn(mail, accountConfigId);
+    const mailboxId = await folderIn(mail, accountId, "INBOX");
+    const server = new FakeImapServer();
+    server.addFolder("INBOX");
+    for (const subject of ["whole", "waiting"]) {
+      server.deliver("INBOX", eml({ Subject: subject, "Message-ID": `<${subject}@remit.test>` }));
+    }
+    await syncFolder(stores, server, mailboxId, accountId, accountConfigId);
+    const [whole, other] = await mail.message.listAllByMailbox(mailboxId);
+    if (whole === undefined || other === undefined) throw new Error("both mails are listed");
+    const { messageId } = whole;
+    const content = Buffer.from("Subject: whole\r\n\r\nAll of it.\r\n");
+    await storage.storeMessageBody({ accountConfigId, accountId, messageId, content });
+    return { accountId, waiting: other.messageId };
+  });
   const { outboxMessageId = "" } = await answered("POST", "/outbox", {
     accountId,
     toAddresses: ["you@example.test"],
@@ -88,10 +105,13 @@ const withFiles = async (email: string) => {
   const job = person.jobs.find(({ event }) => event.type === "AccountExport");
   if (job === undefined) throw new Error("the copy is on the queue");
   expect(await person.deliver(job)).toBe("Acked");
-  const { downloadUrl = "" } = await answered("GET", `/me/export/${exportId}`);
+  const { downloadUrl = "", missingMailCount } = await answered("GET", `/me/export/${exportId}`);
   return {
     app,
     call,
+    waiting,
+    missingMailCount,
+    jobs: person.jobs,
     outboxMessageId,
     exportId,
     fileLink: contentUrl,
@@ -157,10 +177,22 @@ describe("the links in an answer", () => {
     expect(await (await open(fileLink, app)).text()).toBe(FILE);
     const copy = await open(copyLink, app);
     expect(copy.headers.get("content-type")).toBe("application/zip");
-    expect(await copy.text()).toMatch(EMPTY_ZIP);
+    // The names of the files are not compressed.
+    expect(await copy.text()).toMatch(/\.eml[\s\S]*about-this-copy\.txt/);
 
     await app.disconnect();
     expect((await open(fileLink, app)).status).toBe(401);
+  });
+});
+
+describe("a copy of all mail", () => {
+  it("says how many mails are missing, and has their text fetched", async () => {
+    const { jobs, missingMailCount, waiting } = await withFiles("copier@remit.test");
+
+    expect(missingMailCount).toBe(1);
+    expect(jobs.filter(({ event }) => event.type === "SYNC_MESSAGE_BODY")).toEqual([
+      expect.objectContaining({ event: expect.objectContaining({ messageIds: [waiting] }) }),
+    ]);
   });
 });
 
