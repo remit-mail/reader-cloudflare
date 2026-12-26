@@ -12,7 +12,6 @@ const SUBJECT = "Mail retained after Access expires";
 const BODY = "These downloaded bytes survive a cold offline launch.";
 const IMAGE_URL = "https://images.remit.test/pixel.png?token=private";
 let messageId: string;
-let contentUrl: string;
 let partitionKey: string;
 let account: ImapAccount;
 
@@ -28,6 +27,9 @@ const readBody = (page: Page, body = BODY) =>
 
 const stored = (page: Page) =>
   page.evaluate(async () => {
+    // Opening a database that is gone would make a new one.
+    if (!(await indexedDB.databases()).some(({ name }) => name === "remit-offline"))
+      return { records: [], caches: await caches.keys() };
     const request = indexedDB.open("remit-offline");
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
@@ -56,43 +58,41 @@ const stored = (page: Page) =>
     }
   });
 
-const downloaded = async (page: Page, id = messageId, body = BODY, url = contentUrl) => {
-  const { origin, pathname } = new URL(url);
+// A description carries the text of its mail, unless that is too large.
+const savedMail = async (page: Page, id: string) =>
+  (await stored(page)).records.some(
+    ({ key }) => String(key).startsWith("api:") && String(key).endsWith(`:/api/messages/${id}`),
+  );
+
+const controlled = (page: Page) =>
+  expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), poll).toBe(true);
+
+const downloaded = async (page: Page, id = messageId, body = BODY) => {
   await page.goto(`/downloads/${id}`);
   await shellReady(page);
-  await expect
-    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), poll)
-    .toBe(true);
-  // Content reads start only after the packaged worker controls this document.
+  await controlled(page);
+  // The worker stores only what it served, so only for a page it controls.
   await page.reload();
   await readBody(page, body);
-  await expect
-    .poll(
-      async () =>
-        (await stored(page)).records.some(
-          ({ key }) =>
-            String(key).startsWith("part:") && String(key).endsWith(`:${origin}${pathname}`),
-        ),
-      poll,
-    )
-    .toBe(true);
-  await expect
-    .poll(
-      async () =>
-        (await stored(page)).records.some(
-          ({ key, value }) =>
-            String(key).startsWith("queries:") && JSON.stringify(value).includes(id),
-        ),
-      poll,
-    )
-    .toBe(true);
+  await expect.poll(() => savedMail(page, id), poll).toBe(true);
+};
+
+// Signing out leaves every tab of the app, so look from a page that is not the app.
+const openObserver = async (context: BrowserContext) => {
+  const observer = await context.newPage();
+  await observer.goto("/icons/icon-192.png");
+  return observer;
+};
+
+// Keeps the sign-out hop local and answers once the page asks for it.
+const signOutRequest = async (page: Page) => {
+  await page.context().route("**/signout", (route) => route.abort());
+  await page.waitForRequest((request) => new URL(request.url()).pathname === "/signout");
 };
 
 const wiped = async (page: Page) => {
-  const state = await stored(page);
-  expect(state.records.filter(({ key }) => key !== "epoch")).toEqual([]);
-  expect(state.caches.filter((name) => name.startsWith("remit-content-"))).toEqual([]);
-  expect(state.caches.some((name) => !name.startsWith("remit-content-"))).toBe(true);
+  expect(await stored(page)).toEqual({ records: [], caches: [] });
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
 };
 
 test.use({
@@ -143,16 +143,16 @@ const syncMessage = async (subject: string, body: string, extraHtml = "") => {
     if (response.status === 200 && (await response.text()).includes(body)) return url;
   }, Boolean);
   if (!contentUrl) throw new Error(`Expected body for "${subject}"`);
-  return { messageId: message.messageId, contentUrl };
+  return message.messageId;
 };
 
 test.beforeAll(async () => {
   account = await connectImapAccount(json);
-  ({ messageId, contentUrl } = await syncMessage(
+  messageId = await syncMessage(
     SUBJECT,
     BODY,
     `<img alt="external test image" src="${IMAGE_URL}">`,
-  ));
+  );
   ({ partitionKey } = await json<{ partitionKey: string }>("GET", "/session"));
 });
 
@@ -237,19 +237,13 @@ backgroundTest(
     const unique = crypto.randomUUID();
     const subject = `Background refresh ${unique}`;
     const body = `Downloaded in the background: ${unique}`;
-    const message = await syncMessage(subject, body);
-    const { origin, pathname } = new URL(message.contentUrl);
-    const partSaved = async () =>
-      (await stored(page)).records.some(
-        ({ key }) =>
-          String(key).startsWith("part:") && String(key).endsWith(`:${origin}${pathname}`),
-      );
+    const id = await syncMessage(subject, body);
 
-    expect(await partSaved()).toBe(false);
+    expect(await savedMail(page, id)).toBe(false);
     await dispatch();
-    await expect.poll(partSaved, poll).toBe(true);
+    await expect.poll(() => savedMail(page, id), poll).toBe(true);
     await context.setOffline(true);
-    await page.goto(`/downloads/${message.messageId}`);
+    await page.goto(`/downloads/${id}`);
     await expect(page.getByRole("heading", { name: subject })).toBeVisible();
     await readBody(page, body);
   },
@@ -370,6 +364,21 @@ test("a blocked external image sends no proxy request", async ({ context, page }
   expect(requests).toEqual([]);
 });
 
+// Local Wrangler has no Access edge. The edge answers an expired session with a
+// 302 to its login page, until the navigation with `reauth=1` renews it.
+const expireAccess = async (context: BrowserContext, paths = "**/api/session") => {
+  let expired = true;
+  await context.route(paths, (route) =>
+    expired
+      ? route.fulfill({ status: 302, headers: { location: "https://access.remit.test/login" } })
+      : route.fallback(),
+  );
+  await context.route("**/*reauth=1*", (route) => {
+    expired = false;
+    return route.continue();
+  });
+};
+
 test("cold offline launch keeps downloaded mail after the Access cookie expires, then reconnects", async () => {
   const profile = await mkdtemp(join(tmpdir(), "remit-access-offline-"));
   const launch = async (offline = false) => {
@@ -400,35 +409,15 @@ test("cold offline launch keeps downloaded mail after the Access cookie expires,
     // Return to the remembered list while still offline, before recovery starts.
     await page.goto("/mail/inbox");
     await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
-    // Local Wrangler has no Access edge: simulate its expired-cookie redirect.
-    await context.route("**/api/session", (route) =>
-      route.fulfill({ status: 302, headers: { location: "https://access.remit.test/login" } }),
-    );
-    // A manual cross-origin redirect is opaque in Chromium, so it does not
-    // expose a 302 response event to Playwright.
-    const refused = page.waitForRequest("**/api/session");
-    // Exercise manual recovery when automatic renewal has already run once.
-    await page.evaluate(() =>
-      sessionStorage.setItem("remit-access-renewal-at", String(Date.now())),
-    );
-    await context.setOffline(false);
-    await refused;
-    await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
-    const signIn = page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Sign in", exact: true });
-    await expect(signIn).toBeVisible();
-    await context.unroute("**/api/session");
-    const session = page.waitForResponse(
-      (response) => response.url().endsWith("/api/session") && response.status() === 200,
-    );
+    await expireAccess(context);
+    const renewal = page.waitForRequest((request) => request.url().includes("reauth=1"));
     const config = page.waitForResponse(
       (response) => response.url().endsWith("/api/config") && response.status() === 200,
     );
-    await signIn.click();
-    await session;
-    await shellReady(page);
+    await context.setOffline(false);
+    await renewal;
     await config;
+    await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
     await page.goto(`/downloads/${messageId}`);
     await readBody(page);
   } finally {
@@ -437,25 +426,21 @@ test("cold offline launch keeps downloaded mail after the Access cookie expires,
   }
 });
 
-test("a different server partition wipes the previous tenant before reauthentication", async ({
+test("a different server partition wipes the previous tenant before it signs out", async ({
   context,
   page,
 }) => {
   await downloaded(page);
+  const observer = await openObserver(context);
   await context.setOffline(true);
   const otherIdentity = mintIdentity("pwa-other");
   const other = await tenantJson(otherIdentity)<{ partitionKey: string }>("GET", "/session");
   expect(other.partitionKey).not.toBe(partitionKey);
   await context.setExtraHTTPHeaders({ "x-dev-identity": otherIdentity });
-  const navigation = page.waitForNavigation();
+  const signedOut = signOutRequest(page);
   await context.setOffline(false);
-  const response = await navigation;
-  expect(new URL(response?.url() ?? "").searchParams.get("reauth")).toBe("1");
-  expect(response?.fromServiceWorker()).toBe(false);
-  const state = await stored(page);
-  expect(JSON.stringify(state.records)).not.toContain(messageId);
-  expect(state.caches.some((name) => name.includes(encodeURIComponent(partitionKey)))).toBe(false);
-  await expect(page.getByRole("link", { name: SUBJECT, exact: true })).toHaveCount(0);
+  await signedOut;
+  await wiped(observer);
 });
 
 test("offline logout purges downloads before the sign-out navigation", async ({
@@ -463,48 +448,46 @@ test("offline logout purges downloads before the sign-out navigation", async ({
   page,
 }) => {
   await downloaded(page);
-  const observer = await context.newPage();
-  await observer.goto("/downloads");
-  await shellReady(observer);
+  const observer = await openObserver(context);
   await page.goto("/mail/inbox");
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await context.setOffline(true);
-  // Inspect from another tab: evaluating the navigating page while its request
-  // is paused deadlocks Chromium's navigation. Keep the sign-out hop local.
-  await context.route("**/signout", (route) => route.abort());
-  const logout = page.waitForRequest((request) => new URL(request.url()).pathname === "/signout");
+  const signedOut = signOutRequest(page);
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-  await logout;
+  await signedOut;
   await wiped(observer);
 });
 
-// The edge answers an expired Access session with a 302 to its login page; under
-// `redirect: "manual"` that is an opaque redirect, never a 200 page.
+// Under `redirect: "manual"` the redirect of the edge is opaque, never a 200 page.
 test("an Access login redirect is not stored as a mail part", async ({ context, page }) => {
+  // Over 768 KiB a description leaves the text out, and the app reads the part.
+  const body = `Read as a part: ${crypto.randomUUID()}`;
+  const filler = `<!--\r\n${`${"x".repeat(76)}\r\n`.repeat(11_000)}-->`;
+  const id = await syncMessage(`Large mail ${crypto.randomUUID()}`, body, filler);
   await page.goto("/downloads");
   await shellReady(page);
+  await controlled(page);
+  await expireAccess(context, "**/content/**");
+  const renewal = page.waitForRequest((request) => request.url().includes("reauth=1"));
+  await page.goto(`/downloads/${id}`);
+  await renewal;
+  await readBody(page, body);
   await expect
-    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), poll)
-    .toBe(true);
-  await context.route("**/content/**", (route) =>
-    route.fulfill({ status: 302, headers: { location: "https://access.remit.test/login" } }),
-  );
-  await page.goto(`/downloads/${messageId}`);
-  await expect(page.getByRole("heading", { name: SUBJECT })).toBeVisible();
-  await expect(
-    page
-      .getByRole("alert")
-      .filter({ hasText: /message body|download|content|session/i })
-      .first(),
-  ).toBeVisible();
-  const state = await stored(page);
-  expect(state.records.some(({ key }) => String(key).startsWith("part:"))).toBe(false);
+    .poll(
+      async () =>
+        (await stored(page)).records.filter(({ key }) => String(key).startsWith("part:")).length,
+      poll,
+    )
+    .toBe(1);
+  await context.setOffline(true);
+  await page.reload();
+  await readBody(page, body);
 });
 
 test("mail that mentions Cloudflare Access renders and downloads", async ({ page }) => {
   const body = "Your Cloudflare Access login code is 482913.";
-  const message = await syncMessage(`Access code ${crypto.randomUUID()}`, body);
-  await downloaded(page, message.messageId, body, message.contentUrl);
+  const id = await syncMessage(`Access code ${crypto.randomUUID()}`, body);
+  await downloaded(page, id, body);
 });
 
 test("the Chromium install button consumes the browser's PWA prompt", async ({ page }) => {
