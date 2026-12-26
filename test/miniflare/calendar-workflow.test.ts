@@ -17,12 +17,18 @@ const consoleSpies = (["debug", "info", "warn", "error"] as const).map((level) =
   vi.spyOn(console, level).mockImplementation(() => {}),
 );
 
-/** What the log says of each run of a kind of job. */
+/** What the log says of each run of a kind of job, in order. */
 const logged = (kind: CalendarJobEvent["type"]) =>
   consoleSpies
-    .flatMap((spy) => spy.mock.calls.map(([line]) => String(line)))
-    .filter((line) => line.includes(`"type":"${kind}"`))
-    .map((line) => JSON.parse(line))
+    .flatMap(({ mock }) =>
+      mock.calls.map(([line], at) => ({
+        line: String(line),
+        order: mock.invocationCallOrder[at] ?? 0,
+      })),
+    )
+    .filter(({ line }) => line.includes(`"type":"${kind}"`))
+    .sort((left, right) => left.order - right.order)
+    .map(({ line }) => JSON.parse(line))
     .map(({ event, attempt, outcome, errorKind }) => [event, attempt, outcome ?? errorKind]);
 
 afterEach(() => {
