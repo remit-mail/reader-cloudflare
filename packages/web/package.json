@@ -7,9 +7,9 @@
     "build": "REMIT_SPELLCHECK_LANGUAGES= vite build"
   },
   "dependencies": {
-    "@remit/api-http-client": "0.0.191",
-    "@remit/ui": "0.0.288",
-    "@remit/web-client": "0.0.421",
+    "@remit/api-http-client": "0.0.194",
+    "@remit/ui": "0.0.289",
+    "@remit/web-client": "0.0.422",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
