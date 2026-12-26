@@ -12,7 +12,12 @@ import {
   updateUserSettingsFor,
   userSettingsDepsOf,
 } from "@remit/backend/user-settings-operations";
-import { isSentCopyFiled, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
+import {
+  APPENDED_UID_BY_SERVER,
+  isSentCopyFiled,
+  type SpamPipeline,
+  spamPipelineFromEnv,
+} from "@remit/data-ports";
 import { isNotFoundError } from "@remit/data-ports/errors";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";
@@ -494,7 +499,8 @@ export class TenantMail extends DurableObject<Env> {
 
   /**
    * Shows a mail that went out when the queue gave up on its copy for Sent. It is at
-   * `sent` until then, which the app shows nowhere.
+   * `sent` until then, which the app shows nowhere. When the mail server files that copy
+   * itself, only the search for it was given up, so nothing is missing.
    */
   async settleDeadFiling(
     tenantId: string,
@@ -512,6 +518,7 @@ export class TenantMail extends DurableObject<Env> {
           throw error;
         });
       if (sent?.status !== OutboxMessageStatus.sent || isSentCopyFiled(sent)) return;
+      if (sent.appendedUid === APPENDED_UID_BY_SERVER) return;
       await outboxMessage.updateIfUnchanged(accountConfigId, sent, {
         status: OutboxMessageStatus.unfiled,
         lastError: NEVER_FILED,

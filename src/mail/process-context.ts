@@ -18,7 +18,7 @@ import type {
   SendMessageContext,
   SmtpDataPorts,
 } from "@remit/smtp-worker/process";
-import { accessTokens } from "../api/config";
+import { accessTokens, apiConfig } from "../api/config";
 import {
   BODY_BATCH_SIZE,
   BODY_PROCESS_BYTES_IN_FLIGHT,
@@ -117,6 +117,7 @@ export const sendContext = (
   storage: client.storage,
   messageManagement: queueProducer<"Standard", AppendSentMessageEvent>("Standard", env, tenantId),
   tokenService: accessTokens,
+  providers: apiConfig.providers,
   getSocket: workersSmtpSocket,
   maxAttempts: attemptsOn("smtp"),
   turns: new Map(),
