@@ -58,12 +58,11 @@ const always = ["app-fanout", "app-dlq"];
 
 const expected = {
   None: { app: always, sync: [], ticks: false },
-  AppWorker: { app: [...mail, ...always], sync: [], ticks: true },
   SyncWorker: { app: [send, ...always], sync: mail.filter((queue) => queue !== send), ticks: true },
 };
 
 for (const mailJobs of MAIL_JOBS as (keyof typeof expected)[]) {
-  test(`${mailJobs} gives each queue at most one consumer, on the Worker it names`, () => {
+  test(`${mailJobs} gives each queue at most one consumer`, () => {
     const { app, sync, crons } = render(mailJobs);
     const { ticks, ...consumers } = expected[mailJobs];
     assert.deepEqual({ app, sync }, consumers);

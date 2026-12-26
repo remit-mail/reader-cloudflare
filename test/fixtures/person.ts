@@ -8,21 +8,25 @@ import { env as testEnv } from "cloudflare:workers";
 import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { vi } from "vitest";
-import type { Env, JobsEnv } from "../../src/env";
+import type { Env, JobsEnv, SyncEnv } from "../../src/env";
 import worker from "../../src/index";
 import jobsWorker from "../../src/jobs/index";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { FAMILY_OF, type QueueEnvelope } from "../../src/queue/routing";
+import syncWorker from "../../src/sync/index";
 import { storesOf, type TenantStores } from "./tenant-mail";
 
-const env = testEnv as unknown as Env;
+const env = testEnv as unknown as Env & SyncEnv;
+
+const MAIL_JOB_QUEUES: ReadonlySet<string> = new Set(["sync", "body", "mutation"]);
 
 /** Signs upload links and sign-ins, so the Worker of a test and the object have to share it. */
 export const SIGNING_SECRET = { get: async () => "a-test-secret-of-at-least-32-characters" };
 
 /**
  * A signed-in person whose queued jobs are kept here until a test runs them. `fanoutIn` is the
- * Worker that takes the fanout queue. The jobs Worker takes the calendar queue.
+ * Worker that takes the fanout queue. The jobs Worker takes the calendar queue, and the sync Worker
+ * the jobs for the mail server.
  */
 export const personWith = async (
   tenantId: string,
@@ -127,7 +131,7 @@ export const personWith = async (
       const ctx = createExecutionContext();
       await (queue === "calendar" || (queue === "fanout" && fanoutIn === "JobsWorker")
         ? jobsWorker.queue(batch, jobsEnv, ctx)
-        : worker.queue(batch, env));
+        : (MAIL_JOB_QUEUES.has(queue) ? syncWorker : worker).queue(batch, env));
       retries.push(...retry.mock.calls);
       const { explicitAcks } = await getQueueResult(batch, ctx);
       return explicitAcks.length === 1 ? "Acked" : "Retried";

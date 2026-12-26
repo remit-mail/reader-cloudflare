@@ -21,22 +21,25 @@ const families = [...Object.keys(MAX_RETRIES), DEAD_LETTER_SUFFIX];
 const sync = readJsonc(SYNC_WRANGLER_CONFIG);
 const jobs = readJsonc(JOBS_WRANGLER_CONFIG);
 const consumersOf = (scope) => scope.queues?.consumers ?? [];
-// A Worker beside the app Worker takes every queue its config lists, and the app Worker the rest.
-const beside = ({ limits, queues: { consumers } }, elsewhere = []) => [
-  { limits, ratelimits: config.ratelimits },
-  [
-    ...consumersOf(config).filter(({ queue }) => !consumers.some((taken) => taken.queue === queue)),
-    ...consumers,
-    ...elsewhere,
-  ],
-];
 // Every deployment has the jobs Worker, and there the calendar queue is always consumed.
 const calendar = consumersOf(jobs).filter(({ queue }) => queueFamilyOf(queue) === CALENDAR_FAMILY);
+const everywhere = [...consumersOf(config), ...consumersOf(sync), ...calendar];
+const beside = ({ limits }) => ({ limits, ratelimits: config.ratelimits });
 // Each scope is what one deployment consumes, over the Workers in it.
 const scopes = [
-  ["top level", config, [...consumersOf(config), ...calendar]],
-  ["the sync Worker", ...beside(sync, calendar)],
-  ["the jobs Worker", ...beside(jobs)],
+  ["top level", config, everywhere],
+  ["the sync Worker", beside(sync), everywhere],
+  // With every queue that the jobs Worker can take.
+  [
+    "the jobs Worker",
+    beside(jobs),
+    [
+      ...everywhere.filter(
+        ({ queue }) => !consumersOf(jobs).some((taken) => taken.queue === queue),
+      ),
+      ...consumersOf(jobs),
+    ],
+  ],
   ...Object.entries(config.env ?? {}).map(([name, scope]) => [
     `env.${name}`,
     scope,
