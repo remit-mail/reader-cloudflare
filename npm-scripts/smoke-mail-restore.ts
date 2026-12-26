@@ -15,6 +15,7 @@ const STEP = "put mail back";
 // Not the prefix that smoke:dev cleans up by: a mail on "Queued" can't be deleted.
 const SUBJECT = "Restore smoke";
 const FILE = "the file of draft B\n";
+const MINUTE_MS = 60_000;
 
 type Restored = Extract<MailRestore, { ok: true }>;
 
@@ -76,7 +77,10 @@ export const checkMailRestore = async (target: Target, accountId: string): Promi
     outboxDetailOperationsSendOutboxMessage({ path: { outboxMessageId: waiting } }),
   );
   const draftA = await write("draft A");
-  const points = await post<MailPoints>(MAIL_POINTS_PATH, { time: new Date().toISOString() });
+  // The Worker refuses a time that is later than its own clock, and this machine's may run ahead.
+  // The restore goes to `now`, the exact bookmark of this call, whatever time is asked.
+  const time = new Date(Date.now() - MINUTE_MS).toISOString();
+  const points = await post<MailPoints>(MAIL_POINTS_PATH, { time });
   console.log(`${STEP}: points ${JSON.stringify(points)}`);
 
   await succeeds(
