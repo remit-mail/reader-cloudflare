@@ -197,3 +197,49 @@ it("gives back a mail that a person deleted and that is gone, and keeps its row"
     abandonedMutation: MessageMutation.delete,
   });
 });
+
+it("ends the job for the text of departed mail on its last try, and keeps every row", async () => {
+  const { accountId, accountConfigId, inbox, run, rows, queued } =
+    await personWithDepartedMail("departed-text");
+  const before = await rows();
+  const text = {
+    type: "SYNC_MESSAGE_BODY",
+    accountId,
+    mailboxId: inbox,
+    messageIds: before.filter(({ uid }) => uid !== 3).map((row) => row.messageId),
+  } as const;
+
+  for (const attempt of [1, 2, 3])
+    expect(await run(text, attempt)).toMatchObject({ outcome: "Retried" });
+  expect(queued).toEqual([]);
+  expect(await run(text, 4)).toMatchObject({ outcome: "Acked" });
+
+  const search = { type: "PLACEMENT_MOVE_PUSH", accountId, accountConfigId, departedFrom: inbox };
+  expect(queued).toMatchObject([search]);
+  for (const event of [...queued]) expect(await run(event)).toMatchObject({ outcome: "Acked" });
+  expect(queued).toHaveLength(1);
+  expect(await rows()).toEqual(before);
+});
+
+it("ends the job for the star of a departed mail on its last try, and keeps the row and the star", async () => {
+  const { accountId, accountConfigId, inbox, departed, server, run, rows, queued, inObject } =
+    await personWithDepartedMail("departed-star");
+  const { messageId } = departed;
+  const star = { messageId, flagName: "\\Flagged" };
+  await inObject(({ mail }) =>
+    mail.flagPush.put({ ...star, accountId, accountConfigId, mailboxId: inbox, operation: "add" }),
+  );
+  const before = await rows();
+  const push = { type: "FLAG_PUSH", accountId, accountConfigId, ...star } as const;
+  server.failNext.STORE = new Error("Connection reset");
+
+  expect(await run(push, 4)).toMatchObject({ outcome: "Acked" });
+
+  expect(queued).toMatchObject([{ type: "PLACEMENT_MOVE_PUSH", messageId, departedFrom: inbox }]);
+  for (const event of [...queued]) expect(await run(event)).toMatchObject({ outcome: "Acked" });
+  expect(queued).toHaveLength(1);
+  expect(await rows()).toEqual(before);
+  expect(await inObject(({ mail }) => mail.flagPush.find(messageId, star.flagName))).toMatchObject({
+    operation: "add",
+  });
+});
