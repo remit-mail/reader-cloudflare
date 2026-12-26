@@ -94,10 +94,7 @@ it.each([
     Readable.from(piecesOf(archive)),
   );
 
-  const stored = await MAIL.get(key);
-  if (stored === null) throw new Error("the archive is stored");
-  expect(stored.httpMetadata?.contentType).toBe("application/zip");
-  await stored.body.cancel();
+  expect((await MAIL.head(key))?.httpMetadata?.contentType).toBe("application/zip");
   const readBack = await storage.retrieveExportArchiveStream("config", name);
   expect((await buffer(readBack)).equals(archive)).toBe(true);
 

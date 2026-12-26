@@ -4,6 +4,7 @@ import {
   processAccountFanoutEvent,
   processAccountPurgeEvent,
 } from "@remit/account-worker/process";
+import { BODY_BATCH_SIZE } from "../api/host-limits";
 import type { ReaderEvent } from "../queue/routing";
 import { UnservedEventError } from "./mail-jobs";
 
@@ -15,7 +16,7 @@ export const runFanoutJob = (event: ReaderEvent, purge: AccountPurgeContext): Pr
     case "SenderNeverSpamBackApply":
       return processAccountFanoutEvent(event, { client });
     case "AccountExport":
-      return processAccountExportEvent(event, { client });
+      return processAccountExportEvent(event, { client, bodyBatchSize: BODY_BATCH_SIZE });
     case "AccountDelete":
     case "FinalizeAccountDelete":
     case "AccountDataPurge":

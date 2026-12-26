@@ -48,8 +48,8 @@ export const TEXT_MEMORY_BYTES = 12 * 1024 * 1024;
 // Longer than a refresh takes, with a feed that hangs for 30 s.
 export const CALENDAR_SECOND_DELIVERY_SECONDS = 60;
 
-// A refresh reads this many calendar feeds of a person side by side, so one that hangs holds up no
-// other. A larger feed is refused.
+// A refresh downloads this many calendar feeds of a person before their turn to be stored. A larger
+// feed is refused.
 export const CALENDAR_READS_AT_ONCE = 2;
 export const CALENDAR_FEED_MAX_BYTES = 2 * 1024 * 1024;
 
