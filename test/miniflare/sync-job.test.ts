@@ -3,8 +3,7 @@ import { sql } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { mailContract } from "../../src/commit";
-import type { Env } from "../../src/env";
-import { reportedJob } from "../../src/mail/mail-jobs";
+import { reportedJob } from "../../src/mail/reported-job";
 import {
   type MailCall,
   type MailJob,
@@ -24,12 +23,6 @@ const callOver = (
 ): MailCall => mailCaller({ storage, stub, tenantId: "sync-job", contract, stop: () => {} }).call;
 
 const tenantObject = (): MailSqlStub => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName("sync-job"));
-
-// A real object whose class has no mailSql, as the tenant object had before this release.
-const objectWithoutMailSql = (): MailSqlStub => {
-  const { OLD_TENANT_MAIL: old } = env as unknown as { OLD_TENANT_MAIL: Env["TENANT_MAIL"] };
-  return old.get(old.idFromName("sync-job"));
-};
 
 const refusing = { mailSql: async () => ({ state: "OtherRelease" }) } as unknown as MailSqlStub;
 
@@ -71,10 +64,8 @@ it("sends no SQL once a read of its own storage fails", async () => {
   expect(stub).not.toHaveBeenCalled();
 });
 
-it.each([
-  ["has another contract", callOver(tenantObject, "another contract")],
-  ["has no mailSql", callOver(objectWithoutMailSql)],
-])("never starts a job against an object that %s", async (_object, call) => {
+it("never starts a job against an object that has another contract", async () => {
+  const call = callOver(tenantObject, "another contract");
   const handle = vi.fn(async () => {});
 
   const message = await deliver(call, handle);

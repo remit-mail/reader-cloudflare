@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CALENDAR_FAMILY, queueFamilyOf } from "../src/queue/routing.ts";
-import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, SEND_FAMILY, STAGES } from "./stages.mjs";
+import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, STAGES } from "./stages.mjs";
 
 const root = join(import.meta.dirname, "..");
 
@@ -47,33 +47,29 @@ const stripJsonc = (text) => {
 
 export const readJsonc = (path) => JSON.parse(stripJsonc(readFileSync(path, "utf8")));
 
-const APP_WORKER = "AppWorker";
-const SYNC_WORKER = "SyncWorker";
-const JOBS_WORKER = "JobsWorker";
-
 const isCalendar = ({ queue }) => queueFamilyOf(queue) === CALENDAR_FAMILY;
 
 const reachesMailServer = ({ queue }) => MAIL_SERVER_FAMILIES.includes(queueFamilyOf(queue));
 
-// A queue takes one consumer. The queues of the stage's jobsQueues go to the jobs Worker, and so does
-// the calendar queue, which no other Worker can run. Of the others, the sync, body and mutation queues go to the Worker that mailJobs names, and to no other.
-const consumersOn = (worker, { queues }, { mailJobs, jobsQueues }) => {
+// A queue takes one consumer. Each config lists what its Worker can take. The queues of the stage's
+// jobsQueues go to the jobs Worker, and so does the calendar queue, which no other Worker can run.
+const jobsConsumers = ({ queues }, { jobsQueues }) => {
+  const listed = queues.consumers.filter(({ queue }) => jobsQueues.includes(queueFamilyOf(queue)));
+  if (listed.length !== jobsQueues.length) {
+    throw new Error(`the jobs Worker can't consume every queue of ${jobsQueues.join(", ")}`);
+  }
+  return [...listed, ...queues.consumers.filter(isCalendar)];
+};
+
+// The app Worker and the sync Worker take the rest of theirs, without the mail queues on None.
+const mailConsumers = ({ queues }, { mailJobs, jobsQueues }) => {
   if (!MAIL_JOBS.includes(mailJobs)) {
     throw new Error(`unknown mailJobs ${mailJobs}; pick one of ${MAIL_JOBS.join(", ")}`);
   }
-  const onList = ({ queue }) => jobsQueues.includes(queueFamilyOf(queue));
-  if (worker === JOBS_WORKER) {
-    const listed = queues.consumers.filter(onList);
-    if (listed.length !== jobsQueues.length) {
-      throw new Error(`the jobs Worker can't consume every queue of ${jobsQueues.join(", ")}`);
-    }
-    return [...listed, ...queues.consumers.filter(isCalendar)];
-  }
-  const staysHere = ({ queue }) => mailJobs !== "None" && queueFamilyOf(queue) === SEND_FAMILY;
   return queues.consumers.filter(
     (consumer) =>
-      !onList(consumer) &&
-      (mailJobs === worker || !reachesMailServer(consumer) || staysHere(consumer)),
+      !jobsQueues.includes(queueFamilyOf(consumer.queue)) &&
+      (mailJobs !== "None" || !reachesMailServer(consumer)),
   );
 };
 
@@ -87,31 +83,32 @@ export const e2eConfigsOf = (slot) => ({
   queues: join(root, "e2e", `durable-queues.e2e.${slot}.jsonc`),
 });
 
-// The rendered copies carry what a run decides: which Worker runs which jobs,
+// The rendered copies carry what a run decides: which Worker runs the fanout jobs,
 // and the vars, because `wrangler dev` gives its --var flags to the first Worker only.
 export const writeWranglerE2e = (configs, vars, settings) => {
-  const render = (worker, base) => ({
+  const render = (consumersOf, base) => ({
     ...base,
     env: {
       e2e: {
         ...base.env.e2e,
         vars: { ...base.env.e2e.vars, ...vars },
-        queues: { ...base.env.e2e.queues, consumers: consumersOn(worker, base, settings) },
+        queues: { ...base.env.e2e.queues, consumers: consumersOf(base, settings) },
       },
     },
   });
-  writeConfig(configs.app, render(APP_WORKER, readJsonc(WRANGLER_CONFIG)));
-  writeConfig(configs.sync, render(SYNC_WORKER, readJsonc(SYNC_WRANGLER_CONFIG)));
-  writeConfig(configs.jobs, render(JOBS_WORKER, readJsonc(JOBS_WRANGLER_CONFIG)));
+  writeConfig(configs.app, render(mailConsumers, readJsonc(WRANGLER_CONFIG)));
+  writeConfig(configs.sync, render(mailConsumers, readJsonc(SYNC_WRANGLER_CONFIG)));
+  writeConfig(configs.jobs, render(jobsConsumers, readJsonc(JOBS_WRANGLER_CONFIG)));
 };
 
 // Takes the four queues out of the rendered copies. e2e/durable-queues.ts stands in
 // for them, and `silentQueue` is one that takes a message and never answers.
-export const writeDurableQueuesE2e = (configs, mailJobs, silentQueue, controlPort) => {
+export const writeDurableQueuesE2e = (configs, silentQueue, controlPort) => {
   const relay = readJsonc(DURABLE_QUEUES_CONFIG);
-  const consumers = readJsonc(WRANGLER_CONFIG).queues.consumers.filter(reachesMailServer);
+  const consumers = [WRANGLER_CONFIG, SYNC_WRANGLER_CONFIG]
+    .flatMap((path) => readJsonc(path).queues.consumers)
+    .filter(reachesMailServer);
   relay.env.e2e.vars = {
-    MAIL_JOBS: mailJobs,
     PAUSED_QUEUES_URL: `http://127.0.0.1:${controlPort}/queues/paused`,
     MAX_RETRIES: Object.fromEntries(
       consumers.map(({ queue, max_retries }) => [queue, max_retries]),
@@ -241,7 +238,7 @@ export const renderWrangler = (base, outputs, config, stage, settings = STAGES[s
   const captureLoginMail = capturesLoginMail(stage);
   const devMaintenance = opensDevMaintenance(stage);
   const { env: _environments, routes: _routes, ...portable } = base;
-  const shared = renderShared(base, outputs, config, consumersOn(APP_WORKER, base, settings));
+  const shared = renderShared(base, outputs, config, mailConsumers(base, settings));
   return {
     ...portable,
     ...shared,
@@ -290,11 +287,11 @@ export const renderWrangler = (base, outputs, config, stage, settings = STAGES[s
 
 const TENANT_MAIL = "TENANT_MAIL";
 
-const renderBesideApp = (worker, base, outputs, config, settings) => {
+const renderBesideApp = (base, outputs, config, consumers) => {
   const { env: _environments, ...portable } = base;
   return {
     ...portable,
-    ...renderShared(base, outputs, config, consumersOn(worker, base, settings)),
+    ...renderShared(base, outputs, config, consumers),
     durable_objects: {
       ...base.durable_objects,
       bindings: base.durable_objects.bindings.map((binding) =>
@@ -305,14 +302,14 @@ const renderBesideApp = (worker, base, outputs, config, settings) => {
 };
 
 export const renderSyncWrangler = (base, outputs, config, stage, settings = STAGES[stage]) => ({
-  ...renderBesideApp(SYNC_WORKER, base, outputs, config, settings),
+  ...renderBesideApp(base, outputs, config, mailConsumers(base, settings)),
   name: `${outputs.worker_name}-sync`,
 });
 
 export const renderJobsWrangler = (base, outputs, config, stage, settings = STAGES[stage]) => {
   const name = `${outputs.worker_name}-jobs`;
   return {
-    ...renderBesideApp(JOBS_WORKER, base, outputs, config, settings),
+    ...renderBesideApp(base, outputs, config, jobsConsumers(base, settings)),
     name,
     services: [{ ...only(base.services, "SELF", "service"), service: name }],
     // An account holds one Workflow of a name, so each stage has its own.

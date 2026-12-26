@@ -13,7 +13,7 @@ export const TICK_INTERVAL_MS = 5 * 60 * 1000;
 
 export const schedulerTick = (
   client: RemitClient,
-  context: ProcessContext,
+  context: Pick<ProcessContext, "queues" | "metrics" | "log">,
   accountConfigId: string,
   now: number,
   keepsDraftFiles: boolean,

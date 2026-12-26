@@ -6,7 +6,7 @@ import {
 } from "@remit/account-worker/process";
 import { BODY_BATCH_SIZE } from "../api/host-limits";
 import type { ReaderEvent } from "../queue/routing";
-import { UnservedEventError } from "./mail-jobs";
+import { UnservedEventError } from "./reported-job";
 
 export const runFanoutJob = (event: ReaderEvent, purge: AccountPurgeContext): Promise<void> => {
   const { client } = purge;

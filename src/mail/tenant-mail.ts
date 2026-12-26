@@ -23,7 +23,6 @@ import {
   syncStore,
 } from "@remit/drizzle-service";
 import { recordCreateOutcome } from "@remit/imap-worker/mailbox-management";
-import type { ProcessContext } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
@@ -74,12 +73,12 @@ import { purgeContext } from "./account-purge";
 import { runFanoutJob } from "./fanout-jobs";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
 import { checkLargeMail } from "./large-mail-check";
-import { reportedJob, runMailJob, UnservedEventError } from "./mail-jobs";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
-import { meteredPool, readingPool } from "./pool";
-import { processContext, sendContext } from "./process-context";
+import { readingPool } from "./pool";
+import { queueingContext, sendContext } from "./process-context";
 import { clientDeps, clientQueues } from "./remit-client";
+import { reportedJob, UnservedEventError } from "./reported-job";
 import {
   armRestore,
   checkRestore,
@@ -101,7 +100,6 @@ const NEVER_FILED =
 interface Composed {
   readonly tenantId: string;
   readonly client: RemitClient;
-  readonly process: ProcessContext;
   readonly send: SendMessageContext;
   readonly purge: AccountPurgeContext;
 }
@@ -423,10 +421,9 @@ export class TenantMail extends DurableObject<Env> {
     family: Exclude<QueueFamily, "calendar">,
     envelope: QueueEnvelope,
     attempts: number,
-    contract: string,
   ): Promise<ConsumeReport> {
     return reportedJob(family, envelope, attempts, noMailCalls(), () =>
-      this.dispatch(family, envelope, attempts, contract),
+      this.dispatch(family, envelope, attempts),
     );
   }
 
@@ -522,8 +519,8 @@ export class TenantMail extends DurableObject<Env> {
   /** Sends a draft to a mail server in memory, for `smoke:dev`. Only dev sets the var. */
   async checkLargeMail(tenantId: string, outboxMessageId: string): Promise<LargeMailCheck> {
     if (this.env.DEV_MAINTENANCE === undefined) throw new Error("only dev checks a large mail");
-    const composed = await this.compose(tenantId);
-    return checkLargeMail(composed, deriveAccountConfigId(tenantId), outboxMessageId);
+    const { client, send } = await this.compose(tenantId);
+    return checkLargeMail(client, send, deriveAccountConfigId(tenantId), outboxMessageId);
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
@@ -541,10 +538,10 @@ export class TenantMail extends DurableObject<Env> {
     correlationId: string,
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
-      const composed = await this.compose(tenantId);
+      const { client } = await this.compose(tenantId);
       return schedulerTick(
-        composed.client,
-        composed.process,
+        client,
+        queueingContext(this.env, tenantId),
         deriveAccountConfigId(tenantId),
         now,
         // The sweep would report the files that an undo needs as deleted, on every tick.
@@ -621,7 +618,6 @@ export class TenantMail extends DurableObject<Env> {
     family: Exclude<QueueFamily, "calendar">,
     envelope: QueueEnvelope,
     attempts: number,
-    contract: string,
   ): Promise<void> {
     const { tenantId, event } = envelope;
     if (family === "fanout") {
@@ -634,8 +630,9 @@ export class TenantMail extends DurableObject<Env> {
       if (this.isFromBeforeRestore(envelope.restore)) return;
       return consumeSmtp(event, send, attempts);
     }
-    if (contract !== mailContract) throw new OtherReleaseError();
-    return runMailJob(family, event, (await this.compose(tenantId)).process, attempts);
+    // Only an app Worker of another release hands a mail job here, while this object still runs the
+    // old code. The job has to wait for the new code: any other answer uses up its tries before that.
+    throw new OtherReleaseError();
   }
 
   private erase(): Promise<void> {
@@ -664,10 +661,8 @@ export class TenantMail extends DurableObject<Env> {
       }
       return this.composed;
     }
-    const connect = connectImap(transport);
-    const jobPool = meteredPool({ size: 1, overflow: "Wait" }, connect);
     // Opening an email whose body is missing reads it here, so it waits for no job.
-    const readPool = readingPool(connect);
+    const readPool = readingPool(connectImap(transport));
     const client = createRemitClient({
       ...clientDeps(
         this.env,
@@ -683,7 +678,6 @@ export class TenantMail extends DurableObject<Env> {
     this.composed = {
       tenantId,
       client,
-      process: processContext(this.env, tenantId, client, jobPool),
       send: sendContext(this.env, tenantId, this.mail, client),
       purge: purgeContext(this.env, tenantId, client, this.stores, () => this.erase()),
     };
