@@ -41,25 +41,28 @@ const ownerOf = async (tenantId: string) => {
     );
   const addImport = (accountId: string, state: ConfigImportState) =>
     inObject(({ mail }) =>
-      mail.configImport.create({
-        accountConfigId,
-        schemaVersion: 1,
-        state,
-        // Every account of the fixture has this address, so a removed and a kept one share it.
-        document: { accounts: [{ accountId, email: "me@example.test" }] },
-        unresolvedRefs:
-          state === ConfigImportState.Pending
-            ? [
-                {
-                  kind: ConfigImportRefKind.FolderRole,
-                  accountId,
-                  folderPath: "Sent",
-                  target: "Sent",
-                  mailboxId: "None",
-                },
-              ]
-            : [],
-      }),
+      mail.configImport.create(
+        {
+          accountConfigId,
+          schemaVersion: 1,
+          state,
+          // Every account of the fixture has this address, so a removed and a kept one share it.
+          document: { accounts: [{ accountId, email: "me@example.test" }] },
+          unresolvedRefs:
+            state === ConfigImportState.Pending
+              ? [
+                  {
+                    kind: ConfigImportRefKind.FolderRole,
+                    accountId,
+                    folderPath: "Sent",
+                    target: "Sent",
+                    mailboxId: "None",
+                  },
+                ]
+              : [],
+        },
+        [],
+      ),
     );
 
   return {
