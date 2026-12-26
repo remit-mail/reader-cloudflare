@@ -241,6 +241,7 @@ test.describe("first visit", () => {
     await page.goto("/downloads");
     await expect(page.getByText("Session check failed: 503")).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/downloads");
+    expect(await page.evaluate(() => sessionStorage.getItem("remit-access-renewal-at"))).toBeNull();
     expect(
       await page.evaluate(async () => ({
         databases: (await indexedDB.databases()).map(({ name }) => name),

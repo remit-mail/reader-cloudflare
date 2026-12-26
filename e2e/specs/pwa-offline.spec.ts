@@ -132,7 +132,7 @@ const syncMessage = async (subject: string, body: string, extraHtml = "") => {
   );
   const message = threads.items.find((item) => item.subject === subject);
   if (!message) throw new Error(`Expected synced message "${subject}"`);
-  const contentUrl = await waitFor(async () => {
+  await waitFor(async () => {
     const description = await json<{ bodyParts: { contentUrl?: string }[] }>(
       "GET",
       `/messages/${message.messageId}`,
@@ -140,9 +140,8 @@ const syncMessage = async (subject: string, body: string, extraHtml = "") => {
     const url = description.bodyParts.find((part) => part.contentUrl)?.contentUrl;
     if (!url) return;
     const response = await fetch(url, { headers: { "x-dev-identity": identity } });
-    if (response.status === 200 && (await response.text()).includes(body)) return url;
+    return response.status === 200 && (await response.text()).includes(body);
   }, Boolean);
-  if (!contentUrl) throw new Error(`Expected body for "${subject}"`);
   return message.messageId;
 };
 
@@ -410,13 +409,12 @@ test("cold offline launch keeps downloaded mail after the Access cookie expires,
     await page.goto("/mail/inbox");
     await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
     await expireAccess(context);
-    const renewal = page.waitForRequest((request) => request.url().includes("reauth=1"));
-    const config = page.waitForResponse(
-      (response) => response.url().endsWith("/api/config") && response.status() === 200,
+    // Refused until the renewal, so a 200 can only reach the renewed page.
+    const session = page.waitForResponse(
+      (response) => response.url().endsWith("/api/session") && response.status() === 200,
     );
     await context.setOffline(false);
-    await renewal;
-    await config;
+    await session;
     await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
     await page.goto(`/downloads/${messageId}`);
     await readBody(page);
@@ -461,7 +459,8 @@ test("offline logout purges downloads before the sign-out navigation", async ({
 // Under `redirect: "manual"` the redirect of the edge is opaque, never a 200 page.
 test("an Access login redirect is not stored as a mail part", async ({ context, page }) => {
   // Over 768 KiB a description leaves the text out, and the app reads the part.
-  const body = `Read as a part: ${crypto.randomUUID()}`;
+  // A mail may mention Access without passing for its login page.
+  const body = `Your Cloudflare Access login code is 482913. ${crypto.randomUUID()}`;
   const filler = `<!--\r\n${`${"x".repeat(76)}\r\n`.repeat(11_000)}-->`;
   const id = await syncMessage(`Large mail ${crypto.randomUUID()}`, body, filler);
   await page.goto("/downloads");
@@ -482,12 +481,6 @@ test("an Access login redirect is not stored as a mail part", async ({ context, 
   await context.setOffline(true);
   await page.reload();
   await readBody(page, body);
-});
-
-test("mail that mentions Cloudflare Access renders and downloads", async ({ page }) => {
-  const body = "Your Cloudflare Access login code is 482913.";
-  const id = await syncMessage(`Access code ${crypto.randomUUID()}`, body);
-  await downloaded(page, id, body);
 });
 
 test("the Chromium install button consumes the browser's PWA prompt", async ({ page }) => {
