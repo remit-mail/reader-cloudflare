@@ -7,10 +7,14 @@ import { PROD, STAGES } from "./stages.mjs";
 const root = join(import.meta.dirname, "..");
 const migrations = join(root, "migrations", "mail");
 
+// Raise this when the mail jobs of two releases may not mix and nothing else below changed.
+const RULE = 1;
+
 // What a mail job and the tenant object it works on must agree on: the tables, the form of
 // the SQL calls, the events on the queues and the Worker that runs the jobs. A calendar job
 // never calls the tenant object, so its events are left out.
 const agreedOn = () => ({
+  rule: RULE,
   migrations: readdirSync(migrations, { recursive: true })
     .filter((path) => path.endsWith(".sql"))
     .sort()

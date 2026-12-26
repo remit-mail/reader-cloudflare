@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { readableClient } from "@remit/backend/providers-from-env";
 import type { ApiConfig } from "@remit/backend/serve";
 import { AccountService } from "@remit/domain-enums";
+import { logger } from "@remit/logger";
 import { createAccessTokenService, type ProviderList } from "@remit/mail-oauth-service";
 import { API_PATH } from "@remit/mcp-server/app";
 import { googleProvider } from "@remit/provider-google";
@@ -78,4 +79,4 @@ export const commandLineConfig: ApiConfig = {
   contentDeliveryDomain: COMMAND_LINE_ORIGIN,
 };
 
-export const accessTokens = createAccessTokenService(providers);
+export const accessTokens = createAccessTokenService(providers, logger);
