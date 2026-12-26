@@ -89,7 +89,7 @@ The setting `mailJobs` in `npm-scripts/stages.mjs` says whether a stage works on
 
 | Script                                    | Does                                                                                               |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `npm run dev`                             | `wrangler dev` of the app, the sync and the jobs Worker on port 8790, bound to `0.0.0.0`           |
+| `npm run dev`                             | `wrangler dev` of the app and the sync Worker on port 8790, bound to `0.0.0.0`                     |
 | `npm run build`                           | Vite builds the web client into `packages/web/dist`                                                |
 | `npm run dashboards`                      | Create or update the Observability saved queries in `npm-scripts/dashboards.mjs`                   |
 | `npm run tail`                            | `wrangler tail --format pretty`; needs Workers Tail Read, which no agent token holds               |

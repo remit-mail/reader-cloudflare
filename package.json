@@ -12,7 +12,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "wrangler dev --config wrangler.jsonc --config wrangler.sync.jsonc --config wrangler.jobs.jsonc --ip 0.0.0.0 --port 8790",
+    "dev": "wrangler dev --config wrangler.jsonc --config wrangler.sync.jsonc --ip 0.0.0.0 --port 8790",
     "tail": "node npm-scripts/wrangler.mjs tail --format pretty",
     "deploy": "node npm-scripts/deploy.mjs",
     "fix": "biome check --write .",
