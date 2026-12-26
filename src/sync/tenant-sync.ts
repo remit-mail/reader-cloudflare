@@ -81,6 +81,9 @@ export class TenantSync extends DurableObject<SyncEnv> {
       stop: () => ctx.abort("the mail database was put back"),
     });
     const { repositories, storage } = openRepositories(env, call, restored);
+    // Only reader's search for mail that left its folder calls this. An empty answer leaves the
+    // search out: its jobs end and every row stays. Remove this with reader's repair of the search.
+    repositories.message.listUids = async () => [];
     const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
     const client = syncClient(
       clientDeps(env, tenantId, repositories, storage, transport, pool, this.spamPipeline),
