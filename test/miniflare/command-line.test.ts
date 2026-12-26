@@ -73,8 +73,9 @@ const inboxWith = (person: Person, subjects: readonly string[]) =>
     return { accountId, messageIds: listed.map(({ messageId }) => messageId) };
   });
 
-const textArrives = (person: Person, accountId: string, messageId = "") =>
+const textArrives = (person: Person, accountId: string, messageId: string | undefined) =>
   person.inObject(async ({ storage }) => {
+    if (messageId === undefined) throw new Error("the mail is not listed");
     const { accountConfigId } = person;
     const content = Buffer.from("Subject: whole\r\n\r\nAll of it.\r\n");
     await storage.storeMessageBody({ accountConfigId, accountId, messageId, content });

@@ -197,6 +197,44 @@ it("stops every mail but those that are finished or in the person's hands, also 
   expect(found).toEqual(after);
 });
 
+it("mails no guest again when their mail comes back as not sent and the event is saved or deleted", async () => {
+  const owner = await person("guest");
+  const { calendarId } = await owner.api<{ calendarId: string }>("POST", "/calendars", {
+    displayName: "Own",
+    urlSegment: "own",
+  });
+  const {
+    calendarObjectId,
+    sends: [{ outboxMessageId: id } = { outboxMessageId: "" }],
+  } = await owner.api<{ calendarObjectId: string; sends: { outboxMessageId: string }[] }>(
+    "POST",
+    "/calendar-events",
+    {
+      calendarId,
+      summary: "Lunch",
+      start: "2027-01-05T12:00:00Z",
+      end: "2027-01-05T13:00:00Z",
+      attendees: [{ email: "recipient@remit.test", displayName: "" }],
+    },
+  );
+  const event = `/calendar-events/${calendarObjectId}?calendarId=${calendarId}`;
+  await owner.inObject((_, { storage }) =>
+    storage.sql.exec("UPDATE outbox_message SET status = 'failed' WHERE outbox_message_id = ?", id),
+  );
+  const point = await owner.remember();
+  await owner.api("PATCH", event, { summary: "Lunch" });
+  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+  expect(await mailsSent()).toBe(1);
+
+  await owner.restore(point);
+
+  const { sends } = await owner.api<{ sends: unknown[] }>("PATCH", event, { summary: "Lunch" });
+  expect(sends).toEqual([]);
+  expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
+  await owner.api("DELETE", event);
+  expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
+});
+
 it.each(["draft", "queued", "sending"] as const)(
   "drops a job from before the restore for a mail that comes back as %s, also before anybody checked it",
   async (status) => {
