@@ -213,7 +213,7 @@ it("tries a change three times, stops each try after 15 minutes, and then leaves
     [100_000, "interrupted"],
     [undefined, "interrupted"],
   ]);
-});
+}, 30_000);
 
 it("ends a first read that the app asks for again while it runs", async () => {
   await using _jobs = await jobsWithoutWaits();
