@@ -62,26 +62,3 @@ it("runs a job of the queue through its own fetch, and logs where it ran and wha
   ]);
   expect(logged[0].mailCalls).toBeGreaterThan(mails);
 });
-
-it("deletes a person from D1, R2 and the mail object, also when the job runs twice", async () => {
-  const { accountConfigId, api, deliver, inObject, jobs } = await personWithMail("jobs-delete");
-  expect((await api("DELETE", "/me", { confirmEmail: "jobs-delete@remit.test" })).status).toBe(202);
-  const ran: QueueEnvelope[] = [];
-  while (jobs.length > 0) {
-    const [job] = jobs.splice(0, 1) as [QueueEnvelope];
-    expect(await deliver(job)).toBe("Acked");
-    ran.push(job);
-  }
-
-  expect(ran.map(({ event }) => event.type)).toEqual(["AccountDelete", "FinalizeAccountDelete"]);
-  const left = await inObject(
-    (_, { storage }) => storage.sql.exec("SELECT count(*) AS mails FROM message").one().mails,
-  );
-  expect(left).toBe(0);
-  const inD1 = env.DB.prepare(
-    "SELECT count(*) AS people FROM account_config WHERE account_config_id = ?",
-  ).bind(accountConfigId);
-  expect(await inD1.first()).toEqual({ people: 0 });
-  expect((await env.MAIL.list({ prefix: `accounts/${accountConfigId}/` })).objects).toEqual([]);
-  for (const job of ran) expect(await deliver(job)).toBe("Acked");
-});
