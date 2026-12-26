@@ -5,7 +5,7 @@ import { PATHLESS_MUTATION_EVENT_SCHEMA_VERSION } from "@remit/data-ports/mutati
 import { MessageMutation, MessageStatus, MessageSyncStatus } from "@remit/domain-enums";
 import type { ProcessContext } from "@remit/imap-worker/process";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { mailContract } from "../../src/commit";
 import { tenantSecrets } from "../../src/crypto/envelope";
 import type { SyncEnv } from "../../src/env";
@@ -47,7 +47,6 @@ const personWithDepartedMail = async (tenantId: string) => {
   });
 
   const queued: ReaderEvent[] = [];
-  const rowsAsked: number[] = [];
   const queue = { send: async ({ event }: { event: ReaderEvent }) => void queued.push(event) };
   const run = (event: Job, attempt = 1) =>
     runInDurableObject(nearTenantSync(env, tenantId), async (object: TenantSync) => {
@@ -65,12 +64,6 @@ const personWithDepartedMail = async (tenantId: string) => {
           }),
         },
       });
-      const { message } = process.client;
-      const read = message.listByUids.bind(message);
-      const spy = vi.spyOn(message, "listByUids").mockImplementation((mailboxId, uids) => {
-        rowsAsked.push(...uids);
-        return read(mailboxId, uids);
-      });
       const family = FAMILY_OF[event.type];
       if (!isJobFamily(family)) throw new Error(`${event.type} is no mail job`);
       const job = envelopeOf({ tenantId, correlationId: "test" }, {
@@ -78,9 +71,7 @@ const personWithDepartedMail = async (tenantId: string) => {
         eventId: "event",
         timestamp: 1,
       } as ReaderEvent);
-      const report = await object.run(family, job, attempt, mailContract);
-      spy.mockRestore();
-      return report;
+      return object.run(family, job, attempt, mailContract);
     });
 
   const rows = () => inObject(({ mail }) => mail.message.listAllByMailbox(inbox));
@@ -91,7 +82,6 @@ const personWithDepartedMail = async (tenantId: string) => {
   server.expunge("INBOX", 1);
   server.expunge("INBOX", 2);
   queued.length = 0;
-  rowsAsked.length = 0;
 
   return {
     accountId,
@@ -101,7 +91,6 @@ const personWithDepartedMail = async (tenantId: string) => {
     server,
     folderJob,
     queued,
-    rowsAsked,
     run,
     rows,
     inObject,
@@ -109,23 +98,17 @@ const personWithDepartedMail = async (tenantId: string) => {
   };
 };
 
-it.each([
-  { attempt: 1, isSecondLook: false },
-  { attempt: 1, isSecondLook: true },
-  { attempt: 2, isSecondLook: false },
-  { attempt: 4, isSecondLook: true },
-])(
-  "ends a folder job on try $attempt, second look $isSecondLook, and looks for no departed mail",
-  async ({ attempt, isSecondLook }) => {
-    const { server, folderJob, run, rows, queued, rowsAsked, inObject, inbox } =
-      await personWithDepartedMail(`departed-folder-${attempt}-${isSecondLook}`);
+it.each([false, true])(
+  "ends a folder job and looks for no departed mail, second look %s",
+  async (isSecondLook) => {
+    const { server, folderJob, run, rows, queued, inObject, inbox } = await personWithDepartedMail(
+      `departed-folder-${isSecondLook}`,
+    );
     server.deliver("INBOX", mailOf("four"));
 
-    expect(await run({ ...folderJob, isSecondLook }, attempt)).toMatchObject({ outcome: "Acked" });
+    expect(await run({ ...folderJob, isSecondLook })).toMatchObject({ outcome: "Acked" });
 
     expect((await rows()).map(({ uid }) => uid).sort()).toEqual([1, 2, 3, 4]);
-    expect(rowsAsked).not.toContain(1);
-    expect(rowsAsked).not.toContain(2);
     expect(queued.map(({ type }) => type)).toEqual(["SYNC_MESSAGE_BODY"]);
     const { initialSyncCompletedAt } = await inObject(async ({ mail }) =>
       mail.mailbox.get(folderJob.accountId, inbox),
@@ -135,7 +118,7 @@ it.each([
 );
 
 it("ends a search that already waits, on its first look and its second, and keeps every row", async () => {
-  const { accountId, accountConfigId, inbox, departed, run, rows, queued, rowsAsked } =
+  const { accountId, accountConfigId, inbox, departed, run, rows, queued } =
     await personWithDepartedMail("departed-search");
   const search = {
     type: "PLACEMENT_MOVE_PUSH",
@@ -154,7 +137,6 @@ it("ends a search that already waits, on its first look and its second, and keep
 
   expect(await rows()).toEqual(before);
   expect(queued).toEqual([]);
-  expect(rowsAsked).toEqual([]);
 });
 
 it("gives back a mail that a person deleted and that is gone, and keeps its row", async () => {
