@@ -7,7 +7,11 @@ import { openAppDb } from "./db/client";
 import { accounts, tenantAccountConfigs } from "./db/schema";
 import type { Env } from "./env";
 import { log } from "./log";
-import type { UnlistedFolder, UnlistedMailCount } from "./operator-settings-contract";
+import type {
+  AllMailFolder,
+  UnlistedFolder,
+  UnlistedMailCount,
+} from "./operator-settings-contract";
 import { tenantMail } from "./stubs";
 
 interface FolderRow extends Record<string, SqlStorageValue> {
@@ -32,10 +36,11 @@ const FOLDERS = `SELECT mailbox_id, full_path, hierarchy_delimiter, special_use,
 
 export interface MailboxFolders {
   readonly folders: readonly Omit<UnlistedFolder, "mailbox">[];
+  readonly allMail: readonly Omit<AllMailFolder, "mailbox">[];
   readonly labelFolders: number;
 }
 
-/** The folders of one mailbox that list fewer mails than the server holds. Their names stay here. */
+/** The folders of one mailbox where Remit and the server differ. Their names stay here. */
 export const unlistedIn = (sql: SqlStorage, accountId: string): MailboxFolders => {
   const all = sql
     .exec<FolderRow>(FOLDERS, accountId)
@@ -54,27 +59,33 @@ export const unlistedIn = (sql: SqlStorage, accountId: string): MailboxFolders =
   const roleOf = new Map(
     CANONICAL_ROLES.map((role) => [resolveConfirmedMailboxForRole(role, all)?.mailboxId, role]),
   );
-  const short = all
-    .filter(({ onServer, listed }) => onServer > listed)
-    .map(({ mailboxId, onServer, listed, syncing }) => ({
-      role: roleOf.get(mailboxId) ?? ("Other" as const),
-      onServer,
-      listed,
-      unlisted: onServer - listed,
-      syncing,
-    }));
+  const counted = all.map(({ mailboxId, onServer, listed, syncing }) => ({
+    role: roleOf.get(mailboxId) ?? ("Other" as const),
+    onServer,
+    listed,
+    unlisted: onServer - listed,
+    syncing,
+  }));
   // Reader's own test for a server whose folders are labels. It lists a mail with several
   // labels once there. A mail in Junk or Trash has no other label.
   const hasLabels = all.some(isVirtualCopyMailbox);
   const isLabel = ({ role }: { readonly role: string }): boolean =>
     hasLabels && role !== CanonicalMailboxRole.Junk && role !== CanonicalMailboxRole.Trash;
+  const labels = counted.filter(isLabel);
+  const listedInLabels = labels.reduce((total, { listed }) => total + listed, 0);
+  const allMail = labels.filter(({ role }) => role === CanonicalMailboxRole.All);
+  const others = labels.filter((folder) => !allMail.includes(folder));
   return {
-    folders: short.filter((folder) => !isLabel(folder)),
-    labelFolders: short.filter(isLabel).length,
+    folders: [
+      ...counted.filter((folder) => !isLabel(folder) && folder.unlisted !== 0),
+      ...others.filter(({ unlisted }) => unlisted < 0),
+    ],
+    allMail: allMail.map((folder) => ({ ...folder, listedInLabels })),
+    labelFolders: others.filter(({ unlisted }) => unlisted > 0).length,
   };
 };
 
-/** How many mails the mail servers hold that Remit doesn't list, for everybody. It only reads. */
+/** Where the mails on the mail servers and those Remit lists differ, for everybody. It only reads. */
 export const countUnlistedMails = async (env: Env): Promise<UnlistedMailCount> => {
   const mailboxes = await openAppDb(env.DB)
     .select({ accountId: accounts.accountId, tenantId: tenantAccountConfigs.tenantId })
@@ -86,6 +97,7 @@ export const countUnlistedMails = async (env: Env): Promise<UnlistedMailCount> =
     .where(isNull(accounts.deletedAt))
     .orderBy(accounts.accountId);
   const folders: UnlistedFolder[] = [];
+  const allMail: AllMailFolder[] = [];
   let labelFolders = 0;
   let unreachable = 0;
   for (const [at, { accountId, tenantId }] of mailboxes.entries()) {
@@ -95,12 +107,14 @@ export const countUnlistedMails = async (env: Env): Promise<UnlistedMailCount> =
     }
     const found = await tenantMail(env, tenantId).unlistedMails(accountId);
     folders.push(...found.folders.map((folder) => ({ mailbox: at + 1, ...folder })));
+    allMail.push(...found.allMail.map((folder) => ({ mailbox: at + 1, ...folder })));
     labelFolders += found.labelFolders;
   }
   const count = {
     mailboxes: mailboxes.length - unreachable,
     unreachable,
     folders,
+    allMail,
     labelFolders,
   };
   log.info("unlisted mails counted", { event: "unlisted-mails.counted", ...count });

@@ -326,7 +326,7 @@ export const adminPage = (
     ${restoreSection(restorable)}
     <section class="card">
       <h2>Mails that are not listed</h2>
-      <p class="muted">Counts, for each folder, how many mails the mail server holds that Remit doesn't list. It changes nothing.</p>
+      <p class="muted">Counts, for each folder, the mails that the mail server shows and those that Remit lists, and shows where they differ. It changes nothing.</p>
       ${actionForm("CountUnlistedMails", operatorEmail, "Count unlisted mails")}
     </section>
     <section class="card">

@@ -556,7 +556,7 @@ export class TenantMail extends DurableObject<Env> {
     return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
   }
 
-  /** The folders of one mailbox that list fewer mails than the mail server holds. It changes nothing. */
+  /** The folders of one mailbox where Remit and the mail server differ. It changes nothing. */
   unlistedMails(accountId: string): MailboxFolders {
     return unlistedIn(this.ctx.storage.sql, accountId);
   }

@@ -4,6 +4,7 @@ import type {
   MailRestore,
   OperatorSettingsService,
   RemovedMailboxCount,
+  UnlistedFolder,
   UnlistedMailCount,
 } from "../../../../src/operator-settings-contract";
 import {
@@ -424,33 +425,44 @@ export const countMessage = ({
   ].join("\n");
 };
 
+const folderLine = ({ mailbox, role, onServer, listed, unlisted, syncing }: UnlistedFolder) =>
+  `Mailbox ${mailbox}, ${role}: the mail server shows ${onServer}, Remit lists ${listed}, ${
+    unlisted < 0 ? `${-unlisted} more` : `${unlisted} fewer`
+  }.${syncing ? " This folder is still syncing, so it is not in a total." : ""}`;
+
 export const unlistedMessage = ({
   mailboxes,
   unreachable,
   folders,
+  allMail,
   labelFolders,
 }: UnlistedMailCount): string => {
   const unlisted = folders
-    .filter(({ syncing }) => !syncing)
+    .filter((folder) => !folder.syncing && folder.unlisted > 0)
     .reduce((total, folder) => total + folder.unlisted, 0);
+  const notShown = [...folders, ...allMail]
+    .filter((folder) => !folder.syncing && folder.unlisted < 0)
+    .reduce((total, folder) => total - folder.unlisted, 0);
   return [
     unlisted === 0
       ? "No folder has more mails on the mail server than Remit lists."
       : `Mails on the mail server that Remit doesn't list: at least ${unlisted}.`,
+    notShown === 0
+      ? "No folder has more mails in Remit than the mail server shows."
+      : `Mails that Remit lists and the mail server doesn't show: at least ${notShown}. They are gone from that folder, or the server shows only a part of it. This count can't tell which.`,
     "A mail can be missing without showing here, because an old entry of a mail that is gone can hide it.",
     "A move or a sync that is still running shifts a number for a moment, so count again after some minutes.",
     "A mail that Remit could not read is counted too.",
     `Mailboxes counted: ${mailboxes}.`,
     ...(unreachable > 0 ? [`Mailboxes that could not be counted: ${unreachable}.`] : []),
-    ...folders.map(
-      ({ mailbox, role, onServer, unlisted, syncing }) =>
-        `Mailbox ${mailbox}, ${role}: ${unlisted} not listed, of ${onServer} on the mail server.${
-          syncing ? " This folder is still syncing, so it is not in the total." : ""
-        }`,
+    ...folders.map(folderLine),
+    ...allMail.map(
+      (folder) =>
+        `${folderLine(folder)} Fewer is normal here. In all its folders but Junk and Trash, Remit lists ${folder.listedInLabels}, and the server keeps each of those in All Mail too. If that is far more than ${folder.onServer}, the server shows only a part of All Mail, or many of those mails are gone.`,
     ),
     ...(labelFolders > 0
       ? [
-          `Folders at Gmail and the like where a difference is normal: ${labelFolders}. Remit lists a mail with several labels once, so there only Junk and Trash can show a missing mail.`,
+          `Other folders at Gmail and the like where Remit lists fewer, which is normal: ${labelFolders}. Remit lists a mail with several labels once, so there only Junk and Trash can show a missing mail.`,
         ]
       : []),
   ].join("\n");

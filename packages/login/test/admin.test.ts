@@ -558,8 +558,18 @@ describe("admin step-up", () => {
     expect(counted.status).toBe(200);
     const { message } = (await counted.json()) as { message: string };
     expect(message).toContain("that Remit doesn't list: at least 3.");
-    expect(message).toContain("Mailbox 1, Junk: 3 not listed, of 40 on the mail server.");
-    expect(message).toContain("Mailbox 2, Other: 800 not listed");
+    expect(message).toContain("the mail server doesn't show: at least 15.");
+    expect(message).toContain(
+      "Mailbox 1, Junk: the mail server shows 40, Remit lists 37, 3 fewer.\n",
+    );
+    expect(message).toContain("Remit lists 100, 800 fewer. This folder is still syncing");
+    expect(message).toContain(
+      "Mailbox 2, Archive: the mail server shows 10, Remit lists 25, 15 more.\n",
+    );
+    expect(message).toContain(
+      "Mailbox 2, All: the mail server shows 100, Remit lists 60, 40 fewer.",
+    );
+    expect(message).toContain("but Junk and Trash, Remit lists 185,");
   });
 
   it("takes the Google client only on a fresh proof, and never shows or logs its secret", async () => {

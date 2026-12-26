@@ -138,6 +138,18 @@ const operatorSettings: OperatorSettingsService = {
     folders: [
       { mailbox: 1, role: "Junk", onServer: 40, listed: 37, unlisted: 3, syncing: false },
       { mailbox: 2, role: "Other", onServer: 900, listed: 100, unlisted: 800, syncing: true },
+      { mailbox: 2, role: "Archive", onServer: 10, listed: 25, unlisted: -15, syncing: false },
+    ],
+    allMail: [
+      {
+        mailbox: 2,
+        role: "All",
+        onServer: 100,
+        listed: 60,
+        unlisted: 40,
+        syncing: false,
+        listedInLabels: 185,
+      },
     ],
     labelFolders: 0,
   }),
