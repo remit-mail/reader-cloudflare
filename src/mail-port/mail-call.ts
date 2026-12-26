@@ -36,13 +36,6 @@ export const currentMailJob = (): MailJob | undefined => running.getStore();
 export const readPastCache = (storage: Pick<DurableObjectStorage, "get">) =>
   storage.get("probe", { noCache: true });
 
-// The runtime's words when the object's code has no such method yet.
-const NO_METHOD = /does not implement the method "/;
-
-const fromOlderObject = (error: unknown): never => {
-  throw error instanceof Error && NO_METHOD.test(error.message) ? new OtherReleaseError() : error;
-};
-
 interface Connection {
   readonly stub: () => MailSqlStub;
   readonly tenantId: string;
@@ -80,9 +73,7 @@ export const mailCaller = ({
   const call: MailCall = async (units) => {
     if (storage !== undefined) await readPastCache(storage);
     const restore = restored === undefined ? undefined : (restored?.attempt ?? null);
-    const answer = await stub()
-      .mailSql(units, { tenantId, contract, restore })
-      .catch(fromOlderObject);
+    const answer = await stub().mailSql(units, { tenantId, contract, restore });
     if (answer.state === "OtherRelease") throw new OtherReleaseError();
     // Two first calls can be under way at once, with a restore between their answers.
     if (answer.state === "Done" && restored === undefined) restored = answer.restored ?? null;
@@ -122,7 +113,7 @@ export const askObject = <State extends string>(
   ask: () => Promise<{ readonly state: State }>,
 ): Promise<State> =>
   callFor([job], async () => {
-    const { state } = await ask().catch(fromOlderObject);
+    const { state } = await ask();
     if (state === "OtherRelease") throw new OtherReleaseError();
     if (state === "PutBack") throw new PutBackError();
     return state;

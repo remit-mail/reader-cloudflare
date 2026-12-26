@@ -12,7 +12,7 @@ import {
   WRANGLER_CONFIG,
 } from "../npm-scripts/wrangler-config.mjs";
 
-type MailJobs = "None" | "AppWorker" | "SyncWorker";
+type MailJobs = "None" | "SyncWorker";
 
 const outputs = {
   worker_name: "app",
@@ -151,19 +151,20 @@ const account = (consumers: Record<string, string> = {}) => {
   };
 };
 
-const moves: { from: string; to: MailJobs; consumer: string }[] = [
-  { from: "app", to: "SyncWorker", consumer: "app-sync" },
-  { from: "app-sync", to: "AppWorker", consumer: "app" },
-];
+// The app Worker has the mail job queues only after a release that brought its old code back.
+const to = "SyncWorker";
+const consumer = "app-sync";
 
-for (const { from, to, consumer } of moves) {
-  test(`to ${to}: pauses, hands over the mail job queues, deploys, waits, resumes`, async () => {
+for (const from of ["app", consumer]) {
+  test(`from ${from}: pauses, hands over the mail job queues, deploys, waits, resumes`, async () => {
     const cloudflare = account(heldBy(from));
     await cloudflare.release(to);
     assert.deepEqual(cloudflare.log, [
       `queues pause-delivery ${sendQueue}`,
       ...[sendQueue, ...others].map((queue) => `queues pause-delivery ${queue}`),
-      ...mailJobQueues.map((queue) => `queues consumer worker remove ${queue} ${from}`),
+      ...mailJobQueues
+        .filter(() => from !== consumer)
+        .map((queue) => `queues consumer worker remove ${queue} ${from}`),
       "deploy app.jsonc",
       "deploy sync.jsonc",
       "deploy jobs.jsonc",
@@ -173,7 +174,7 @@ for (const { from, to, consumer } of moves) {
     assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) });
   });
 
-  test(`to ${to}: a send under way ends before a Worker resets`, async (t) => {
+  test(`from ${from}: a send under way ends before a Worker resets`, async (t) => {
     t.mock.method(console, "log", () => undefined);
     const cloudflare = account(heldBy(from));
     cloudflare.send(100_000);
@@ -182,7 +183,7 @@ for (const { from, to, consumer } of moves) {
     assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) });
   });
 
-  test(`to ${to}: a send that hangs stops the deploy before it changes anything`, async (t) => {
+  test(`from ${from}: a send that hangs stops the deploy before it changes anything`, async (t) => {
     t.mock.method(console, "log", () => undefined);
     const said = t.mock.method(console, "error", () => undefined);
     const cloudflare = account(heldBy(from));
@@ -196,7 +197,7 @@ for (const { from, to, consumer } of moves) {
     assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(from) });
   });
 
-  test(`to ${to}: a second deploy finishes one that stopped at any step`, async (t) => {
+  test(`from ${from}: a second deploy finishes one that stopped at any step`, async (t) => {
     const said = t.mock.method(console, "error", () => undefined);
     const whole = account(heldBy(from));
     await whole.release(to);
@@ -218,15 +219,6 @@ for (const { from, to, consumer } of moves) {
     }
   });
 }
-
-test("a consumer of the Worker that mailJobs names stays", async () => {
-  const cloudflare = account(heldBy("app-sync"));
-  await cloudflare.release("SyncWorker");
-  assert.deepEqual(
-    cloudflare.log.filter((command) => command.includes("remove")),
-    [],
-  );
-});
 
 test("None leaves no consumer on the mail queues", async () => {
   const cloudflare = account(heldBy("app"));

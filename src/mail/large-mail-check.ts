@@ -1,8 +1,7 @@
 import { Duplex } from "node:stream";
+import type { RemitClient } from "@remit/backend/client";
 import { OutboxMessageStatus } from "@remit/domain-enums";
-import { type ConnectionPool, type ProcessContext, processEvent } from "@remit/imap-worker/process";
 import {
-  type AppendSentMessageEvent,
   handleSendMessage,
   type SendMessageContext,
   type SendMessageEvent,
@@ -62,29 +61,26 @@ const replacing = <T extends object>(target: T, part: { [K in keyof T]?: unknown
   Object.assign(Object.create(target), part);
 
 /**
- * Sends a draft twice and files its copy for Sent, as the queue jobs do. Both mail
- * servers are in memory, so nothing here can reach a real one. Filing removes the draft.
+ * Sends a draft twice, as the queue job does, and then removes it. The mail server is in
+ * memory, so nothing here can reach a real one, and no copy for Sent is queued.
  */
 export const checkLargeMail = async (
-  context: { readonly process: ProcessContext; readonly send: SendMessageContext },
+  client: Pick<RemitClient, "outboxAttachment">,
+  context: SendMessageContext,
   accountConfigId: string,
   outboxMessageId: string,
 ): Promise<LargeMailCheck> => {
-  const { client } = context.process;
-  const { ports } = context.send;
+  const { ports } = context;
   const { accountId } = await ports.outboxMessage.get(accountConfigId, outboxMessageId);
   await ports.outboxMessage.update(accountConfigId, outboxMessageId, {
     status: OutboxMessageStatus.queued,
   });
 
   const { mails, getSocket } = mailServerInMemory();
-  const copies: AppendSentMessageEvent[] = [];
   const send: SendMessageContext = {
-    ...context.send,
+    ...context,
     getSocket,
-    messageManagement: replacing(context.send.messageManagement, {
-      send: async ({ body }: { body: AppendSentMessageEvent }) => void copies.push(body),
-    }),
+    messageManagement: replacing(context.messageManagement, { send: async () => {} }),
     ports: {
       ...ports,
       // The account of the draft doesn't send, so it borrows the server in memory.
@@ -109,27 +105,8 @@ export const checkLargeMail = async (
   await handleSendMessage(job, send, 1);
   await handleSendMessage(job, send, 1);
 
-  const filed: number[] = [];
-  const pool = {
-    borrow: () => ({
-      getConnection: async () => ({
-        append: async (_path: string, copy: Uint8Array) => {
-          filed.push(copy.byteLength);
-          return { uid: 1, uidValidity: 1 };
-        },
-      }),
-      release: async () => {},
-    }),
-  } as unknown as ConnectionPool;
-  const file: ProcessContext = {
-    ...context.process,
-    pool,
-    client: replacing(client, {
-      mailboxSpecialUse: replacing(client.mailboxSpecialUse, {
-        findSentMailbox: async () => ({ fullPath: "Sent" }),
-      }),
-    }),
-  };
-  for (const copy of copies) await processEvent(copy, file, 1, async () => 1);
-  return { sent: mails, filed };
+  // The files first: once the draft is gone, nothing points at them.
+  await client.outboxAttachment.discardAll(accountConfigId, accountId, outboxMessageId);
+  await ports.outboxMessage.delete(accountConfigId, outboxMessageId);
+  return { sent: mails };
 };

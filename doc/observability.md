@@ -103,6 +103,10 @@ Once for each release, on the scheduler tick between 10 and 15 minutes after the
 
 The next release counts again; `npm run builds:retry` makes one without a change.
 
+## Count of accounts being removed
+
+On the first scheduler tick of each hour, after its other work, the app Worker logs one line, `accounts being removed` (event `account-removals.counted`), also when the numbers are 0. It only reads. `accounts` counts the people whose Remit account has to go and isn't gone yet, not mailboxes. `longerThanOneDay` is the part of them that asked more than a day ago; asking again starts that day over. `accounts being removed not counted` (event `account-removals.failed`) comes instead when the count failed. Find both with `npm run logs -- 60 "accounts being removed"`. Dev has no scheduler, so it logs neither.
+
 ## Saved queries
 
 `npm run dashboards` creates or updates these saved queries in Observability / Queries, each filtered on `$metadata.service in reader-cloudflare,reader-cloudflare-sync,reader-cloudflare-jobs` and named `reader-cloudflare: ...`. The definitions live in `npm-scripts/dashboards.mjs`. The Observability API has saved queries but no dashboards; each saved query renders its own charts over time.

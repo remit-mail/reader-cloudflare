@@ -1,9 +1,9 @@
 export const PROD = "prod";
 export const DEV = "dev";
 
-// mailJobs names the Worker that consumes the sync, body and mutation queues. The app
-// Worker always consumes the smtp queue, so only one Worker ever sends. Dev holds test
-// data only, so None: nothing consumes the four queues and nothing ticks.
+// mailJobs says whether the stage works on real mailboxes. With SyncWorker the sync Worker
+// consumes the sync, body and mutation queues, and the app Worker the smtp queue. Dev holds
+// test data only, so None: nothing consumes the four queues and nothing ticks.
 //
 // jobsQueues lists the queues, by family, that the jobs Worker consumes. A queue that is not on it
 // stays with the app Worker. To go back, take the queue off the list. The calendar queue is on no
@@ -29,7 +29,7 @@ export const STAGES = {
   },
 };
 
-export const MAIL_JOBS = ["None", "AppWorker", "SyncWorker"];
+export const MAIL_JOBS = ["None", "SyncWorker"];
 
 export const SEND_FAMILY = "smtp";
 export const MAIL_SERVER_FAMILIES = ["sync", "body", "mutation", SEND_FAMILY];

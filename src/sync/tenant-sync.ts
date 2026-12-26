@@ -6,10 +6,10 @@ import type { SyncEnv } from "../env";
 import { OtherReleaseError } from "../error-kind";
 import type { ConsumeReport } from "../log";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "../mail/imap-connect";
-import { reportedJob, runMailJob } from "../mail/mail-jobs";
 import { meteredPool } from "../mail/pool";
 import { processContext } from "../mail/process-context";
 import { clientDeps, mailQueues, syncClient } from "../mail/remit-client";
+import { reportedJob } from "../mail/reported-job";
 import {
   type MailCall,
   mailCaller,
@@ -20,6 +20,7 @@ import {
 import { openRepositories } from "../mail-port/repositories";
 import type { JobFamily, QueueEnvelope } from "../queue/routing";
 import { nearTenantSync, tenantMail } from "../stubs";
+import { runMailJob } from "./mail-jobs";
 
 interface Composed {
   readonly tenantId: string;

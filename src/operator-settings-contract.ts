@@ -81,8 +81,6 @@ export interface StepCount {
 export interface LargeMailCheck {
   /** The size of each mail the server took. The mail is offered twice, so one is right. */
   readonly sent: readonly number[];
-  /** The size of each copy for Sent. */
-  readonly filed: readonly number[];
 }
 
 /** The mails that `smoke:dev` has moved, exported and removed. Only dev has them. */
