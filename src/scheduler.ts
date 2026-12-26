@@ -1,4 +1,5 @@
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
+import { logAccountsBeingRemoved } from "./accounts-being-removed";
 import { openAppDb } from "./db/client";
 import { tenantKeys } from "./db/schema";
 import type { Env } from "./env";
@@ -44,4 +45,5 @@ export const tickEveryTenant = async (env: Env, now: number): Promise<void> => {
   const tenantIds = await tenantsOf(env);
   for (const tenantId of tenantIds) await tickTenant(env, tenantId, now);
   await logWaitingFlagChanges(env, tenantIds, now);
+  await logAccountsBeingRemoved(env, now);
 };
