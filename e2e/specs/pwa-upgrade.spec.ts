@@ -167,8 +167,10 @@ test("remembered mail renews expired Access on reload without signing out", asyn
   await expect
     .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 30_000 })
     .toBe(true);
-  // Wait for the list to reach durable storage, but deliberately do not download
-  // its body: this is the existing-user profile that exposed the regression.
+  // The worker stores a list that it served, so only a page it controls has one.
+  // Deliberately do not open the mail: this is the existing-user profile that
+  // exposed the regression.
+  await page.reload();
   await expect
     .poll(() =>
       page.evaluate(async () => {
