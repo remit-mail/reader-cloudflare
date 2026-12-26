@@ -195,6 +195,12 @@ it("stops every mail but those that are finished or in the person's hands, also 
   const found: Record<string, string> = {};
   for (const [status, id] of ids) found[status] = (await owner.mail(id)).status;
   expect(found).toEqual(after);
+  const unmarked = await owner.inObject((_, { storage }) =>
+    storage.sql
+      .exec("SELECT status FROM outbox_message WHERE may_have_arrived_at IS NOT created_at")
+      .toArray(),
+  );
+  expect(unmarked).toEqual([]);
 });
 
 it("mails no guest again when their mail comes back as not sent and the event is saved or deleted", async () => {

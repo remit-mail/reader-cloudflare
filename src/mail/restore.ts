@@ -216,6 +216,12 @@ export const stopWaitingMails = async (
       .where(waits(db))
       .returning({ outboxMessageId: outboxMessages.outboxMessageId })
       .all();
+    // Drafts too: nothing here tells what the person sent after that moment.
+    db.update(outboxMessages)
+      .set({
+        mayHaveArrivedAt: sql`coalesce(${outboxMessages.mayHaveArrivedAt}, ${outboxMessages.createdAt})`,
+      })
+      .run();
     storage.kv.put<Restored>(RESTORED_KEY, {
       attempt: marker,
       at: Date.now(),
