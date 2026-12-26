@@ -1,6 +1,6 @@
 import type { QueueKind, QueueMessage, QueueProducerOf } from "@remit/data-ports";
 import type { MailEnv } from "../env";
-import { messageOf, refuseQuota } from "../error-kind";
+import { refuseQuota } from "../error-kind";
 import { currentCorrelationId } from "../log";
 import {
   type CalendarJobEvent,
