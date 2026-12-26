@@ -9,6 +9,10 @@ export const HANGING_FEED_ROOT = `${CALENDAR_FEED_ROOT}hangs-from-`;
 export const oauthCallbackPath = (providerKey: string): string =>
   `${API_ROOT}/accounts/oauth/${providerKey}/callback`;
 
+/** Where a provider reports that a calendar changed. */
+export const calendarReportPath = (providerKey: string): string =>
+  `${API_ROOT}/calendar-notifications/${providerKey}`;
+
 export const LOGIN_MAIL_PATH = `${API_ROOT}/dev/login-mail`;
 
 export const MAIL_POINTS_PATH = `${API_ROOT}/dev/mail-points`;

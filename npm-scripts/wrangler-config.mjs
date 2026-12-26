@@ -166,6 +166,8 @@ const opensDevMaintenance = (stage) => {
 export const mcpAuthSecretName = (stage) =>
   stage === PROD ? "MCP_AUTH_SECRET" : `${stage.toUpperCase()}_MCP_AUTH_SECRET`;
 
+const jobsWorkerOf = ({ worker_name }) => `${worker_name}-jobs`;
+
 // What all three Workers bind to the same resource.
 const renderShared = (base, outputs, config, consumers) => {
   const queueOf = (queue) => {
@@ -179,6 +181,7 @@ const renderShared = (base, outputs, config, consumers) => {
   if (secret === undefined) {
     throw new Error(`${base.name} must carry a Secrets Store secret bound as MASTER_KEY`);
   }
+  const workflow = only(base.workflows, "CALENDAR_JOBS", "Workflow");
   const microsoft = outputs.microsoft_oauth;
   const classification = outputs.classification_default;
   return {
@@ -206,6 +209,14 @@ const renderShared = (base, outputs, config, consumers) => {
         }),
       })),
     },
+    // An account holds one Workflow of a name, so each stage has its own. The jobs Worker declares it.
+    workflows: [
+      {
+        ...workflow,
+        name: `${outputs.worker_name}-calendar-jobs`,
+        ...(workflow.script_name && { script_name: jobsWorkerOf(outputs) }),
+      },
+    ],
     secrets_store_secrets: [
       {
         ...secret,
@@ -307,18 +318,11 @@ export const renderSyncWrangler = (base, outputs, config, stage, settings = STAG
 });
 
 export const renderJobsWrangler = (base, outputs, config, stage, settings = STAGES[stage]) => {
-  const name = `${outputs.worker_name}-jobs`;
+  const name = jobsWorkerOf(outputs);
   return {
     ...renderBesideApp(base, outputs, config, jobsConsumers(base, settings)),
     name,
     services: [{ ...only(base.services, "SELF", "service"), service: name }],
-    // An account holds one Workflow of a name, so each stage has its own.
-    workflows: [
-      {
-        ...only(base.workflows, "CALENDAR_JOBS", "Workflow"),
-        name: `${outputs.worker_name}-calendar-jobs`,
-      },
-    ],
   };
 };
 
