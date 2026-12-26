@@ -12,13 +12,11 @@ import type { Env, JobsEnv, SyncEnv } from "../../src/env";
 import worker from "../../src/index";
 import jobsWorker from "../../src/jobs/index";
 import type { TenantMail } from "../../src/mail/tenant-mail";
-import { FAMILY_OF, type QueueEnvelope } from "../../src/queue/routing";
+import { FAMILY_OF, isJobFamily, type QueueEnvelope, roleOfQueue } from "../../src/queue/routing";
 import syncWorker from "../../src/sync/index";
 import { storesOf, type TenantStores } from "./tenant-mail";
 
 const env = testEnv as unknown as Env & SyncEnv;
-
-const MAIL_JOB_QUEUES: ReadonlySet<string> = new Set(["sync", "body", "mutation"]);
 
 /** Signs upload links and sign-ins, so the Worker of a test and the object have to share it. */
 export const SIGNING_SECRET = { get: async () => "a-test-secret-of-at-least-32-characters" };
@@ -129,9 +127,11 @@ export const personWith = async (
       const retry = vi.spyOn(message, "retry");
       await bindQueues();
       const ctx = createExecutionContext();
+      const role = roleOfQueue(batch.queue);
+      const isMailJob = role.kind === "consumed" && isJobFamily(role.family);
       await (queue === "calendar" || (queue === "fanout" && fanoutIn === "JobsWorker")
         ? jobsWorker.queue(batch, jobsEnv, ctx)
-        : (MAIL_JOB_QUEUES.has(queue) ? syncWorker : worker).queue(batch, env));
+        : (isMailJob ? syncWorker : worker).queue(batch, env));
       retries.push(...retry.mock.calls);
       const { explicitAcks } = await getQueueResult(batch, ctx);
       return explicitAcks.length === 1 ? "Acked" : "Retried";

@@ -33,20 +33,14 @@ const requiredPort = (name: string): number => {
 
 const harness = `http://127.0.0.1:${requiredPort("E2E_HARNESS_CONTROL_PORT")}`;
 
-interface Restart {
-  readonly askedAt: number;
-  readonly doneAt: number;
-}
-
-// Every object stops, as on a release, and the messages stay in their queues.
-const restart = async (query = ""): Promise<Restart> => {
-  const askedAt = Date.now();
+// Every object stops, as on a release, and the messages stay in their queues. Returns the time after.
+const restart = async (query = ""): Promise<number> => {
   const response = await fetch(`${harness}/wrangler/restart${query}`, { method: "POST" });
   if (!response.ok) throw new Error(`restart failed: ${response.status} ${await response.text()}`);
-  return { askedAt, doneAt: Date.now() };
+  return Date.now();
 };
 
-const keepingQueues = (faults: Record<string, string> = {}): Promise<Restart> =>
+const keepingQueues = (faults: Record<string, string> = {}): Promise<number> =>
   restart(`?${new URLSearchParams({ queues: "durable", ...faults })}`);
 
 interface Stored {
@@ -153,9 +147,9 @@ test.describe("a release stops the mail jobs in the middle of a first import", (
     const { accountId } = imported;
 
     const atFirst = await importUntil(accountId, PROGRESS);
-    const first = await keepingQueues();
+    const firstDoneAt = await keepingQueues();
     await waitFor(
-      async () => queueConsumesOf(identity, first.doneAt),
+      async () => queueConsumesOf(identity, firstDoneAt),
       (jobs) => jobs.some(({ type, outcome }) => type === "SYNC_MESSAGES" && outcome === "Acked"),
       { timeoutMs: 120_000, what: "the new release to finish a folder job" },
     );
@@ -167,8 +161,11 @@ test.describe("a release stops the mail jobs in the middle of a first import", (
     await everyBody(imported, 240_000);
     expect(deadLettersOf(identity)).toEqual([]);
 
-    // A job in the tenant object would make no calls to it.
-    const jobs = queueConsumesOf(identity, startedAt).filter(({ family }) => family !== "fanout");
+    // A job in the tenant object would make no calls to it. A job that a restart cut off counts none
+    // either, so only finished ones tell.
+    const jobs = queueConsumesOf(identity, startedAt).filter(
+      ({ family, outcome }) => family !== "fanout" && outcome === "Acked",
+    );
     expect(jobs.length).toBeGreaterThan(0);
     expect(jobs.every(({ mailCalls }) => mailCalls > 0)).toBe(true);
   });
