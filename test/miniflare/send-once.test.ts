@@ -148,6 +148,31 @@ it("leaves a mail at sent when the queue gives up on a copy that the mail server
   expect(await mail.outbox()).toMatchObject({ status: "sent" });
 });
 
+it.each(["sent", "sending"])(
+  "says that a mail is sent but not filed when the queue gives up on its copy, at %s",
+  async (status) => {
+    const mail = await sender(`never-filed-${status}`);
+    await mailServer("POST", "/answer");
+    expect(await mail.delivery(1)).toBe("Acked");
+    if (status === "sending") {
+      await mail.inObject((_, { storage }) =>
+        storage.sql.exec(
+          "UPDATE outbox_message SET status = ?, sent_at = NULL, updated_at = claimed_at",
+          status,
+        ),
+      );
+    }
+
+    expect(await mail.deadLetter(mail.filing())).toBe("Acked");
+
+    expect(await mail.outbox()).toMatchObject({
+      status: "unfiled",
+      sentAt: expect.any(Number),
+      lastError: expect.stringContaining("Sent, but not filed"),
+    });
+  },
+);
+
 it.each([
   ["delivery", (mail: Mail) => mail.delivery(LAST)],
   ["dead letter", (mail: Mail) => mail.deadLetter()],

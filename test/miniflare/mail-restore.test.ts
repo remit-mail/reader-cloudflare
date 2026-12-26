@@ -195,6 +195,12 @@ it("stops every mail but those that are finished or in the person's hands, also 
   const found: Record<string, string> = {};
   for (const [status, id] of ids) found[status] = (await owner.mail(id)).status;
   expect(found).toEqual(after);
+  const unmarked = await owner.inObject((_, { storage }) =>
+    storage.sql
+      .exec("SELECT status FROM outbox_message WHERE may_have_arrived_at IS NOT created_at")
+      .toArray(),
+  );
+  expect(unmarked).toEqual([]);
 });
 
 it("mails no guest again when their mail comes back as not sent and the event is saved or deleted", async () => {
@@ -289,6 +295,26 @@ it("never says that a mail was not sent because its job from before the restore 
   expect(await mailsSent()).toBe(2);
 });
 
+it("leaves a stopped mail as it is when the job for its copy in Sent is from before the restore", async () => {
+  const owner = await person("old-filing");
+  const id = await owner.writeAndSend();
+  await owner.deliver(owner.jobOf(id));
+  const filing = owner.jobs.find(({ event }) => event.type === "APPEND_SENT_MESSAGE");
+  if (filing === undefined) throw new Error("the copy for Sent was not queued");
+  await owner.inObject((_, { storage }) =>
+    storage.sql.exec(
+      "UPDATE outbox_message SET status = 'sending', sent_at = NULL, updated_at = claimed_at",
+    ),
+  );
+  expect(await owner.restore(await owner.remember())).toMatchObject({ stoppedMails: 1 });
+
+  expect(await owner.deliver(filing, 1, DEAD_LETTERS)).toBe("Acked");
+
+  const stopped = await owner.mail(id);
+  expect(stopped).toMatchObject(MAY_HAVE_BEEN_SENT);
+  expect(stopped.sentAt).toBeUndefined();
+});
+
 it("does not let the last try of an old job fail a mail that the person sent again", async () => {
   const owner = await person("last-try");
   const id = await owner.writeAndSend();
@@ -374,17 +400,15 @@ const commandLineOf = async (email: string) => {
   if (tenantId === undefined) throw new Error(`the sign-in of ${email} recorded nobody`);
   const owner = await person(tenantId);
   const serve = workerWith();
-  const remit = async (method: string, path: string): Promise<OutboxMail> => {
+  const call = async (method: string, path: string): Promise<Response> => {
     // It only starts the object, so the command line is still the first to ask it something.
     await owner.inObject(() => {});
-    const response = await serve(
+    return serve(
       new Request(`${ORIGIN}/mcp/api${path}`, {
         method,
         headers: { authorization: `Bearer ${token}` },
       }),
     );
-    expect(response.status, await response.clone().text()).toBeLessThan(300);
-    return response.json();
   };
   /** Goes back without the operator's check, which would settle the restore first. */
   const goBack = async (point: string) => {
@@ -392,7 +416,7 @@ const commandLineOf = async (email: string) => {
     await stub.armRestore(owner.tenantId, point);
     await stub.restart().catch(() => {});
   };
-  return { ...owner, remit, goBack };
+  return { ...owner, call, goBack };
 };
 
 it("tells the command line, when it asks first after a restore, that a waiting mail may have been sent", async () => {
@@ -404,7 +428,9 @@ it("tells the command line, when it asks first after a restore, that a waiting m
   expect(await mailsSent()).toBe(1);
   await owner.goBack(point);
 
-  expect(await owner.remit("GET", `/outbox/${id}`)).toMatchObject(MAY_HAVE_BEEN_SENT);
+  const answer = await owner.call("GET", `/outbox/${id}`);
+  expect(answer.status).toBe(200);
+  expect(await answer.json()).toMatchObject(MAY_HAVE_BEEN_SENT);
 
   expect(await owner.deliver(job, 2)).toBe("Acked");
   expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
@@ -412,13 +438,15 @@ it("tells the command line, when it asks first after a restore, that a waiting m
   expect(await mailsSent()).toBe(1);
 });
 
-it("sends once what the command line sends as its first call after a restore", async () => {
+it("leaves a draft to the person when the command line sends it as its first call after a restore", async () => {
   const owner = await commandLineOf("command-line-first@remit.test");
   const id = await owner.writeDraft();
   await owner.goBack(await owner.remember());
 
-  await owner.remit("POST", `/outbox/${id}/send`);
+  expect((await owner.call("POST", `/outbox/${id}/send`)).status).toBe(409);
+  expect(await owner.mail(id)).toMatchObject({ status: "draft" });
 
+  await owner.send(id);
   expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
   expect(await owner.mail(id)).toMatchObject({ status: "sent" });
   expect(await mailsSent()).toBe(1);

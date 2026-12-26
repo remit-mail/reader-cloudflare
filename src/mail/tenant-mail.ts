@@ -18,7 +18,6 @@ import {
   type SpamPipeline,
   spamPipelineFromEnv,
 } from "@remit/data-ports";
-import { isNotFoundError } from "@remit/data-ports/errors";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";
 import {
@@ -28,7 +27,7 @@ import {
   syncStore,
 } from "@remit/drizzle-service";
 import { recordCreateOutcome } from "@remit/imap-worker/mailbox-management";
-import { createConnectionPool } from "@remit/imap-worker/process";
+import { createConnectionPool, readSentMessage } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
@@ -501,20 +500,15 @@ export class TenantMail extends DurableObject<Env> {
    */
   async settleDeadFiling(
     tenantId: string,
-    { outboxMessageId }: AppendSentMessageEvent,
+    event: AppendSentMessageEvent,
     correlationId: string,
   ): Promise<void> {
     return withLogContext({ correlationId, tenantId }, async () => {
       await this.compose(tenantId);
       const { outboxMessage } = this.mail;
       const accountConfigId = deriveAccountConfigId(tenantId);
-      const sent = await outboxMessage
-        .get(accountConfigId, outboxMessageId)
-        .catch((error: unknown) => {
-          if (isNotFoundError(error)) return null;
-          throw error;
-        });
-      if (sent?.status !== OutboxMessageStatus.sent || isSentCopyFiled(sent)) return;
+      const sent = await readSentMessage(outboxMessage, accountConfigId, event);
+      if (sent === null || isSentCopyFiled(sent)) return;
       if (sent.appendedUid === APPENDED_UID_BY_SERVER) return;
       await outboxMessage.updateIfUnchanged(accountConfigId, sent, {
         status: OutboxMessageStatus.unfiled,

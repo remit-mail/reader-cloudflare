@@ -209,11 +209,19 @@ export const stopWaitingMails = async (
         status: OutboxMessageStatus.unfiled,
         lastError: MAY_HAVE_BEEN_SENT,
         sentAt: null,
+        // Ends the send, so a job from before the restore can't write its result here.
+        claimedAt: null,
         updatedAt: sql`max(${outboxMessages.updatedAt} + 1, ${Date.now()})`,
       })
       .where(waits(db))
       .returning({ outboxMessageId: outboxMessages.outboxMessageId })
       .all();
+    // Drafts too: nothing here tells what the person sent after that moment.
+    db.update(outboxMessages)
+      .set({
+        mayHaveArrivedAt: sql`coalesce(${outboxMessages.mayHaveArrivedAt}, ${outboxMessages.createdAt})`,
+      })
+      .run();
     storage.kv.put<Restored>(RESTORED_KEY, {
       attempt: marker,
       at: Date.now(),
