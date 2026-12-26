@@ -85,7 +85,7 @@ it("keeps nothing of a mail that breaks off, and the next try ends right", async
 it.each([
   ["in one go", 1_000_000],
   ["in parts", 17 * MIB],
-])("stores the archive of an export %s, as a zip", async (name, size) => {
+])("stores the archive of an export %s, as a zip, and reads it back", async (name, size) => {
   const archive = mail.subarray(0, size);
 
   const key = await storage.storeExportArchiveStream(
@@ -97,5 +97,12 @@ it.each([
   const stored = await MAIL.get(key);
   if (stored === null) throw new Error("the archive is stored");
   expect(stored.httpMetadata?.contentType).toBe("application/zip");
-  expect(Buffer.from(await stored.arrayBuffer()).equals(archive)).toBe(true);
+  await stored.body.cancel();
+  const readBack = await storage.retrieveExportArchiveStream("config", name);
+  expect((await buffer(readBack)).equals(archive)).toBe(true);
+
+  await storage.deleteExportArchive("config", name);
+  await expect(storage.retrieveExportArchiveStream("config", name)).rejects.toMatchObject({
+    name: "NoSuchKey",
+  });
 });
