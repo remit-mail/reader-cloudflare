@@ -218,6 +218,27 @@ it("sends no forward that has only some of its files, and one copy of each once 
   expect((await mail.draft(id)).attachments.length).toBe(2);
 });
 
+it("queues one send of a forward without its original, once the person says so", async () => {
+  const mail = await receiver("without", original([PLAN], TEXT));
+  const { outboxMessageId: id } = await mail.api<Draft>("POST", "/outbox", {
+    accountId: mail.accountId,
+    toAddresses: ["recipient@remit.test"],
+    missingOriginalId: mail.messageId,
+  });
+
+  const refusal = await mail.call("POST", `/outbox/${id}/send`);
+  expect(refusal.status).toBe(400);
+  expect(await refusal.json()).toMatchObject({
+    code: "forward_original_missing",
+    details: { messageId: mail.messageId },
+  });
+  expect(await mail.draft(id)).toMatchObject({ status: "draft" });
+  expect(mail.sends()).toEqual([]);
+
+  await mail.api("POST", `/outbox/${id}/send?withoutOriginal=true`);
+  expect(mail.sends()).toHaveLength(1);
+});
+
 it("keeps a file for the undo of a restore, also when the forward takes it along again in between", async () => {
   const mail = await receiver("undo", original([PLAN], TEXT));
   const restore = async (bookmark: string) => {
