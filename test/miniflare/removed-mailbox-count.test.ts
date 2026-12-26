@@ -84,23 +84,25 @@ const ownerOf = async (tenantId: string) => {
       const mailbox = await inObject(async ({ mail }, { storage: { sql } }) => {
         const accountId = await accountIn(mail, accountConfigId);
         const mailboxId = await folderIn(mail, accountId, "INBOX");
-        await mail.outboxMessage.create(
+        await mail.outboxMessage.createScheduled([
           {
-            accountConfigId,
-            accountId,
-            fromAddress: "me@example.test",
-            toAddresses: ["guest@example.test"],
-            messageIdValue: `<${crypto.randomUUID()}@example.test>`,
-            status: OutboxMessageStatus.queued,
+            message: {
+              accountConfigId,
+              accountId,
+              fromAddress: "me@example.test",
+              toAddresses: ["guest@example.test"],
+              messageIdValue: `<${crypto.randomUUID()}@example.test>`,
+              status: OutboxMessageStatus.queued,
+            },
+            part: {
+              calendarObjectId: crypto.randomUUID(),
+              recipient: "guest@example.test",
+              method: "Request",
+              sequence: 0,
+              icalData: "invitation",
+            },
           },
-          {
-            calendarObjectId: crypto.randomUUID(),
-            recipient: "guest@example.test",
-            method: "Request",
-            sequence: 0,
-            icalData: "invitation",
-          },
-        );
+        ]);
         sql.exec(
           "INSERT INTO mailbox_special_use_entry (mailbox_special_use_id, mailbox_id, special_use) VALUES (?1, ?1, 'Sent')",
           mailboxId,
