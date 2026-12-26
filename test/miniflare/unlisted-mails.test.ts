@@ -63,7 +63,7 @@ it("shows the folders where Remit and the server differ, by role and never by na
   await mailboxWith("unlisted-labels", [
     { path: "INBOX", onServer: 4, mails: ["active"] },
     { path: "Work", onServer: 1, mails: ["active", "active", "active", "moving"] },
-    { path: "[Gmail]/All Mail", specialUse: "All", onServer: 2, mails: ["active"] },
+    { path: "[Gmail]/All Mail", onServer: 2, mails: ["active"] },
     { path: "[Gmail]/Spam", specialUse: "Junk", onServer: 7, mails: ["active"] },
   ]);
   const line = vi.spyOn(console, "info");
@@ -75,12 +75,12 @@ it("shows the folders where Remit and the server differ, by role and never by na
   expect(found).toHaveLength(6);
   expect(found).toEqual(
     expect.arrayContaining([
-      { role: "Junk", onServer: 3, listed: 1, unlisted: 2, syncing: false },
-      { role: "Other", onServer: 1, listed: 0, unlisted: 1, syncing: false },
-      { role: "Sent", onServer: 9, listed: 1, unlisted: 8, syncing: true },
-      { role: "Junk", onServer: 7, listed: 1, unlisted: 6, syncing: false },
-      { role: "Drafts", onServer: 0, listed: 1, unlisted: -1, syncing: false },
-      { role: "Other", onServer: 1, listed: 3, unlisted: -2, syncing: false },
+      { role: "Junk", onServer: 3, listed: 1, syncing: false },
+      { role: "Other", onServer: 1, listed: 0, syncing: false },
+      { role: "Sent", onServer: 9, listed: 1, syncing: true },
+      { role: "Junk", onServer: 7, listed: 1, syncing: false },
+      { role: "Drafts", onServer: 0, listed: 1, syncing: false },
+      { role: "Other", onServer: 1, listed: 3, syncing: false },
     ]),
   );
   expect(count.allMail).toEqual([
@@ -89,7 +89,6 @@ it("shows the folders where Remit and the server differ, by role and never by na
       role: "All",
       onServer: 2,
       listed: 1,
-      unlisted: 1,
       syncing: false,
       listedInLabels: 5,
     },

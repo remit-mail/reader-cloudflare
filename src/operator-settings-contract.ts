@@ -110,8 +110,6 @@ export interface UnlistedFolder {
   /** Mails the server said the folder has, at its last sync. */
   readonly onServer: number;
   readonly listed: number;
-  /** `onServer` minus `listed`, so below 0 when Remit lists more than the server shows. */
-  readonly unlisted: number;
   /** Its mails are still being read, so a difference is normal. */
   readonly syncing: boolean;
 }

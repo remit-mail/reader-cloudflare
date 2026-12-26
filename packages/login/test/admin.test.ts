@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootstrapOperators } from "../src/bootstrap";
 import { mailerOf } from "../src/capture";
 import { configOf } from "../src/config";
-import { countMessage } from "../src/routes/admin";
+import { countMessage, unlistedMessage } from "../src/routes/admin";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
@@ -570,6 +570,20 @@ describe("admin step-up", () => {
       "Mailbox 2, All: the mail server shows 100, Remit lists 60, 40 fewer.",
     );
     expect(message).toContain("but Junk and Trash, Remit lists 185,");
+  });
+
+  it("leaves a folder that still syncs and All Mail out where it says that no folder differs", () => {
+    const allMail = { mailbox: 1, role: "All", onServer: 9, listed: 5, syncing: false } as const;
+    const message = unlistedMessage({
+      mailboxes: 1,
+      unreachable: 0,
+      folders: [{ mailbox: 1, role: "Sent", onServer: 1, listed: 2, syncing: true }],
+      allMail: [{ ...allMail, listedInLabels: 8 }],
+      labelFolders: 0,
+    });
+    expect(message).toMatch(
+      /^No folder .* still syncing and those where that is normal\.\nNo folder .* still syncing\.\n/,
+    );
   });
 
   it("takes the Google client only on a fresh proof, and never shows or logs its secret", async () => {

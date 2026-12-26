@@ -425,9 +425,9 @@ export const countMessage = ({
   ].join("\n");
 };
 
-const folderLine = ({ mailbox, role, onServer, listed, unlisted, syncing }: UnlistedFolder) =>
+const folderLine = ({ mailbox, role, onServer, listed, syncing }: UnlistedFolder) =>
   `Mailbox ${mailbox}, ${role}: the mail server shows ${onServer}, Remit lists ${listed}, ${
-    unlisted < 0 ? `${-unlisted} more` : `${unlisted} fewer`
+    listed > onServer ? `${listed - onServer} more` : `${onServer - listed} fewer`
   }.${syncing ? " This folder is still syncing, so it is not in a total." : ""}`;
 
 export const unlistedMessage = ({
@@ -438,17 +438,17 @@ export const unlistedMessage = ({
   labelFolders,
 }: UnlistedMailCount): string => {
   const unlisted = folders
-    .filter((folder) => !folder.syncing && folder.unlisted > 0)
-    .reduce((total, folder) => total + folder.unlisted, 0);
+    .filter(({ syncing, onServer, listed }) => !syncing && onServer > listed)
+    .reduce((total, { onServer, listed }) => total + onServer - listed, 0);
   const notShown = [...folders, ...allMail]
-    .filter((folder) => !folder.syncing && folder.unlisted < 0)
-    .reduce((total, folder) => total - folder.unlisted, 0);
+    .filter(({ syncing, onServer, listed }) => !syncing && listed > onServer)
+    .reduce((total, { onServer, listed }) => total + listed - onServer, 0);
   return [
     unlisted === 0
-      ? "No folder has more mails on the mail server than Remit lists."
+      ? "No folder has more mails on the mail server than Remit lists, leaving out folders that are still syncing and those where that is normal."
       : `Mails on the mail server that Remit doesn't list: at least ${unlisted}.`,
     notShown === 0
-      ? "No folder has more mails in Remit than the mail server shows."
+      ? "No folder has more mails in Remit than the mail server shows, leaving out folders that are still syncing."
       : `Mails that Remit lists and the mail server doesn't show: at least ${notShown}. They are gone from that folder, or the server shows only a part of it. This count can't tell which.`,
     "A mail can be missing without showing here, because an old entry of a mail that is gone can hide it.",
     "A move or a sync that is still running shifts a number for a moment, so count again after some minutes.",

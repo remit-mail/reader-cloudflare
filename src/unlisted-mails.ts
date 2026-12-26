@@ -1,6 +1,6 @@
 import { CANONICAL_ROLES, resolveConfirmedMailboxForRole } from "@remit/data-ports/folder-role";
 import type { MailboxSummary } from "@remit/data-ports/types";
-import { isVirtualCopyMailbox } from "@remit/data-ports/virtual-copy";
+import { isAllMail, isVirtualCopyMailbox } from "@remit/data-ports/virtual-copy";
 import { CanonicalMailboxRole } from "@remit/domain-enums";
 import { eq, isNull } from "drizzle-orm";
 import { openAppDb } from "./db/client";
@@ -59,29 +59,31 @@ export const unlistedIn = (sql: SqlStorage, accountId: string): MailboxFolders =
   const roleOf = new Map(
     CANONICAL_ROLES.map((role) => [resolveConfirmedMailboxForRole(role, all)?.mailboxId, role]),
   );
-  const counted = all.map(({ mailboxId, onServer, listed, syncing }) => ({
-    role: roleOf.get(mailboxId) ?? ("Other" as const),
-    onServer,
-    listed,
-    unlisted: onServer - listed,
-    syncing,
-  }));
   // Reader's own test for a server whose folders are labels. It lists a mail with several
   // labels once there. A mail in Junk or Trash has no other label.
   const hasLabels = all.some(isVirtualCopyMailbox);
-  const isLabel = ({ role }: { readonly role: string }): boolean =>
-    hasLabels && role !== CanonicalMailboxRole.Junk && role !== CanonicalMailboxRole.Trash;
-  const labels = counted.filter(isLabel);
-  const listedInLabels = labels.reduce((total, { listed }) => total + listed, 0);
-  const allMail = labels.filter(({ role }) => role === CanonicalMailboxRole.All);
-  const others = labels.filter((folder) => !allMail.includes(folder));
+  const rows = all.map((folder) => {
+    const { mailboxId, onServer, listed, syncing } = folder;
+    const isAll = isAllMail(folder);
+    const role = isAll ? CanonicalMailboxRole.All : (roleOf.get(mailboxId) ?? ("Other" as const));
+    const isLabel =
+      hasLabels && role !== CanonicalMailboxRole.Junk && role !== CanonicalMailboxRole.Trash;
+    return {
+      isAll,
+      isLabel,
+      isNormal: onServer === listed || (isLabel && onServer > listed),
+      count: { role, onServer, listed, syncing },
+    };
+  });
+  const others = rows.filter(({ isAll }) => !isAll);
+  const listedInLabels = rows
+    .filter(({ isLabel }) => isLabel)
+    .reduce((total, { count }) => total + count.listed, 0);
   return {
-    folders: [
-      ...counted.filter((folder) => !isLabel(folder) && folder.unlisted !== 0),
-      ...others.filter(({ unlisted }) => unlisted < 0),
-    ],
-    allMail: allMail.map((folder) => ({ ...folder, listedInLabels })),
-    labelFolders: others.filter(({ unlisted }) => unlisted > 0).length,
+    folders: others.filter(({ isNormal }) => !isNormal).map(({ count }) => count),
+    allMail: rows.filter(({ isAll }) => isAll).map(({ count }) => ({ ...count, listedInLabels })),
+    labelFolders: others.filter(({ isNormal, count }) => isNormal && count.onServer > count.listed)
+      .length,
   };
 };
 
