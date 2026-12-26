@@ -66,7 +66,7 @@ Every line is one JSON object from `log` in `src/log.ts`. Lines that feed a dash
 | `indexed`                     | number         | `search index filled`, `search.wait`                                 | Messages in the new search index so far; the fill of a tenant is done at `search index filled`                                                                       |
 | `reason`                      | string         | `image.refused`                                                      | Why the image proxy refused an image; the values are in `docs/external-image-proxy.md`                                                                               |
 
-A try of a job in the Workflow `<project>-calendar-jobs` is logged as `queue.consume` with `family` `calendar`, like a delivery. `calendar.givenUp` follows when its last try has failed.
+A try of a job in the Workflow `<project>-calendar-jobs` is logged as `queue.consume` with `family` `calendar`, like a delivery. `calendar.givenUp` follows when its last try has failed, and then one more `queue.consume`, for the step that settles what that try left.
 
 `tenantMs` and `tenantD1Queries` come with TenantMail's answer to an API, calendar feed, Microsoft OAuth callback or MCP request. A request that the Worker refused or on which TenantMail threw has neither. Nor has a content read, even one that asked TenantMail for a missing part.
 
