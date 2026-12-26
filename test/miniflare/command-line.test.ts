@@ -48,35 +48,55 @@ const resultOf = async (response: Response): Promise<Record<string, unknown>> =>
   return JSON.parse(result.content[0]?.text ?? "");
 };
 
-/** A person with a draft that holds a file and with a copy of all their mail, and the links to both. */
-const withFiles = async (email: string) => {
-  const person = await personAt(email);
-  const app = await commandLineOf(email);
-  const call = callWith(app);
-  const answered = async (method: string, path: string, body?: unknown) => {
+type Person = Awaited<ReturnType<typeof personAt>>;
+
+const answeredBy =
+  (call: ReturnType<typeof callWith>) => async (method: string, path: string, body?: unknown) => {
     const response = await call(method, path, body);
     expect(response.status, await response.clone().text()).toBeLessThan(300);
     return response.json<Record<string, string>>();
   };
-  // Two mails, and the text of only the first has arrived.
-  const { accountId, waiting } = await person.inObject(async (stores) => {
-    const { mail, storage } = stores;
+
+/** An account with these mails in its inbox, in this order, and none of their text yet. */
+const inboxWith = (person: Person, subjects: readonly string[]) =>
+  person.inObject(async (stores) => {
     const { accountConfigId } = person;
-    const accountId = await accountIn(mail, accountConfigId);
-    const mailboxId = await folderIn(mail, accountId, "INBOX");
+    const accountId = await accountIn(stores.mail, accountConfigId);
+    const mailboxId = await folderIn(stores.mail, accountId, "INBOX");
     const server = new FakeImapServer();
     server.addFolder("INBOX");
-    for (const subject of ["whole", "waiting"]) {
+    for (const subject of subjects) {
       server.deliver("INBOX", eml({ Subject: subject, "Message-ID": `<${subject}@remit.test>` }));
     }
     await syncFolder(stores, server, mailboxId, accountId, accountConfigId);
-    const [whole, other] = await mail.message.listAllByMailbox(mailboxId);
-    if (whole === undefined || other === undefined) throw new Error("both mails are listed");
-    const { messageId } = whole;
+    const listed = await stores.mail.message.listAllByMailbox(mailboxId);
+    return { accountId, messageIds: listed.map(({ messageId }) => messageId) };
+  });
+
+const textArrives = (person: Person, accountId: string, messageId = "") =>
+  person.inObject(async ({ storage }) => {
+    const { accountConfigId } = person;
     const content = Buffer.from("Subject: whole\r\n\r\nAll of it.\r\n");
     await storage.storeMessageBody({ accountConfigId, accountId, messageId, content });
-    return { accountId, waiting: other.messageId };
   });
+
+/** Asks for a copy of all mail, runs its job, and reads the answer. */
+const copyOf = async (person: Person, answered: ReturnType<typeof answeredBy>) => {
+  const { exportId = "" } = await answered("POST", "/me/export");
+  const job = person.jobs.find(({ event }) => event.type === "AccountExport");
+  if (job === undefined) throw new Error("the copy is on the queue");
+  expect(await person.deliver(job)).toBe("Acked");
+  return { exportId, ...(await answered("GET", `/me/export/${exportId}`)) };
+};
+
+/** A person with a draft that holds a file and with a copy of their one mail, and the links to both. */
+const withFiles = async (email: string) => {
+  const person = await personAt(email);
+  const app = await commandLineOf(email);
+  const call = callWith(app);
+  const answered = answeredBy(call);
+  const { accountId, messageIds } = await inboxWith(person, ["whole"]);
+  await textArrives(person, accountId, messageIds[0]);
   const { outboxMessageId = "" } = await answered("POST", "/outbox", {
     accountId,
     toAddresses: ["you@example.test"],
@@ -101,17 +121,10 @@ const withFiles = async (email: string) => {
     `/outbox/${outboxMessageId}/attachments/${outboxAttachmentId}/complete`,
   );
 
-  const { exportId = "" } = await answered("POST", "/me/export");
-  const job = person.jobs.find(({ event }) => event.type === "AccountExport");
-  if (job === undefined) throw new Error("the copy is on the queue");
-  expect(await person.deliver(job)).toBe("Acked");
-  const { downloadUrl = "", missingMailCount } = await answered("GET", `/me/export/${exportId}`);
+  const { exportId, downloadUrl = "" } = await copyOf(person, answered);
   return {
     app,
     call,
-    waiting,
-    missingMailCount,
-    jobs: person.jobs,
     outboxMessageId,
     exportId,
     fileLink: contentUrl,
@@ -187,10 +200,16 @@ describe("the links in an answer", () => {
 
 describe("a copy of all mail", () => {
   it("says how many mails are missing, and has their text fetched", async () => {
-    const { jobs, missingMailCount, waiting } = await withFiles("copier@remit.test");
+    const person = await personAt("copier@remit.test");
+    const { accountId, messageIds } = await inboxWith(person, ["whole", "waiting"]);
+    const [whole, waiting] = messageIds;
+    await textArrives(person, accountId, whole);
+
+    const answered = answeredBy(callWith(await commandLineOf("copier@remit.test")));
+    const { missingMailCount } = await copyOf(person, answered);
 
     expect(missingMailCount).toBe(1);
-    expect(jobs.filter(({ event }) => event.type === "SYNC_MESSAGE_BODY")).toEqual([
+    expect(person.jobs.filter(({ event }) => event.type === "SYNC_MESSAGE_BODY")).toEqual([
       expect.objectContaining({ event: expect.objectContaining({ messageIds: [waiting] }) }),
     ]);
   });
