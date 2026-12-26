@@ -18,7 +18,7 @@ export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout" | "ca
 // Only the jobs Worker consumes this queue, on every stage. No job on it touches the mail rows.
 export const CALENDAR_FAMILY = "calendar";
 
-// The families that work on the mailbox. mailJobs in npm-scripts/stages.mjs names their Worker.
+// The families that work on the mailbox. The sync Worker runs them.
 export type JobFamily = "sync" | "body" | "mutation";
 
 export const isJobFamily = (family: QueueFamily): family is JobFamily =>

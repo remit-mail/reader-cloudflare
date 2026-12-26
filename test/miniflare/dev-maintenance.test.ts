@@ -155,7 +155,7 @@ it("counts, and answers with the error of a mail database that it cannot read", 
   expect(await failed.text()).toContain("no such table: mailbox_flag");
 });
 
-it("sends a large mail once and files one copy, in memory and on dev only", async () => {
+it("sends a large mail once and removes its draft, in memory and on dev only", async () => {
   const { smtpPort, control } = inject("mailServers").devMaintenance;
   const person = await personWith(MAILER);
   const mailerEnv = { ...devEnv, AGENT_TENANT: MAILER };
