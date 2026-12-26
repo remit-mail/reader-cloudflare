@@ -151,6 +151,7 @@ it("answers 500 to a change whose job can't start, and takes the same change aga
   await person.startJobsWith(() => Promise.reject(new Error("Too Many Requests")));
 
   expect((await person.api("POST", "/calendar-events", event)).status).toBe(500);
+  expect(consoleSpies.flatMap((spy) => spy.mock.calls).join()).toContain("Too Many Requests");
   expect(await person.summaries()).toEqual([]);
 
   await person.recordJobs();
@@ -214,7 +215,7 @@ it("tries a change three times, stops each try after 15 minutes, and then leaves
   ]);
 });
 
-it("ends a first read while the app keeps asking for one", async () => {
+it("ends a first read that the app asks for again while it runs", async () => {
   await using _jobs = await jobsWithoutWaits();
   const google = madeUpGoogle(100);
   const email = "asks@remit.test";

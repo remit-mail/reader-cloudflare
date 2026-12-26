@@ -55,7 +55,8 @@ export class CalendarJob extends WorkflowEntrypoint<JobsEnv, CalendarEnvelope> {
         ({ attempt }) => runOnce(this.env, "InWorkflow", payload, attempt),
       );
     } catch (error) {
-      await step.do("after the last try", { timeout: STEP_MAX_MS }, async ({ attempt }) => {
+      // A step of its own, because the next one can be tried again.
+      await step.do("log that it gave up", async () => {
         withLogContext({ correlationId, tenantId }, () =>
           log.error("calendar job given up", {
             event: "calendar.givenUp",
@@ -63,8 +64,10 @@ export class CalendarJob extends WorkflowEntrypoint<JobsEnv, CalendarEnvelope> {
             errorKind: messageOf(error),
           }),
         );
-        await runOnce(this.env, "GivenUp", payload, attempt);
       });
+      await step.do("after the last try", { timeout: STEP_MAX_MS }, ({ attempt }) =>
+        runOnce(this.env, "GivenUp", payload, attempt),
+      );
       // Fails the Workflow, so Cloudflare keeps it as long as a failed one.
       throw error;
     }

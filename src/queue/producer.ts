@@ -1,9 +1,8 @@
 import type { QueueKind, QueueMessage, QueueProducerOf } from "@remit/data-ports";
 import type { MailEnv } from "../env";
-import { refuseQuota } from "../error-kind";
-import { currentCorrelationId } from "../log";
+import { errorKindOf, messageOf, refuseQuota } from "../error-kind";
+import { currentCorrelationId, log } from "../log";
 import {
-  type CalendarJobEvent,
   envelopeOf,
   FAMILY_OF,
   isQueued,
@@ -39,17 +38,6 @@ const byFamily = (events: readonly QueuedEvent[]): ReadonlyMap<QueueFamily, Queu
   return groups;
 };
 
-// The request that can't start its job answers 500. Cloudflare's own words could make a 429 of it,
-// which says that this person asked too often.
-const startCalendarJob = async (
-  env: MailEnv,
-  job: QueueEnvelope<CalendarJobEvent>,
-): Promise<void> => {
-  await env.CALENDAR_JOBS.create({ id: job.event.eventId, params: job }).catch((error: unknown) => {
-    throw new Error("a calendar job did not start", { cause: error });
-  });
-};
-
 export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
   kind: K,
   env: MailEnv,
@@ -59,7 +47,20 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
   const stamped = <Event extends ReaderEvent>(event: Event): QueueEnvelope<Event> =>
     envelopeOf({ tenantId, correlationId: currentCorrelationId(), restore: restoreOf() }, event);
   const send = async ({ body }: QueueMessage<ReaderEvent>): Promise<void> => {
-    if (!isQueued(body)) return startCalendarJob(env, stamped(body));
+    if (!isQueued(body)) {
+      await env.CALENDAR_JOBS.create({ id: body.eventId, params: stamped(body) }).catch(
+        (error: unknown) => {
+          log.error("a calendar job did not start", {
+            type: body.type,
+            errorKind: errorKindOf(error),
+            error: messageOf(error),
+          });
+          // Without Cloudflare's own words, which could make a 429 of this. It has to be a 500.
+          throw new Error("a calendar job did not start", { cause: error });
+        },
+      );
+      return;
+    }
     await bindingFor(env, FAMILY_OF[body.type]).send(stamped(body)).catch(refuseQuota);
   };
   return {
