@@ -1,15 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
-import {
-  type AccountPurgeContext,
-  processAccountExportEvent,
-  processAccountFanoutEvent,
-  processAccountPurgeEvent,
-} from "@remit/account-worker/process";
+import type { AccountPurgeContext } from "@remit/account-worker/process";
 import { createClient } from "@remit/api-http-client/client/index.js";
 import type { UpdateUserSettingsInput, UserSettingsResponse } from "@remit/api-openapi-types";
 import type { RemitClient } from "@remit/backend/client";
 import { createRemitClient } from "@remit/backend/create-remit-client";
-import type { UserIdentity } from "@remit/backend/serve";
+import type { AccessLine, UserIdentity } from "@remit/backend/serve";
 import {
   clearClassificationProviderFor,
   readUserSettings,
@@ -17,15 +12,24 @@ import {
   updateUserSettingsFor,
   userSettingsDepsOf,
 } from "@remit/backend/user-settings-operations";
-import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
+import { isSentCopyFiled, type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
+import { isNotFoundError } from "@remit/data-ports/errors";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { composeSqliteRepositories, type SqliteStores, syncStore } from "@remit/drizzle-service";
-import { type ConnectionPool, type ProcessContext, processEvent } from "@remit/imap-worker/process";
+import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";
+import {
+  composeSqliteRepositories,
+  SearchIndex,
+  type SqliteStores,
+  syncStore,
+} from "@remit/drizzle-service";
+import { recordCreateOutcome } from "@remit/imap-worker/mailbox-management";
+import type { ProcessContext } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
   type BodyReadMiss,
   type BodyReadMissInput,
+  type OutboxAttachmentService,
   resolveBodyReadMiss,
 } from "@remit/mailbox-service";
 import {
@@ -36,47 +40,63 @@ import {
   type McpPrincipal,
   mcpDepsOf,
 } from "@remit/mcp-server/app";
-import { handleSendMessage, type SendMessageContext } from "@remit/smtp-worker/process";
+import {
+  type AppendSentMessageEvent,
+  handleDeadSendMessage,
+  handleSendMessage,
+  type SendMessageContext,
+  type SendMessageEvent,
+} from "@remit/smtp-worker/process";
 import type { StorageService } from "@remit/storage-service";
 import { type DrizzleSqliteDODatabase, drizzle } from "drizzle-orm/durable-sqlite";
 import migrations from "../../migrations/mail/migrations";
-import { apiConfig } from "../api/config";
+import { apiConfig, COMMAND_LINE_ORIGIN, commandLineConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
+import { API_ROOT } from "../api/paths";
 import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
-import { bootstrapTenant, tenantSecrets } from "../crypto/envelope";
-import { d1Queries, openAppStore, withD1Meter } from "../db/client";
+import { mailContract } from "../commit";
+import { bootstrapTenant } from "../crypto/envelope";
+import { d1Queries, openAppStore, tally, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
-import { errorKindOf, messageOf } from "../error-kind";
-import { type ConsumeReport, log, withLogContext } from "../log";
+import { OtherReleaseError } from "../error-kind";
+import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
+import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
+import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
-import { queueProducer } from "../queue/producer";
-import type { EventOn, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
+import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
+import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
+import { MAIL_QUERY } from "../removed-mailboxes/count";
+import { type MailboxFolders, unlistedIn } from "../unlisted-mails";
+import { waitingFlagChanges } from "../waiting-flag-changes";
 import { purgeContext } from "./account-purge";
-import {
-  connectImap,
-  loadWorkersTransport,
-  pooledConnectionScope,
-  type WorkersTransport,
-} from "./imap-connect";
+import { runFanoutJob } from "./fanout-jobs";
+import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
+import { checkLargeMail } from "./large-mail-check";
+import { reportedJob, runMailJob, UnservedEventError } from "./mail-jobs";
+import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
-import { metered, meteredPool } from "./pool";
+import { meteredPool, readingPool } from "./pool";
 import { processContext, sendContext } from "./process-context";
+import { clientDeps, clientQueues } from "./remit-client";
+import {
+  armRestore,
+  checkRestore,
+  keepingDraftFiles,
+  lastRestoreOf,
+  mailPoints,
+  type PreparedRestore,
+  type RestoreCheck,
+  restoredOf,
+  stopWaitingMails,
+  undoableSince,
+} from "./restore";
 import { schedulerTick } from "./scheduler-tick";
-import { workersSmtpSocket } from "./smtp-connect";
+import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
 
-class UnservedEventError extends Error {
-  readonly family: QueueFamily;
-  readonly type: ReaderEvent["type"];
-
-  constructor(family: QueueFamily, type: ReaderEvent["type"]) {
-    super(`the ${family} queue has no consumer for ${type} in this Worker yet`);
-    this.name = "UnservedEventError";
-    this.family = family;
-    this.type = type;
-  }
-}
+const NEVER_FILED =
+  "Sent, but not filed: storing a copy in the Sent folder never completed. The message was delivered.";
 
 interface Composed {
   readonly tenantId: string;
@@ -86,76 +106,13 @@ interface Composed {
   readonly purge: AccountPurgeContext;
 }
 
-const accountOf = (event: ReaderEvent): Record<string, string> =>
-  "accountId" in event && typeof event.accountId === "string" ? { accountId: event.accountId } : {};
+// The caller comes from a release with another contract, or the database went back since its
+// first call. Nothing was done.
+type Refusal = { readonly state: "OtherRelease" } | { readonly state: "PutBack" };
 
-const consumeFanout = (event: ReaderEvent, composed: Composed): Promise<void> => {
-  switch (event.type) {
-    case "OrganizeJob":
-    case "SenderCategoryBackApply":
-    case "SenderNeverSpamBackApply":
-      return processAccountFanoutEvent(event, { client: composed.client });
-    case "AccountExport":
-      return processAccountExportEvent(event, { client: composed.client });
-    case "AccountDelete":
-    case "FinalizeAccountDelete":
-    case "AccountDataPurge":
-    case "FinalizeAccountDataPurge":
-      return processAccountPurgeEvent(event, composed.purge);
-    default:
-      throw new UnservedEventError("fanout", event.type);
-  }
-};
+export type WipeAnswer = { readonly state: "Wiped" } | Refusal;
 
-const consumeSync = (
-  event: ReaderEvent,
-  context: ProcessContext,
-  attempts: number,
-): Promise<void> => {
-  switch (event.type) {
-    case "SYNC_MAILBOXES":
-    case "SYNC_MESSAGES":
-      return processEvent(event, context, attempts);
-    default:
-      throw new UnservedEventError("sync", event.type);
-  }
-};
-
-const consumeBody = (
-  event: ReaderEvent,
-  context: ProcessContext,
-  attempts: number,
-): Promise<void> => {
-  switch (event.type) {
-    case "SYNC_MESSAGE_BODY":
-      return processEvent(event, context, attempts);
-    default:
-      throw new UnservedEventError("body", event.type);
-  }
-};
-
-const consumeMutation = (
-  event: ReaderEvent,
-  context: ProcessContext,
-  attempts: number,
-): Promise<void> => {
-  switch (event.type) {
-    case "FLAG_PUSH":
-    case "PLACEMENT_MOVE_PUSH":
-    case "MAILBOX_CREATE":
-    case "MAILBOX_RENAME":
-    case "MAILBOX_DELETE":
-    case "MESSAGE_MOVE":
-    case "MESSAGE_DELETE":
-    case "MESSAGE_COPY":
-    case "EMPTY_TRASH":
-    case "APPEND_SENT_MESSAGE":
-    case "DELETE_ACCOUNT_OBJECTS":
-      return processEvent(event, context, attempts);
-    default:
-      throw new UnservedEventError("mutation", event.type);
-  }
-};
+export type SearchWaitAnswer = { readonly state: "Kept" | "Free" } | Refusal;
 
 const consumeSmtp = (
   event: ReaderEvent,
@@ -176,7 +133,7 @@ const mcpDeps = (
 ): McpDeps =>
   mcpDepsOf(client, {
     apiConfig,
-    calendarClient: (userId) => apiClient(userId, false),
+    apiClient: (userId) => apiClient(userId, false),
     logger,
     operatorClient: (userId) => apiClient(userId, true),
     settle: {
@@ -190,23 +147,24 @@ const served = (serve: () => Promise<Response>): Promise<Response> =>
   withD1Meter(async () => {
     const started = Date.now();
     const response = await serve();
-    log.info("tenant api served", {
-      event: "tenant.api",
-      status: response.status,
-      durationMs: Date.now() - started,
-      d1Queries: d1Queries(),
+    return withTenantWork(response, {
+      tenantMs: Date.now() - started,
+      tenantD1Queries: d1Queries(),
     });
-    return response;
   });
 
 export class TenantMail extends DurableObject<Env> {
   private readonly mail: TenantRepositories;
   private readonly stores: SqliteStores;
+  private readonly searchIndex: SearchIndex;
   private readonly storage: StorageService;
   private readonly db: DrizzleSqliteDODatabase;
   private readonly spamPipeline: SpamPipeline;
+  private readonly linkedAttachments: OutboxAttachmentService;
+  private readonly commandLineStorage: StorageService;
   private composed: Composed | null = null;
   private bootstrapped: Promise<void> | null = null;
+  private restoreSettled: Promise<void> | null = null;
   private workersTransport: Promise<WorkersTransport> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -218,12 +176,31 @@ export class TenantMail extends DurableObject<Env> {
       ctx.storage.transactionSync(work),
     );
     this.stores = { app: openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS), mail, search: mail };
-    this.storage = r2Storage(env.MAIL, env.PUBLIC_ORIGIN);
+    this.searchIndex = new SearchIndex(mail.db, mail);
+    this.storage = keepingDraftFiles(r2Storage(env.MAIL, env.PUBLIC_ORIGIN), env.MAIL, () =>
+      undoableSince(restoredOf(ctx.storage)),
+    );
     this.mail = {
       ...composeSqliteRepositories(this.stores, { storage: this.storage }),
       mailboxLock: new MemoryMailboxLock(),
     };
-    void ctx.blockConcurrencyWhile(() => migrateDurableObject(db, migrations));
+    this.linkedAttachments = linkedAttachments(env, this.mail, this.storage);
+    this.commandLineStorage = r2Storage(env.MAIL, COMMAND_LINE_ORIGIN);
+    void ctx.blockConcurrencyWhile(() => this.prepare());
+  }
+
+  private async prepare(): Promise<void> {
+    await migrateDurableObject(this.db, migrations);
+    await resumeSearchFill(this.ctx.storage);
+  }
+
+  override alarm(): Promise<void> {
+    return runSearchFill(
+      this.ctx,
+      this.env.FANOUT_QUEUE,
+      this.searchIndex,
+      this.mail.threadMessage,
+    );
   }
 
   async api(
@@ -232,6 +209,7 @@ export class TenantMail extends DurableObject<Env> {
     operator: boolean,
     mailTenantId: string,
     correlationId: string,
+    accessLine: AccessLine,
   ): Promise<Response> {
     return withLogContext({ correlationId, tenantId: identity.sub }, () =>
       served(async () => {
@@ -253,6 +231,7 @@ export class TenantMail extends DurableObject<Env> {
             mailTenantId,
             correlationId,
             identity.email,
+            accessLine,
           );
         }
         if (route.tenantId === mailTenantId) {
@@ -263,16 +242,21 @@ export class TenantMail extends DurableObject<Env> {
             mailTenantId,
             correlationId,
             route.email,
+            accessLine,
           );
         }
-        return this.env.TENANT_MAIL.get(this.env.TENANT_MAIL.idFromName(route.tenantId)).personApi(
+        const person = this.env.TENANT_MAIL.get(this.env.TENANT_MAIL.idFromName(route.tenantId));
+        const response = await person.personApi(
           route.request,
           identity,
           operator,
           route.tenantId,
           correlationId,
           route.email,
+          accessLine,
         );
+        tally(tenantWorkOf(response)?.tenantD1Queries ?? 0);
+        return response;
       }),
     );
   }
@@ -284,10 +268,19 @@ export class TenantMail extends DurableObject<Env> {
     mailTenantId: string,
     correlationId: string,
     personEmail: string,
+    accessLine: AccessLine,
   ): Promise<Response> {
     return withLogContext({ correlationId, tenantId: identity.sub }, () =>
       served(() =>
-        this.serveTenant(request, identity, operator, mailTenantId, correlationId, personEmail),
+        this.serveTenant(
+          request,
+          identity,
+          operator,
+          mailTenantId,
+          correlationId,
+          personEmail,
+          accessLine,
+        ),
       ),
     );
   }
@@ -299,6 +292,7 @@ export class TenantMail extends DurableObject<Env> {
     mailTenantId: string,
     correlationId: string,
     targetEmail: string,
+    accessLine: AccessLine,
   ): Promise<Response> {
     await this.bootstrap(mailTenantId);
     return serveUserRequest(
@@ -309,6 +303,7 @@ export class TenantMail extends DurableObject<Env> {
       correlationId,
       { login: this.env.LOGIN_OPERATOR, targetEmail },
       deriveAccountConfigId(mailTenantId),
+      accessLine,
     );
   }
 
@@ -354,11 +349,45 @@ export class TenantMail extends DurableObject<Env> {
         const { client } = await this.compose(tenantId);
         return createMcpHandler(
           principal,
-          mcpDeps(client, (userId, granted) =>
-            this.apiClient(userId, email, granted, correlationId),
+          mcpDeps({ ...client, outboxAttachment: this.linkedAttachments }, (userId, granted) =>
+            this.apiClient(
+              userId,
+              email,
+              granted,
+              correlationId,
+              request.headers.get(CONNECTING_IP_HEADER),
+            ),
           ),
           operator,
         )(request);
+      }),
+    );
+  }
+
+  /** Serves the command line, never as an operator. Every link in an answer opens without Access. */
+  async commandLineApi(
+    request: Request,
+    identity: UserIdentity,
+    correlationId: string,
+  ): Promise<Response> {
+    const tenantId = identity.sub;
+    return withLogContext({ correlationId, tenantId }, () =>
+      served(async () => {
+        await this.bootstrap(tenantId);
+        const { client } = await this.compose(tenantId);
+        return serveRequest(
+          request,
+          identity,
+          false,
+          {
+            ...client,
+            storage: this.commandLineStorage,
+            outboxAttachment: this.linkedAttachments,
+          },
+          correlationId,
+          "Host",
+          commandLineConfig,
+        );
       }),
     );
   }
@@ -384,41 +413,126 @@ export class TenantMail extends DurableObject<Env> {
           false,
           (await this.compose(tenantId)).client,
           correlationId,
+          "Host",
         ),
       ),
     );
   }
 
   async consume(
-    family: QueueFamily,
+    family: Exclude<QueueFamily, "calendar">,
     envelope: QueueEnvelope,
     attempts: number,
+    contract: string,
   ): Promise<ConsumeReport> {
-    const { tenantId, correlationId, event } = envelope;
-    const meter = { waitedMs: 0 };
-    const fields = { correlationId, tenantId, family, attempt: attempts, ...accountOf(event) };
-    return withLogContext(fields, () =>
-      withD1Meter(() =>
-        metered(meter, () => this.dispatch(family, event, tenantId, attempts)).then(
-          (): ConsumeReport => ({
-            outcome: "Acked",
-            poolWaitMs: meter.waitedMs,
-            d1Queries: d1Queries(),
-          }),
-          (error: unknown): ConsumeReport => ({
-            outcome: "Retried",
-            poolWaitMs: meter.waitedMs,
-            d1Queries: d1Queries(),
-            errorKind: errorKindOf(error),
-            error: messageOf(error),
-          }),
-        ),
-      ),
+    return reportedJob(family, envelope, attempts, noMailCalls(), () =>
+      this.dispatch(family, envelope, attempts, contract),
     );
+  }
+
+  /** Runs SQL for the mail port, unless the caller has another contract or began before a restore. */
+  async mailSql(units: MailUnit[], caller: MailCaller): Promise<MailAnswer> {
+    const refusal = await this.refusalOf(caller);
+    if (refusal !== undefined) return refusal;
+    const { storage } = this.ctx;
+    return { state: "Done", units: runMailUnits(storage, units), restored: restoredOf(storage) };
+  }
+
+  /** Empties this database, for the job that deletes a Remit account. */
+  async wipe(caller: MailCaller): Promise<WipeAnswer> {
+    const refusal = await this.refusalOf(caller);
+    if (refusal !== undefined) return refusal;
+    await this.erase();
+    return { state: "Wiped" };
+  }
+
+  /** Keeps a job that needs a full search index until it is filled. Its caller then drops the job. */
+  async keepUntilSearchable(
+    envelope: QueueEnvelope,
+    caller: MailCaller,
+  ): Promise<SearchWaitAnswer> {
+    const refusal = await this.refusalOf(caller);
+    if (refusal !== undefined) return refusal;
+    return { state: waitsForSearchFill(this.ctx.storage, envelope) ? "Kept" : "Free" };
+  }
+
+  private async refusalOf({
+    contract,
+    tenantId,
+    restore,
+  }: MailCaller): Promise<Refusal | undefined> {
+    if (contract !== mailContract) return { state: "OtherRelease" };
+    await this.settleRestore(tenantId);
+    const last = lastRestoreOf(this.ctx.storage) ?? null;
+    return restore === undefined || restore === last ? undefined : { state: "PutBack" };
+  }
+
+  failFolderCreate(accountId: string, mailboxId: string): Promise<void> {
+    return recordCreateOutcome(
+      this.mail.mailbox,
+      accountId,
+      mailboxId,
+      MailboxSyncStatus.failed,
+      "the create was cut off before its result was saved",
+    );
+  }
+
+  /** Settles the mail of a send job the queue gave up on. It never sends. */
+  async settleDeadSend(
+    tenantId: string,
+    event: SendMessageEvent,
+    correlationId: string,
+    // Last, because an object that still runs the release before this one ignores it.
+    restore?: string,
+  ): Promise<void> {
+    return withLogContext({ correlationId, tenantId }, async () => {
+      const { send } = await this.compose(tenantId);
+      if (this.isFromBeforeRestore(restore)) return;
+      return handleDeadSendMessage(event, send);
+    });
+  }
+
+  /**
+   * Shows a mail that went out when the queue gave up on its copy for Sent. It is at
+   * `sent` until then, which the app shows nowhere.
+   */
+  async settleDeadFiling(
+    tenantId: string,
+    { outboxMessageId }: AppendSentMessageEvent,
+    correlationId: string,
+  ): Promise<void> {
+    return withLogContext({ correlationId, tenantId }, async () => {
+      await this.compose(tenantId);
+      const { outboxMessage } = this.mail;
+      const accountConfigId = deriveAccountConfigId(tenantId);
+      const sent = await outboxMessage
+        .get(accountConfigId, outboxMessageId)
+        .catch((error: unknown) => {
+          if (isNotFoundError(error)) return null;
+          throw error;
+        });
+      if (sent?.status !== OutboxMessageStatus.sent || isSentCopyFiled(sent)) return;
+      await outboxMessage.updateIfUnchanged(accountConfigId, sent, {
+        status: OutboxMessageStatus.unfiled,
+        lastError: NEVER_FILED,
+      });
+    });
+  }
+
+  /** Sends a draft to a mail server in memory, for `smoke:dev`. Only dev sets the var. */
+  async checkLargeMail(tenantId: string, outboxMessageId: string): Promise<LargeMailCheck> {
+    if (this.env.DEV_MAINTENANCE === undefined) throw new Error("only dev checks a large mail");
+    const composed = await this.compose(tenantId);
+    return checkLargeMail(composed, deriveAccountConfigId(tenantId), outboxMessageId);
   }
 
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
     return resolveBodyReadMiss((await this.compose(tenantId)).client, input);
+  }
+
+  /** Whether a draft still waits for the file an upload link was made for. */
+  awaitsUpload(accountConfigId: string, outboxAttachmentId: string): Promise<boolean> {
+    return this.linkedAttachments.hasLiveReservation(accountConfigId, outboxAttachmentId);
   }
 
   async schedulerTick(
@@ -428,35 +542,106 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const composed = await this.compose(tenantId);
-      return schedulerTick(composed.client, composed.process, now);
+      return schedulerTick(
+        composed.client,
+        composed.process,
+        deriveAccountConfigId(tenantId),
+        now,
+        // The sweep would report the files that an undo needs as deleted, on every tick.
+        undoableSince(restoredOf(this.ctx.storage)) !== undefined,
+      );
     });
   }
 
-  private async dispatch(
-    family: QueueFamily,
-    event: ReaderEvent,
-    tenantId: string,
-    attempts: number,
-  ): Promise<void> {
-    const composed = await this.compose(tenantId);
-    switch (family) {
-      case "fanout":
-        return consumeFanout(event, composed);
-      case "sync":
-        return consumeSync(event, composed.process, attempts);
-      case "body":
-        return consumeBody(event, composed.process, attempts);
-      case "mutation":
-        return consumeMutation(event, composed.process, attempts);
-      case "smtp":
-        return consumeSmtp(event, composed.send, attempts);
-    }
+  /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
+  countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
+    return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
   }
 
-  private wipe(): Promise<void> {
+  /** The folders of one mailbox that list fewer mails than the mail server holds. It changes nothing. */
+  unlistedMails(accountId: string): MailboxFolders {
+    return unlistedIn(this.ctx.storage.sql, accountId);
+  }
+
+  /** How many read and star changes wait here for the mail server. It changes nothing. */
+  waitingFlagChanges(): ReturnType<typeof waitingFlagChanges> {
+    return waitingFlagChanges(this.ctx.storage.sql, Date.now());
+  }
+
+  /** The points this database can go back to around a time. It changes nothing. */
+  mailPoints(time: number): Promise<MailPoints> {
+    return mailPoints(this.ctx.storage, time);
+  }
+
+  /** Arms a restore. It happens when this object next starts, also if nobody restarts it. */
+  async armRestore(tenantId: string, bookmark: string): Promise<PreparedRestore> {
+    // Arming replaces what tells that an earlier restore happened, so that one is settled first.
+    await this.settleRestore(tenantId);
+    return armRestore(this.ctx.storage, this.env.MAIL, tenantId, bookmark);
+  }
+
+  /** Breaks this very call and every other one that runs. */
+  restart(): void {
+    this.ctx.abort("restarted to put the mail database back");
+  }
+
+  async checkRestore(tenantId: string, attempt: string, startedAt: number): Promise<RestoreCheck> {
+    await this.settleRestore(tenantId);
+    return checkRestore(this.ctx.storage, attempt, startedAt);
+  }
+
+  // The database only goes back when this object starts, so one answer holds for
+  // its whole life. Every request and every queue job waits for it in compose: a mail
+  // recorded earlier would pass for one that waited, and would stop unsent.
+  private settleRestore(tenantId: string): Promise<void> {
+    if (this.restoreSettled === null) {
+      this.restoreSettled = stopWaitingMails(
+        this.ctx.storage,
+        this.db,
+        this.env.MAIL,
+        tenantId,
+      ).catch((error: unknown) => {
+        this.restoreSettled = null;
+        throw error;
+      });
+    }
+    return this.restoreSettled;
+  }
+
+  // Everything that acts on a send job composes first and then asks this. The mail
+  // of a job from before a restore may have gone out already, and the database forgot it.
+  // Its last try or its dead letter would also fail a mail that the person sent again since.
+  private isFromBeforeRestore(restore: string | undefined): boolean {
+    if (restore === lastRestoreOf(this.ctx.storage)) return false;
+    log.info("send from before a restore dropped", { event: "mail.restore" });
+    return true;
+  }
+
+  private async dispatch(
+    family: Exclude<QueueFamily, "calendar">,
+    envelope: QueueEnvelope,
+    attempts: number,
+    contract: string,
+  ): Promise<void> {
+    const { tenantId, event } = envelope;
+    if (family === "fanout") {
+      const composed = await this.compose(tenantId);
+      if (waitsForSearchFill(this.ctx.storage, envelope)) return;
+      return runFanoutJob(event, composed.purge);
+    }
+    if (family === "smtp") {
+      const { send } = await this.compose(tenantId);
+      if (this.isFromBeforeRestore(envelope.restore)) return;
+      return consumeSmtp(event, send, attempts);
+    }
+    if (contract !== mailContract) throw new OtherReleaseError();
+    return runMailJob(family, event, (await this.compose(tenantId)).process, attempts);
+  }
+
+  private erase(): Promise<void> {
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.ctx.storage.deleteAll();
-      await migrateDurableObject(this.db, migrations);
+      await this.prepare();
     });
   }
 
@@ -471,6 +656,7 @@ export class TenantMail extends DurableObject<Env> {
   }
 
   private async compose(tenantId: string): Promise<Composed> {
+    await this.settleRestore(tenantId);
     const transport = await this.imapTransport();
     if (this.composed !== null) {
       if (this.composed.tenantId !== tenantId) {
@@ -478,47 +664,30 @@ export class TenantMail extends DurableObject<Env> {
       }
       return this.composed;
     }
-    const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
-    const client = this.clientOf(tenantId, transport, pool);
+    const connect = connectImap(transport);
+    const jobPool = meteredPool({ size: 1, overflow: "Wait" }, connect);
+    // Opening an email whose body is missing reads it here, so it waits for no job.
+    const readPool = readingPool(connect);
+    const client = createRemitClient({
+      ...clientDeps(
+        this.env,
+        tenantId,
+        this.mail,
+        this.storage,
+        transport,
+        readPool,
+        this.spamPipeline,
+      ),
+      queues: clientQueues(this.env, tenantId, () => lastRestoreOf(this.ctx.storage)),
+    });
     this.composed = {
       tenantId,
       client,
-      process: processContext(this.env, tenantId, client, pool),
+      process: processContext(this.env, tenantId, client, jobPool),
       send: sendContext(this.env, tenantId, this.mail, client),
-      purge: purgeContext(this.env, tenantId, client, this.stores, () => this.wipe()),
+      purge: purgeContext(this.env, tenantId, client, this.stores, () => this.erase()),
     };
     return this.composed;
-  }
-
-  private clientOf(
-    tenantId: string,
-    transport: WorkersTransport,
-    pool: ConnectionPool,
-  ): RemitClient {
-    return createRemitClient({
-      repositories: this.mail,
-      storage: this.storage,
-      secrets: tenantSecrets(this.env, tenantId),
-      connectionScope: pooledConnectionScope(pool),
-      mailTransports: { imap: transport, smtp: workersSmtpSocket },
-      classificationDefault: classificationDefaultStore(this.env, tenantId),
-      spamPipeline: this.spamPipeline,
-      queues: {
-        sync: queueProducer<"Fifo", EventOn<"sync">>("Fifo", this.env, tenantId),
-        accountFanout: queueProducer<"Standard", EventOn<"accountFanout">>(
-          "Standard",
-          this.env,
-          tenantId,
-        ),
-        messageManagement: queueProducer<"Standard", EventOn<"messageManagement">>(
-          "Standard",
-          this.env,
-          tenantId,
-        ),
-        smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", this.env, tenantId),
-        body: queueProducer<"Standard", EventOn<"body">>("Standard", this.env, tenantId),
-      },
-    });
   }
 
   private clientFor(client: RemitClient, operatorEmail: string): RemitClient {
@@ -533,6 +702,7 @@ export class TenantMail extends DurableObject<Env> {
     email: string,
     operator: boolean,
     correlationId: string,
+    connectingIp: string | null,
   ): ReturnType<typeof createClient> {
     const identity: UserIdentity = {
       kind: "user",
@@ -541,7 +711,8 @@ export class TenantMail extends DurableObject<Env> {
       email,
     };
     return createClient({
-      baseUrl: this.env.PUBLIC_ORIGIN,
+      baseUrl: `${this.env.PUBLIC_ORIGIN}${API_ROOT}`,
+      headers: { [CONNECTING_IP_HEADER]: connectingIp },
       fetch: (request, init) =>
         this.api(
           request instanceof Request ? request : new Request(request, init),
@@ -549,6 +720,7 @@ export class TenantMail extends DurableObject<Env> {
           operator,
           userId,
           correlationId,
+          "Backend",
         ),
     });
   }

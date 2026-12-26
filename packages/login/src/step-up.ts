@@ -23,6 +23,12 @@ export const ADMIN_ACTIONS: readonly AdminAction[] = [
   "ClearClassification",
   "SetTenantClassification",
   "ClearTenantClassification",
+  "FindMailPoints",
+  "RestoreMail",
+  "CountRemovedMailboxes",
+  "CountUnlistedMails",
+  "SetGoogleClient",
+  "ClearGoogleClient",
 ];
 
 export const SELF_ACTIONS: ReadonlySet<AdminAction> = new Set([
@@ -30,6 +36,10 @@ export const SELF_ACTIONS: ReadonlySet<AdminAction> = new Set([
   "RevokeKeys",
   "SetClassification",
   "ClearClassification",
+  "CountRemovedMailboxes",
+  "CountUnlistedMails",
+  "SetGoogleClient",
+  "ClearGoogleClient",
 ]);
 
 export const isAdminAction = (value: unknown): value is AdminAction =>

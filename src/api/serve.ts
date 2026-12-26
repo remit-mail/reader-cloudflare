@@ -1,13 +1,15 @@
 import type { RemitClient } from "@remit/backend/client";
 import { handlers, publicHandlers } from "@remit/backend/handlers";
 import {
+  type AccessLine,
+  type ApiConfig,
   type ApiRegistry,
   type HandlerIdentity,
   serveApi,
   type UserIdentity,
 } from "@remit/backend/serve";
 import { refuseQuota } from "../error-kind";
-import { withPartition } from "../http";
+import { CONNECTING_IP_HEADER, withPartition } from "../http";
 import type {
   LoginOperatorService,
   OperatorAuditEvent,
@@ -64,7 +66,7 @@ const servedApi = (): ReturnType<typeof serveApi<QueueName>> => {
 export const ANONYMOUS: HandlerIdentity = { kind: "anonymous" };
 
 const clientIpOf = (request: Request): string =>
-  request.headers.get("cf-connecting-ip") ?? "unknown";
+  request.headers.get(CONNECTING_IP_HEADER) ?? "unknown";
 
 const PERSON_SETTINGS = /^\/people\/([^/]+)\/settings(?:\/(classification-provider))?$/;
 
@@ -103,13 +105,16 @@ export const serveRequest = (
   operator: boolean,
   client: RemitClient,
   correlationId: string,
+  accessLine: AccessLine,
+  config: ApiConfig = apiConfig,
 ): Promise<Response> => {
   const url = new URL(request.url);
   url.pathname = url.pathname.slice(API_ROOT.length);
   return servedApi().handleFetch(
     new Request(url, request),
     {
-      config: apiConfig,
+      config,
+      accessLine,
       client: async () => client,
       identity: async () => identity,
       operator: async () => operator,
@@ -132,9 +137,10 @@ export const serveUserRequest = async (
   correlationId: string,
   call: OperatorCall,
   partitionKey: string,
+  accessLine: AccessLine,
 ): Promise<Response> => {
   const response = withPartition(
-    await serveRequest(request, identity, operator, client, correlationId),
+    await serveRequest(request, identity, operator, client, correlationId, accessLine),
     partitionKey,
   );
   if (!operator) return response;

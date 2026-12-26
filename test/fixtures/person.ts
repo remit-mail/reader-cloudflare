@@ -1,0 +1,136 @@
+import {
+  createExecutionContext,
+  createMessageBatch,
+  getQueueResult,
+  runInDurableObject,
+} from "cloudflare:test";
+import { env as testEnv } from "cloudflare:workers";
+import type { UserIdentity } from "@remit/backend/serve";
+import { deriveAccountConfigId } from "@remit/data-ports/id";
+import { vi } from "vitest";
+import type { Env, JobsEnv } from "../../src/env";
+import worker from "../../src/index";
+import jobsWorker from "../../src/jobs/index";
+import type { TenantMail } from "../../src/mail/tenant-mail";
+import { FAMILY_OF, type QueueEnvelope } from "../../src/queue/routing";
+import { storesOf, type TenantStores } from "./tenant-mail";
+
+const env = testEnv as unknown as Env;
+
+/** Signs upload links and sign-ins, so the Worker of a test and the object have to share it. */
+export const SIGNING_SECRET = { get: async () => "a-test-secret-of-at-least-32-characters" };
+
+/**
+ * A signed-in person whose queued jobs are kept here until a test runs them. `fanoutIn` is the
+ * Worker that takes the fanout queue. The jobs Worker takes the calendar queue.
+ */
+export const personWith = async (
+  tenantId: string,
+  fanoutIn: "AppWorker" | "JobsWorker" = "AppWorker",
+) => {
+  // A stopped object breaks its stub, so each call takes a new one.
+  const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
+  const accountConfigId = deriveAccountConfigId(tenantId);
+  const identity: UserIdentity = {
+    kind: "user",
+    accountConfigId,
+    sub: tenantId,
+    email: `${tenantId}@remit.test`,
+  };
+  const jobs: QueueEnvelope[] = [];
+  const retries: Parameters<Message["retry"]>[] = [];
+  const queue = {
+    send: async (job: QueueEnvelope) => void jobs.push(job),
+    sendBatch: async (batch: { body: QueueEnvelope }[]) =>
+      void jobs.push(...batch.map(({ body }) => body)),
+  };
+
+  const queues = {
+    SYNC: queue,
+    BODY_QUEUE: queue,
+    MUTATION_QUEUE: queue,
+    SMTP_QUEUE: queue,
+    FANOUT_QUEUE: queue,
+    CALENDAR_QUEUE: queue,
+  };
+  const jobsEnv: JobsEnv = {
+    ...env,
+    ...(queues as unknown as Pick<JobsEnv, keyof typeof queues>),
+    SELF: {
+      fetch: async (url: string, init: RequestInit) =>
+        jobsWorker.fetch(new Request(url, init), jobsEnv, createExecutionContext()),
+    } as unknown as Fetcher,
+  };
+
+  const inObject = <T>(
+    run: (stores: TenantStores, state: DurableObjectState) => T | Promise<T>,
+  ): Promise<T> =>
+    runInDurableObject(stub(), (object: TenantMail, state) => {
+      Object.assign((object as unknown as { env: object }).env, {
+        ...queues,
+        MCP_AUTH_SECRET: SIGNING_SECRET,
+      });
+      return run(storesOf(object), state);
+    });
+  // A stopped object comes back without the queues of the test.
+  const bindQueues = () => inObject(() => {});
+
+  await bindQueues();
+
+  return {
+    accountConfigId,
+    jobs,
+    jobsEnv,
+    /** The arguments of each `message.retry` a delivery ended with. */
+    retries,
+    inObject,
+    /** Stops the object at its next send, just before or just after the job is on the queue. */
+    stopAtSend: (moment: "before" | "after") =>
+      runInDurableObject(stub(), (object: TenantMail, state) => {
+        Object.assign((object as unknown as { env: object }).env, {
+          SMTP_QUEUE: {
+            send: async (job: QueueEnvelope) => {
+              // Cloudflare lets nothing out of an object before its writes are stored.
+              await state.storage.sync();
+              if (moment === "after") jobs.push(job);
+              state.abort();
+            },
+          },
+        });
+      }),
+    api: (method: string, path: string, body?: unknown): Promise<Response> =>
+      stub().api(
+        new Request(`http://localhost/api${path}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+        identity,
+        false,
+        tenantId,
+        "test",
+        "Host",
+      ),
+    deliver: async (
+      job: QueueEnvelope,
+      attempts = 1,
+      queue: string = FAMILY_OF[job.event.type],
+    ): Promise<"Acked" | "Retried"> => {
+      const batch = createMessageBatch(`test-${queue}`, [
+        { id: `${tenantId}-${queue}-${attempts}`, timestamp: new Date(), attempts, body: job },
+      ]);
+      const [message] = batch.messages;
+      if (message === undefined) throw new Error("the batch is empty");
+      // The queue result of the test pool leaves the delay out.
+      const retry = vi.spyOn(message, "retry");
+      await bindQueues();
+      const ctx = createExecutionContext();
+      await (queue === "calendar" || (queue === "fanout" && fanoutIn === "JobsWorker")
+        ? jobsWorker.queue(batch, jobsEnv, ctx)
+        : worker.queue(batch, env));
+      retries.push(...retry.mock.calls);
+      const { explicitAcks } = await getQueueResult(batch, ctx);
+      return explicitAcks.length === 1 ? "Acked" : "Retried";
+    },
+  };
+};

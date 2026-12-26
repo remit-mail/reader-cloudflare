@@ -2,7 +2,3 @@
 
 @source "../**/*.{ts,tsx}";
 @source not "../**/*.stories.tsx";
-
-body {
-  @apply bg-canvas font-sans text-fg antialiased;
-}

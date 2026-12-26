@@ -5,10 +5,17 @@ import {
   buildExportArchiveKey,
   buildOutboxAttachmentKey,
 } from "@remit/storage-service";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { r2Storage } from "../../src/api/storage";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
+import { emailOfTenant } from "../../src/tenant-email";
+
+declare module "vitest" {
+  interface ProvidedContext {
+    webBuild: string;
+  }
+}
 
 const SUBJECT = "offline-reader-subject";
 const PARTITION = deriveAccountConfigId(SUBJECT);
@@ -164,6 +171,17 @@ describe("offline host contract", () => {
     }
   });
 
+  it("names the web bundle's build on accepted, refused and failed API answers", async () => {
+    const webBuild = inject("webBuild");
+    expect(webBuild).toMatch(/^[0-9a-f]{40}$/);
+    const accepted = await get("/api/session", workerEnv(), await token());
+    const refused = await get("/api/session", workerEnv());
+    const failed = await get("/api/config", workerEnv(), await token());
+    expect([accepted, refused, failed].map(({ status }) => status)).toEqual([200, 401, 500]);
+    for (const { headers } of [accepted, refused, failed])
+      expect(headers.get("X-Remit-Build")).toBe(webBuild);
+  });
+
   it("rejects session mutations", async () => {
     const response = await get("/api/session", workerEnv(), await token(), { method: "POST" });
     expect(response.status).toBe(405);
@@ -265,9 +283,110 @@ describe("offline host contract", () => {
     expect(descendant.headers.has("Clear-Site-Data")).toBe(false);
   });
 
+  // Access lets everyone through to these paths and all below them.
+  it.each([
+    "/api/accounts/oauth/google/callback",
+    "/api/accounts/oauth/google/callback/x",
+    "/api/calendar-notifications/google",
+    "/api/calendar-notifications/google/x",
+  ])("refuses a call to %s without a login and touches no storage", async (path) => {
+    const forbidden = vi.fn(() => {
+      throw new Error("a refused call must not touch storage");
+    });
+    const env = {
+      ...workerEnv(),
+      DB: { batch: forbidden, prepare: forbidden } as unknown as D1Database,
+      TENANT_MAIL: { get: forbidden, idFromName: forbidden } as unknown as Env["TENANT_MAIL"],
+    };
+    for (const method of ["GET", "POST"]) {
+      const response = await get(path, env, undefined, { method });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ code: "Unauthorized" });
+    }
+    expect(forbidden).not.toHaveBeenCalled();
+  });
+
   it("does not label the SPA shell with data provenance", async () => {
     const response = await get("/", workerEnv());
     expect(response.status).toBe(200);
     expect(response.headers.has("X-Remit-Partition")).toBe(false);
+  });
+});
+
+describe("tenant directory", () => {
+  const db = (testEnv as unknown as { DB: D1Database }).DB;
+  // Past the limit no handler runs, so a recorded person was recorded on admission.
+  const limitedEnv = (): Env => ({
+    ...workerEnv(),
+    TENANT_RATE_LIMIT: { limit: async () => ({ success: false }) },
+  });
+
+  const agentEnv = (): Env => ({
+    ...workerEnv(),
+    AGENT_TENANT: "agent-client-id",
+    LOGIN_MAIL: { latest: async () => [] },
+  });
+
+  it.each([
+    "/api/me",
+    "/content/part",
+    "/exports/archive",
+    "/outbox-upload/attachment",
+    "/consent",
+    "/device",
+    "/apps",
+  ])("records a new person on %s before the rate limit", async (path) => {
+    const sub = `new-person-on-${path}`;
+    const response = await get(
+      path,
+      limitedEnv(),
+      await token(sub, { email: `${sub}@Remit.test` }),
+    );
+    expect(response.status).toBe(429);
+    expect(await emailOfTenant(db, sub)).toBe(`${sub}@remit.test`);
+  });
+
+  it("records a new person in the MCP browser callback", async () => {
+    const env = {
+      ...workerEnv(),
+      PUBLIC_ORIGIN: ORIGIN,
+      MCP_AUTH_SECRET: { get: async () => "offline-host-secret-of-at-least-32-chars" },
+      LOGIN_OPERATOR: { isDisabled: async () => false },
+    } as unknown as Env;
+    const sub = "new-person-in-mcp-callback";
+    const assertion = await token(sub, { email: "mcp-callback@remit.test" });
+    const response = await get("/auth/mcp/connected-apps", env, assertion);
+    expect(response.status).toBe(200);
+    expect(await emailOfTenant(db, sub)).toBe("mcp-callback@remit.test");
+  });
+
+  it.each([
+    ["a person without an email", "no-email", { email: undefined }],
+    ["a person with an empty email", "empty-email", { email: "" }],
+    ["a service token", "", { common_name: "service", email: undefined }],
+    ["a service token with an email", "", { common_name: "mailed-service" }],
+  ])("does not record %s", async (_who, sub, claims: Record<string, unknown>) => {
+    const response = await get("/api/me", limitedEnv(), await token(sub, claims));
+    expect(response.status).toBe(429);
+    expect(await emailOfTenant(db, sub || String(claims.common_name))).toBeUndefined();
+  });
+
+  it.each(["/api/mcp", "/api/dev/login-mail"])(
+    "refuses a person on %s without recording them",
+    async (path) => {
+      const sub = `person-refused-on-${path}`;
+      const response = await get(path, agentEnv(), await token(sub));
+      expect(response.status).toBe(401);
+      expect(await emailOfTenant(db, sub)).toBeUndefined();
+    },
+  );
+
+  it("serves captured login mail to the agent service token only", async () => {
+    const statusFor = async (clientId: string): Promise<number> => {
+      const assertion = await token("", { common_name: clientId });
+      return (await get("/api/dev/login-mail", agentEnv(), assertion)).status;
+    };
+    expect(await statusFor("another-client-id")).toBe(403);
+    expect(await statusFor("agent-client-id")).toBe(200);
   });
 });

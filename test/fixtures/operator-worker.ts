@@ -3,10 +3,14 @@ import type { RemitClient } from "@remit/backend/client";
 import type { UserIdentity } from "@remit/backend/serve";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { personSettingsRoute, serveUserRequest } from "../../src/api/serve";
-import type { Env } from "../../src/env";
+import type { Env, JobsEnv, SyncEnv } from "../../src/env";
+import jobsWorker from "../../src/jobs/index";
+import { TenantMail as ProductionTenantMail } from "../../src/mail/tenant-mail";
 import { isMcpMachinePath, serveMcpMachine } from "../../src/mcp/route";
 import type { OperatorAuditRecord, PersonEmail } from "../../src/operator-audit-contract";
 import { classificationDefaultStore } from "../../src/operator-settings";
+import { TenantSync as ProductionTenantSync } from "../../src/sync/tenant-sync";
+import { withPointInTime } from "./point-in-time";
 
 interface TestEnv {
   readonly DB: D1Database;
@@ -35,6 +39,7 @@ const mcpEnv = (env: TestEnv): Env => {
 };
 
 const LOGIN_PEOPLE = new Map([
+  ["login-id-of-the-owner", "owner@remit.test"],
   ["login-id-of-the-operator", "operator@remit.test"],
   ["login-id-of-another-operator", "other-operator@remit.test"],
   ["login-id-of-a-person", "person@remit.test"],
@@ -42,7 +47,7 @@ const LOGIN_PEOPLE = new Map([
 
 const OPERATORS = new Set(["operator@remit.test", "other-operator@remit.test"]);
 
-const login = {
+export const login = {
   personEmail: async (callerEmail: string, userId: string): Promise<PersonEmail> => {
     const email = LOGIN_PEOPLE.get(userId);
     if (email === undefined || (email !== callerEmail && OPERATORS.has(email))) {
@@ -57,6 +62,32 @@ const login = {
     }
   },
 };
+
+export { CalendarJob } from "../../src/jobs/index";
+
+/** The production object, on the bindings a local Worker cannot declare. */
+export class TenantMail extends ProductionTenantMail {
+  constructor(ctx: DurableObjectState, env: TestEnv) {
+    withPointInTime(ctx);
+    super(ctx, {
+      ...env,
+      ...workerEnv(env),
+      PUBLIC_ORIGIN: "http://localhost",
+      LOGIN_OPERATOR: login,
+    } as unknown as Env);
+  }
+}
+
+/** The production sync object, on the same bindings. */
+export class TenantSync extends ProductionTenantSync {
+  constructor(ctx: DurableObjectState, env: TestEnv) {
+    super(ctx, {
+      ...env,
+      ...workerEnv(env),
+      PUBLIC_ORIGIN: "http://localhost",
+    } as unknown as SyncEnv);
+  }
+}
 
 const settingsClient = (accountConfigIds: string[]) => ({
   accountSetting: { get: async () => undefined, getMany: async () => [] },
@@ -100,6 +131,7 @@ export class DefaultTenant extends DurableObject<TestEnv> {
         targetEmail,
       },
       deriveAccountConfigId(route.kind === "Person" ? route.tenantId : identity.sub),
+      "Host",
     );
     const answered = new Response(response.body, response);
     answered.headers.set("x-account-config-read", accountConfigIds.join(","));
@@ -108,7 +140,10 @@ export class DefaultTenant extends DurableObject<TestEnv> {
 }
 
 export default {
-  fetch(request: Request, env: TestEnv): Promise<Response> {
+  fetch(request: Request, env: TestEnv, ctx: ExecutionContext): Promise<Response> {
+    if (new URL(request.url).hostname === "jobs.internal") {
+      return jobsWorker.fetch(request, env as unknown as JobsEnv, ctx);
+    }
     if (isMcpMachinePath(new URL(request.url).pathname)) {
       return serveMcpMachine(request, mcpEnv(env));
     }

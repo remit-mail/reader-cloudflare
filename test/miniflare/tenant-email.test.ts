@@ -2,10 +2,11 @@ import { createExecutionContext } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { describe, expect, it } from "vitest";
-import { requireTenant } from "../../src/access";
+import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
+import worker from "../../src/index";
 import { OperatorSettings } from "../../src/operator-settings";
-import { recordTenantEmail } from "../../src/tenant-email";
+import { emailOfTenant, enrolTenant, recordTenantEmail } from "../../src/tenant-email";
 
 const db = (testEnv as unknown as { DB: D1Database }).DB;
 
@@ -34,19 +35,58 @@ const addFeedToken = (accountConfigId: string): Promise<D1Result> =>
 describe("tenant email join", () => {
   it("finds the mail tenant of a person admitted by Access", async () => {
     const email = `Person-${crypto.randomUUID()}@remit.test`;
-    const admitted = await requireTenant(new Request("http://localhost/api/me"), workerEnv(email));
-    if (!admitted.ok) throw new Error(admitted.reason);
+    const verified = await verifyAccessIdentity(
+      new Request("http://localhost/api/me"),
+      workerEnv(email),
+    );
+    if (!verified.ok) throw new Error(verified.reason);
+    const { tenantId } = await enrolTenant(db, verified.identity);
     await db
       .prepare(
         "INSERT INTO tenant_key (tenant_id, key_version, wrapped_key, iv) VALUES (?, 1, ?, ?)",
       )
-      .bind(admitted.tenant.tenantId, new Uint8Array(32), new Uint8Array(12))
+      .bind(tenantId, new Uint8Array(32), new Uint8Array(12))
       .run();
 
     const settings = operatorSettings();
     expect(await settings.hasTenant(email.toLowerCase())).toBe(true);
     expect(await settings.listTenantEmails()).toContain(email.toLowerCase());
     expect(await settings.hasTenant(`stranger-${crypto.randomUUID()}@remit.test`)).toBe(false);
+  });
+
+  it("reads an unchanged email with one statement and writes nothing", async () => {
+    const prepared: string[] = [];
+    const env = {
+      ...workerEnv("returning@remit.test"),
+      DB: {
+        prepare: (query: string) => {
+          prepared.push(query);
+          return db.prepare(query);
+        },
+        batch: (statements: D1PreparedStatement[]) => db.batch(statements),
+      },
+      OPERATOR_EMAILS: "",
+      TENANT_RATE_LIMIT: { limit: async () => ({ success: true }) },
+      TENANT_MAIL: {
+        idFromName: (name: string) => name,
+        get: () => ({ api: async () => Response.json({}) }),
+      },
+    } as unknown as Env;
+    const request = (): Promise<Response> =>
+      worker.fetch(new Request("http://localhost/api/me"), env);
+
+    expect((await request()).status).toBe(200);
+    prepared.length = 0;
+    expect((await request()).status).toBe(200);
+
+    expect(prepared).toEqual([expect.stringMatching(/^select /)]);
+  });
+
+  it("replaces the stored email when it changes", async () => {
+    await recordTenantEmail(db, "renamed-subject", "before@remit.test");
+    await recordTenantEmail(db, "renamed-subject", "after@remit.test");
+
+    expect(await emailOfTenant(db, "renamed-subject")).toBe("after@remit.test");
   });
 
   it("revokes the calendar feed tokens of a disabled person", async () => {

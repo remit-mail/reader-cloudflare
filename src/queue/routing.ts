@@ -13,7 +13,16 @@ export type ReaderEvent = EventOn<QueueName> | WorkerEvent | AccountFinalizeEven
 
 export type ReaderEventType = ReaderEvent["type"];
 
-export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout";
+export type QueueFamily = "sync" | "body" | "mutation" | "smtp" | "fanout" | "calendar";
+
+// Only the jobs Worker consumes this queue, on every stage. No job on it touches the mail rows.
+export const CALENDAR_FAMILY = "calendar";
+
+// The families that work on the mailbox. mailJobs in npm-scripts/stages.mjs names their Worker.
+export type JobFamily = "sync" | "body" | "mutation";
+
+export const isJobFamily = (family: QueueFamily): family is JobFamily =>
+  family === "sync" || family === "body" || family === "mutation";
 
 export const FAMILY_OF = {
   SYNC_MAILBOXES: "sync",
@@ -39,17 +48,45 @@ export const FAMILY_OF = {
   OrganizeJob: "fanout",
   SenderCategoryBackApply: "fanout",
   SenderNeverSpamBackApply: "fanout",
+  CalendarRefresh: "calendar",
+  PUSH_CALENDAR_CHANGE: "calendar",
+  SYNC_CALENDAR: "calendar",
 } as const satisfies Record<ReaderEventType, QueueFamily>;
 
 export const MAX_RETRIES = {
   sync: 3,
   body: 3,
-  mutation: 2,
+  mutation: 3,
   smtp: 2,
-  fanout: 2,
+  fanout: 3,
+  calendar: 2,
 } as const satisfies Record<QueueFamily, number>;
 
 export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] + 1;
+
+// Reader finishes a half-done folder delete on redelivery, folder sync reads
+// stored bodies, and a clean-up can run before its mailbox is marked as removed,
+// so what they wait for needs time before the tries run out: 10 s, then 100 s,
+// then 1000 s for sync and 100 s again for a mutation or a fanout job, whose failure a person
+// waits for.
+const backoffSeconds = (family: QueueFamily, attempt: number): number =>
+  10 ** (family === "sync" ? attempt : Math.min(attempt, 2));
+
+// As long as a running object may keep its old code. A refusal uses up a try, so when such
+// releases follow each other closely, a job is refused once for each: a mutation and a fanout job
+// have a try more for that.
+const OTHER_RELEASE_DELAY_SECONDS = 300;
+
+export const retryOptionsOf = (
+  family: QueueFamily,
+  attempt: number,
+  errorKind: string,
+): { delaySeconds: number } | undefined => {
+  if (errorKind === "otherRelease") return { delaySeconds: OTHER_RELEASE_DELAY_SECONDS };
+  return family === "body" || family === "smtp"
+    ? undefined
+    : { delaySeconds: backoffSeconds(family, attempt) };
+};
 
 export const DEAD_LETTER_SUFFIX = "dlq";
 
@@ -73,18 +110,18 @@ export interface QueueEnvelope {
   readonly v: 1;
   readonly tenantId: string;
   readonly correlationId: string;
+  /** On a job that sends a mail: the restore the mail database last went through. */
+  readonly restore?: string | undefined;
   readonly event: ReaderEvent;
 }
 
-export interface QueueStamp {
-  readonly tenantId: string;
-  readonly correlationId: string;
-}
+export type QueueStamp = Pick<QueueEnvelope, "tenantId" | "correlationId" | "restore">;
 
 export const envelopeOf = (stamp: QueueStamp, event: ReaderEvent): QueueEnvelope => ({
   v: 1,
   tenantId: stamp.tenantId,
   correlationId: stamp.correlationId,
+  restore: stamp.restore,
   event,
 });
 
@@ -92,6 +129,7 @@ const envelopeSchema = z.object({
   v: z.literal(1),
   tenantId: z.string().min(1),
   correlationId: z.string().min(1),
+  restore: z.string().optional(),
   event: z.looseObject({ type: z.string() }),
 });
 

@@ -25,7 +25,6 @@ const MALFORMED = [
   "nul-bytes.eml",
   "header-without-colon.eml",
 ];
-const BODY_PROCESS_BYTES_IN_FLIGHT = 32 * 1024 * 1024;
 const LARGE_ATTACHMENT_BYTES = 26 * 1024 * 1024;
 
 type Terminal = "Stored" | "Quarantined" | "Broken" | "Reconciled";
@@ -63,16 +62,16 @@ const largeMessage = (): Buffer => {
     [
       "From: Chaos <chaos@remit.test>",
       "To: reader@remit.test",
-      "Subject: Chaos: over the body budget",
+      "Subject: Chaos: a large mail",
       "Date: Mon, 02 Nov 2026 09:04:00 +0000",
-      "Message-ID: <over-budget@chaos.remit.test>",
+      "Message-ID: <large@chaos.remit.test>",
       "MIME-Version: 1.0",
       'Content-Type: multipart/mixed; boundary="chaos-large"',
       "",
       "--chaos-large",
       "Content-Type: text/plain; charset=utf-8",
       "",
-      "A message larger than the bytes one body job may hold in flight.",
+      "A message that is stored piece by piece.",
       "--chaos-large",
       'Content-Type: application/octet-stream; name="ballast.bin"',
       "Content-Transfer-Encoding: base64",
@@ -177,8 +176,6 @@ test.describe("chaos: parsing", () => {
     shared.mailboxId =
       mailboxes.items?.find((mailbox) => mailbox.fullPath === "INBOX")?.mailboxId ?? "";
 
-    const large = largeMessage();
-    expect(large.length).toBeGreaterThan(BODY_PROCESS_BYTES_IN_FLIGHT);
     const seeded: Seeded[] = [
       { name: "neighbour-1", malformed: false, raw: wellFormed(1), uid: 0 },
       ...MALFORMED.flatMap((name, index) => [
@@ -190,7 +187,7 @@ test.describe("chaos: parsing", () => {
           uid: 0,
         },
       ]),
-      { name: "over-budget", malformed: true, raw: large, uid: 0 },
+      { name: "large", malformed: false, raw: largeMessage(), uid: 0 },
       { name: "neighbour-9", malformed: false, raw: wellFormed(9), uid: 0 },
     ];
     await appendAll(shared.account.imapUser, seeded);

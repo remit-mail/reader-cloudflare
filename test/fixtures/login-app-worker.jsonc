@@ -1,0 +1,7 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "reader-cloudflare",
+  "main": "login-app-worker.ts",
+  "compatibility_date": "2026-10-01",
+  "env": { "e2e": {} }
+}

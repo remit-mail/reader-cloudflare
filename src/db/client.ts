@@ -8,13 +8,15 @@ export type AppStore = SqliteStore<Record<string, unknown>>;
 
 const meter = new AsyncLocalStorage<{ queries: number }>();
 
-export const withD1Meter = <T>(run: () => Promise<T>): Promise<T> => meter.run({ queries: 0 }, run);
+// Work inside a metered call counts on the meter of that call.
+export const withD1Meter = <T>(run: () => Promise<T>): Promise<T> =>
+  meter.getStore() === undefined ? meter.run({ queries: 0 }, run) : run();
 
 export const d1Queries = (): number => meter.getStore()?.queries ?? 0;
 
-const tally = (): void => {
+export const tally = (queries = 1): void => {
   const store = meter.getStore();
-  if (store !== undefined) store.queries += 1;
+  if (store !== undefined) store.queries += queries;
 };
 
 const counted = (binding: D1Database): D1Database =>
@@ -39,10 +41,7 @@ const counted = (binding: D1Database): D1Database =>
 
 export const openAppDb = (binding: D1Database): AppDb => drizzle(counted(binding));
 
-export const openAppStore = (
-  binding: D1Database,
-  { maxBoundParameters }: SqliteLimits,
-): AppStore => {
+export const openAppStore = (binding: D1Database, limits: SqliteLimits): AppStore => {
   const db = openAppDb(binding);
-  return { db, batch: asyncBatch(db), maxBoundParameters };
+  return { ...limits, db, batch: asyncBatch(db) };
 };

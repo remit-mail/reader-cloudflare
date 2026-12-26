@@ -12,39 +12,46 @@ import {
   lastKnownSnapshot,
 } from "./classification-default";
 import { isHttpsUrl, keyChoiceOf } from "./classification-key";
-import {
-  openClassificationKey,
-  type SealedSecret,
-  sealClassificationKey,
-  sealsEmptyKey,
-} from "./crypto/envelope";
+import { openSecret, type SealedSecret, sealSecret, sealsEmptyKey } from "./crypto/envelope";
 import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { classificationDefaults } from "./db/schema";
-import type { Env } from "./env";
+import type { Env, MailEnv } from "./env";
+import { clearGoogleClient, readGoogleClient, writeGoogleClient } from "./google-client";
+import { findMailPoints, restoreMail } from "./mail-restore";
 import type {
   ClassificationInput,
   ClassificationPresetOption,
   ClassificationView,
   ClassificationWrite,
+  GoogleClientInput,
+  GoogleClientView,
+  GoogleClientWrite,
+  MailPointsAnswer,
+  MailRestore,
   OperatorSettingsService,
+  RemovedMailboxCount,
   TenantClassification,
+  UnlistedMailCount,
 } from "./operator-settings-contract";
+import { countRemovedMailboxes } from "./removed-mailboxes/count";
 import { tenantMail } from "./stubs";
 import { mailTenantEmails, mailTenantOfEmail, tenantOfEmail } from "./tenant-email";
+import { countUnlistedMails } from "./unlisted-mails";
 
 const DEPLOYMENT = "Deployment";
+const CLASSIFICATION = "classification_default";
 
 type ClassificationRow = typeof classificationDefaults.$inferSelect;
 type ClassificationSetting = Awaited<ReturnType<ClassificationDefaultStore["get"]>>;
 
-const defaultSnapshots = new WeakMap<Env, LastKnownSnapshot<ClassificationSetting>>();
+const defaultSnapshots = new WeakMap<MailEnv, LastKnownSnapshot<ClassificationSetting>>();
 
 const PRESETS: readonly ClassificationPresetOption[] = Object.values(CLASSIFICATION_PRESETS).map(
   ({ presetId, label }) => ({ presetId, label }),
 );
 
-const rowOf = async (env: Env): Promise<ClassificationRow | undefined> => {
+const rowOf = async (env: MailEnv): Promise<ClassificationRow | undefined> => {
   const [row] = await openAppDb(env.DB)
     .select()
     .from(classificationDefaults)
@@ -59,7 +66,7 @@ const secretOf = (row: ClassificationRow): SealedSecret => ({
 });
 
 export const classificationDefaultOf = async (
-  env: Env,
+  env: MailEnv,
 ): Promise<ClassificationDeploymentDefault | undefined> => {
   const row = await rowOf(env);
   if (row === undefined) return undefined;
@@ -67,7 +74,7 @@ export const classificationDefaultOf = async (
     presetId: row.presetId,
     model: row.model,
     baseUrl: row.baseUrl,
-    apiKey: await openClassificationKey(env, secretOf(row)),
+    apiKey: await openSecret(env, CLASSIFICATION, secretOf(row)),
     enabled: row.enabled,
     dailyLimit: row.dailyLimit,
   });
@@ -106,20 +113,20 @@ const readTenantClassification = async (env: Env, email: string): Promise<Tenant
 };
 
 export const writeClassification = async (
-  env: Env,
+  env: MailEnv,
   input: ClassificationInput,
   operatorEmail: string,
 ): Promise<ClassificationWrite> => {
   const choice = keyChoiceOf(await rowOf(env), input);
   if (choice.kind === "Refused") return refused(choice.message);
   const kept = choice.kind === "Keep" ? secretOf(choice.stored) : null;
-  const apiKey = kept === null ? input.apiKey : await openClassificationKey(env, kept);
+  const apiKey = kept === null ? input.apiKey : await openSecret(env, CLASSIFICATION, kept);
   const parsed = parseClassificationDefault({ ...input, apiKey });
   if (!parsed.ok) return refused(parsed.message);
   if (parsed.value.state !== "Configured") return refused("The classifier default is not set.");
   const value = parsed.value;
   if (!isHttpsUrl(value.baseUrl)) return refused(`baseUrl=${value.baseUrl} must be an https URL.`);
-  const secret = kept ?? (await sealClassificationKey(env, apiKey));
+  const secret = kept ?? (await sealSecret(env, CLASSIFICATION, apiKey));
   const settings = {
     presetId: value.presetId,
     model: value.model,
@@ -142,14 +149,14 @@ export const writeClassification = async (
   return { ok: true };
 };
 
-export const clearClassification = async (env: Env): Promise<void> => {
+export const clearClassification = async (env: MailEnv): Promise<void> => {
   await openAppDb(env.DB)
     .delete(classificationDefaults)
     .where(eq(classificationDefaults.classificationDefaultId, DEPLOYMENT));
 };
 
 export const classificationDefaultStore = (
-  env: Env,
+  env: MailEnv,
   operatorEmail: string,
 ): ClassificationDefaultStore => {
   let snapshot = defaultSnapshots.get(env);
@@ -231,5 +238,33 @@ export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorS
     if (tenantId === undefined) return;
     const db = openAppDb(this.env.DB);
     await db.batch(personCredentialDeletes(db, tenantId, { disabled }));
+  }
+
+  async mailPoints(email: string, time: string): Promise<MailPointsAnswer> {
+    return findMailPoints(this.env, await mailTenantOf(this.env, email), time);
+  }
+
+  async restoreMail(email: string, bookmark: string): Promise<MailRestore> {
+    return restoreMail(this.env, await mailTenantOf(this.env, email), bookmark);
+  }
+
+  countRemovedMailboxes(): Promise<RemovedMailboxCount> {
+    return countRemovedMailboxes(this.env);
+  }
+
+  countUnlistedMails(): Promise<UnlistedMailCount> {
+    return countUnlistedMails(this.env);
+  }
+
+  readGoogleClient(): Promise<GoogleClientView> {
+    return readGoogleClient(this.env);
+  }
+
+  writeGoogleClient(input: GoogleClientInput, operatorEmail: string): Promise<GoogleClientWrite> {
+    return writeGoogleClient(this.env, input, operatorEmail);
+  }
+
+  clearGoogleClient(): Promise<void> {
+    return clearGoogleClient(this.env);
   }
 }

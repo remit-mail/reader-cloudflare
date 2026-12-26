@@ -1,4 +1,24 @@
 {
-  "image": "node:24",
-  "postCreateCommand": "npm ci"
+  "name": "reader-cloudflare",
+  // `npm ci` deletes the prebuilt node_modules and runs out of memory in a 1 GB
+  // box. Its dry run still refuses a lockfile that does not match package.json.
+  "onCreateCommand": "npm ci --dry-run && npm install --no-save",
+  "customizations": {
+    "tumpel": {
+      "prebuild": {
+        "cacheKey": {
+          "files": [
+            ".devcontainer/devcontainer.json",
+            "package.json",
+            "package-lock.json",
+            "packages/*/package.json",
+            "e2e/package.json",
+            ".nvmrc",
+            "packages/*-db-schema/*.ts",
+            "packages/*-db-schema/tsconfig.json"
+          ]
+        }
+      }
+    }
+  }
 }

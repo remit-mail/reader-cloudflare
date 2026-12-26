@@ -1,7 +1,9 @@
-import { CF_ENV, PROJECT, readEnvFile } from "./env.mjs";
+import { CF_ENV, mailWorkersOf, PROJECT, readEnvFile } from "./env.mjs";
+import { parseStage } from "./stages.mjs";
 
 const minutes = Number(process.argv[2] ?? "15");
 const needle = process.argv[3] ?? "";
+const workers = mailWorkersOf(parseStage(process.argv[4]));
 const env = readEnvFile(CF_ENV);
 const token = env.CLOUDFLARE_API_TOKEN;
 const account = env.CLOUDFLARE_ACCOUNT_ID;
@@ -11,7 +13,9 @@ if (!token || !account) {
 }
 
 const to = Date.now();
-const filters = [{ key: "$metadata.service", operation: "eq", type: "string", value: PROJECT }];
+const filters = [
+  { key: "$metadata.service", operation: "in", type: "string", value: workers.join(",") },
+];
 if (needle !== "") {
   filters.push({ key: "$metadata.message", operation: "includes", type: "string", value: needle });
 }
@@ -41,6 +45,7 @@ for (const event of events.sort((left, right) => left.timestamp - right.timestam
   const { $metadata: metadata = {}, $workers: workers = {}, ...source } = event;
   const line = {
     time: new Date(event.timestamp).toISOString(),
+    worker: metadata.service,
     outcome: workers.outcome,
     cpuMs: workers.cpuTimeMs,
     wallMs: workers.wallTimeMs,

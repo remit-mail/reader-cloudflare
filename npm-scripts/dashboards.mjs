@@ -1,6 +1,5 @@
-import { CF_ENV, PROJECT, readEnvFile } from "./env.mjs";
+import { CF_ENV, MAIL_WORKERS, PROJECT, readEnvFile } from "./env.mjs";
 
-const SERVICE = PROJECT;
 const PREFIX = `${PROJECT}: `;
 
 const env = readEnvFile(CF_ENV);
@@ -12,6 +11,13 @@ if (!token || !account) {
 }
 
 const eq = (key, value) => ({ key, operation: "eq", type: "string", value });
+// `in` takes its values as one comma-separated string.
+const fromMailWorkers = {
+  key: "$metadata.service",
+  operation: "in",
+  type: "string",
+  value: MAIL_WORKERS.join(","),
+};
 const count = { operator: "count", alias: "count" };
 const of = (operator, key) => ({ operator, key, keyType: "number", alias: `${operator}_${key}` });
 
@@ -87,10 +93,16 @@ const queries = [
   {
     name: "queue consumes by family",
     description:
-      "Queue deliveries per family, event type and outcome, with p95 durationMs and poolWaitMs.",
+      "Queue deliveries per Worker, family, event type and outcome, with p95 durationMs, poolWaitMs and slowestMailCallMs, and the median of medianMailCallMs.",
     filters: [eq("event", "queue.consume")],
-    calculations: [count, of("p95", "durationMs"), of("p95", "poolWaitMs")],
-    groupBys: ["family", "type", "outcome"],
+    calculations: [
+      count,
+      of("p95", "durationMs"),
+      of("p95", "poolWaitMs"),
+      of("p95", "slowestMailCallMs"),
+      of("median", "medianMailCallMs"),
+    ],
+    groupBys: ["$metadata.service", "place", "family", "type", "outcome"],
     orderBy: "count",
   },
   {
@@ -154,7 +166,7 @@ const toBody = (query) => ({
   parameters: {
     datasets: ["cloudflare-workers"],
     filterCombination: "and",
-    filters: [eq("$metadata.service", SERVICE), ...query.filters],
+    filters: [fromMailWorkers, ...query.filters],
     calculations: query.calculations,
     groupBys: query.groupBys.map((value) => ({ type: "string", value })),
     ...(query.orderBy === undefined ? {} : { orderBy: { value: query.orderBy, order: "desc" } }),

@@ -5,6 +5,7 @@
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
+    "PUBLIC_ORIGIN": "http://localhost",
     "MASTER_KEY": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
   },
   "d1_databases": [
@@ -16,8 +17,20 @@
       "migrations_pattern": "../migrations/{*.sql,*/migration.sql}"
     }
   ],
+  "r2_buckets": [{ "binding": "MAIL", "bucket_name": "folder-sync-test" }],
   "durable_objects": {
-    "bindings": [{ "name": "TENANTS", "class_name": "DefaultTenant" }]
+    "bindings": [
+      { "name": "TENANTS", "class_name": "DefaultTenant" },
+      { "name": "TENANT_MAIL", "class_name": "TenantMail" },
+      { "name": "TENANT_SYNC", "class_name": "TenantSync" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DefaultTenant"] }]
+  "workflows": [
+    { "binding": "CALENDAR_JOBS", "name": "calendar-jobs-test", "class_name": "CalendarJob" }
+  ],
+  // The jobs Worker calls itself.
+  "services": [{ "binding": "SELF", "service": "operator-api-test" }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DefaultTenant", "TenantMail", "TenantSync"] }
+  ]
 }

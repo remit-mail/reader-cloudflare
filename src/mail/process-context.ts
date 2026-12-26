@@ -6,6 +6,7 @@ import {
   defaultImapWorkerConfig,
   type ImapEvent,
   type ImapWorkerConfig,
+  type ImapWorkerQueueName,
   type ProcessContext,
   type WorkerEvent,
   type WorkerMetrics,
@@ -17,14 +18,14 @@ import type {
   SendMessageContext,
   SmtpDataPorts,
 } from "@remit/smtp-worker/process";
-import { microsoftTokens } from "../api/config";
+import { accessTokens } from "../api/config";
 import {
   BODY_BATCH_SIZE,
   BODY_PROCESS_BYTES_IN_FLIGHT,
   BODY_PROCESS_CONCURRENCY,
 } from "../api/host-limits";
 import { commit } from "../commit";
-import type { Env } from "../env";
+import type { MailEnv } from "../env";
 import { log } from "../log";
 import { queueProducer } from "../queue/producer";
 import { attemptsOn } from "../queue/routing";
@@ -68,19 +69,18 @@ const r2AccountObjects = (bucket: R2Bucket): AccountObjectStore => ({
   delete: (keys) => bucket.delete(keys),
 });
 
-const workerQueues = (env: Env, tenantId: string): WorkerQueues => ({
+const workerQueues = (env: MailEnv, tenantId: string): WorkerQueues => ({
   mailboxes: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
   messages: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
-  flags: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
   body: queueProducer<"Standard", ImapEvent>("Standard", env, tenantId),
   mailboxManagement: queueProducer<"Standard", ImapEvent>("Standard", env, tenantId),
   messageManagement: queueProducer<"Standard", WorkerEvent>("Standard", env, tenantId),
 });
 
 export const processContext = (
-  env: Env,
+  env: MailEnv,
   tenantId: string,
-  client: RemitClient<"sync">,
+  client: RemitClient<ImapWorkerQueueName>,
   pool: ConnectionPool,
 ): ProcessContext => ({
   client,
@@ -89,7 +89,7 @@ export const processContext = (
   metrics,
   config,
   log: logger,
-  oauth: microsoftTokens,
+  oauth: accessTokens,
   accountObjects: r2AccountObjects(env.MAIL),
 });
 
@@ -107,7 +107,7 @@ const recordSmtpFailure: SendMessageContext["recordSmtpFailure"] = (kind) =>
   log.warn("smtp failure", { event: "smtp.failure", failureKind: kind });
 
 export const sendContext = (
-  env: Env,
+  env: MailEnv,
   tenantId: string,
   mail: TenantRepositories,
   client: Pick<RemitClientCore, "secrets" | "storage">,
@@ -116,8 +116,9 @@ export const sendContext = (
   secrets: client.secrets,
   storage: client.storage,
   messageManagement: queueProducer<"Standard", AppendSentMessageEvent>("Standard", env, tenantId),
-  tokenService: microsoftTokens,
+  tokenService: accessTokens,
   getSocket: workersSmtpSocket,
   maxAttempts: attemptsOn("smtp"),
+  turns: new Map(),
   recordSmtpFailure,
 });

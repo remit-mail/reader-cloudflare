@@ -15,6 +15,8 @@ const UNTYPED = "application/octet-stream";
 export const isContentPath = (path: string): boolean => path.startsWith(CONTENT_PREFIX);
 export const isExportPath = (path: string): boolean => path.startsWith(EXPORT_PREFIX);
 
+type ContentOwner = Pick<Tenant, "tenantId" | "accountConfigId">;
+
 const served = (object: R2ObjectBody, headers: Record<string, string> = {}): Response =>
   new Response(object.body, {
     headers: {
@@ -38,7 +40,7 @@ const unrecoverable = (): Response => {
 
 const missed = async (
   env: Env,
-  tenant: Tenant,
+  tenant: ContentOwner,
   [, accountConfigId = "", accountId = "", messageId = "", partPath = ""]: RegExpExecArray,
 ): Promise<Response> => {
   const miss = await tenantMail(env, tenant.tenantId).bodyReadMiss(tenant.tenantId, {
@@ -60,22 +62,23 @@ const missed = async (
 export const serveContent = async (
   request: Request,
   env: Env,
-  tenant: Tenant,
+  tenant: ContentOwner,
+  recorded?: Promise<void>,
 ): Promise<Response> => {
   const { pathname } = new URL(request.url);
   const exporting = isExportPath(pathname);
   const key = pathname.slice(exporting ? 1 : CONTENT_PREFIX.length);
   if (exporting) {
-    const [, , exportRequestId = ""] = key.split("/");
+    const [, , archiveId = ""] = key.split("/");
     const archive =
-      key === buildExportArchiveKey(tenant.accountConfigId, exportRequestId)
+      key === buildExportArchiveKey(tenant.accountConfigId, archiveId)
         ? await env.MAIL.get(key)
         : null;
     const response =
       archive === null
         ? notFound("Export")
         : served(archive, {
-            "content-disposition": `attachment; filename="remit-export-${exportRequestId}.zip"`,
+            "content-disposition": `attachment; filename="remit-export-${archiveId}.zip"`,
           });
     response.headers.set("cache-control", "private, no-store");
     return response;
@@ -90,6 +93,10 @@ export const serveContent = async (
   const bodyPart = BODY_PART_KEY.exec(key);
   if (bodyPart === null || bodyPart[1] !== tenant.accountConfigId) return notFound("Content");
   const part = await env.MAIL.get(key);
-  if (part === null) return missed(env, tenant, bodyPart);
+  if (part === null) {
+    // The tenant object may delete the marker of a stored body, which is a write.
+    await recorded;
+    return missed(env, tenant, bodyPart);
+  }
   return served(part);
 };

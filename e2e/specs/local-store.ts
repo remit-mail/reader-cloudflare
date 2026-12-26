@@ -15,8 +15,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const devTenantId = (identity: string): string =>
   `dev-${createHash("sha256").update(identity.toLowerCase()).digest("hex").slice(0, 32)}`;
 
-const storesUnder = (plugin: string, objectClass: (name: string) => boolean): string[] => {
-  const root = join(dirname(wranglerLogPath()), "v3", plugin);
+const storesUnder = (
+  plugin: string,
+  objectClass: (name: string) => boolean,
+  stateDir = dirname(wranglerLogPath()),
+): string[] => {
+  const root = join(stateDir, "v3", plugin);
   return readdirSync(root)
     .filter(objectClass)
     .flatMap((dir) =>
@@ -65,9 +69,18 @@ export const mailStoreOf = (accountId: string): string => {
   return store;
 };
 
+// The messages a queue of e2e/durable-queues.ts holds, with the one a job works on.
+export const backlogOf = (queue: string): number => {
+  const [store] = storesUnder("do", (name) => name.includes("DurableQueues"));
+  if (store === undefined) throw new Error("this run has no durable queues");
+  return rowsIn(store, "select id from message where queue = ?", queue).length;
+};
+
 export const loginStore = (): string => {
-  const [store] = storesUnder("d1", (name) => name === "miniflare-D1DatabaseObject").filter(
-    (path) => rowsIn(path, "select 1 from sqlite_master where name = 'audit_event'").length > 0,
+  const [store] = storesUnder(
+    "d1",
+    (name) => name === "miniflare-D1DatabaseObject",
+    join(dirname(wranglerLogPath()), "login"),
   );
   if (store === undefined) throw new Error("no local login D1 store");
   return store;
@@ -80,16 +93,21 @@ export const deadLettersOf = (identity: string): Record<string, unknown>[] =>
     devTenantId(identity),
   );
 
+export const logged = (text: string): boolean =>
+  readFileSync(wranglerLogPath(), "utf8").includes(text);
+
 export interface QueueConsume {
   readonly family: string;
   readonly type: string;
   readonly outcome: string;
   readonly startedAt: number;
   readonly endedAt: number;
+  // Only a job in the sync Worker calls the tenant object.
+  readonly mailCalls: number;
 }
 
 const toConsume = (record: Record<string, unknown>): QueueConsume | undefined => {
-  const { family, type, outcome, durationMs, time } = record;
+  const { family, type, outcome, durationMs, time, mailCalls } = record;
   if (
     typeof family !== "string" ||
     typeof type !== "string" ||
@@ -100,7 +118,14 @@ const toConsume = (record: Record<string, unknown>): QueueConsume | undefined =>
     return undefined;
   }
   const endedAt = Date.parse(time);
-  return { family, type, outcome, startedAt: endedAt - durationMs, endedAt };
+  return {
+    family,
+    type,
+    outcome,
+    startedAt: endedAt - durationMs,
+    endedAt,
+    mailCalls: Number(mailCalls ?? 0),
+  };
 };
 
 export const queueConsumesOf = (identity: string, since: number): QueueConsume[] => {

@@ -1,4 +1,5 @@
-import { Button, ButtonLink, Card, Dialog } from "@remit/ui/auth";
+import { SidePanel } from "@remit/ui";
+import { Button, ButtonLink, Card } from "@remit/ui/auth";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import { type Answer, FAILURE_EVENT, get, leave, post, readerOriginOf } from "../api";
 import { addPasskey, passkeysSupported } from "../passkeys";
@@ -77,52 +78,25 @@ export interface SecurityViewProps {
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="flex flex-col gap-2">
-    <h2 className="text-sm font-semibold text-fg">{title}</h2>
-    <Card className="divide-y divide-line">{children}</Card>
+    <h2 className="text-dense font-semibold text-foreground">{title}</h2>
+    <Card className="gap-0 divide-y divide-border py-0">{children}</Card>
   </section>
 );
 
 const Row = ({ title, sub, action }: { title: string; sub?: string; action: ReactNode }) => (
   <div className="flex items-center justify-between gap-3 px-4 py-3">
     <div className="flex min-w-0 flex-col">
-      <span className="truncate text-sm text-fg">{title}</span>
-      {sub ? <span className="text-xs text-fg-muted">{sub}</span> : null}
+      <span className="truncate text-dense text-foreground">{title}</span>
+      {sub ? <span className="text-xs text-muted-foreground">{sub}</span> : null}
     </div>
     {action}
   </div>
 );
 
-const Action = ({
-  onClick,
-  children,
-  danger,
-}: {
-  onClick: () => void;
-  children: ReactNode;
-  danger?: boolean;
-}) => (
-  <Button variant={danger ? "danger" : "secondary"} size="sm" onClick={onClick}>
+const Action = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <Button variant="secondary" size="sm" onClick={onClick}>
     {children}
   </Button>
-);
-
-const SecurityDialogFrame = ({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) => (
-  <Dialog open onClose={onClose} title={title}>
-    <div className="flex flex-col gap-4 p-5">
-      <p aria-hidden="true" className="text-md font-semibold text-fg">
-        {title}
-      </p>
-      {children}
-    </div>
-  </Dialog>
 );
 
 const Cancel = ({ onClose, focus }: { onClose: () => void; focus?: boolean }) => (
@@ -137,11 +111,11 @@ const DialogBody = ({ props }: { props: SecurityViewProps }) => {
   switch (dialog.kind) {
     case "remove-passkey":
       return (
-        <SecurityDialogFrame title={`Remove the passkey ${dialog.passkey.name}?`} onClose={onClose}>
+        <SidePanel open title={`Remove the passkey ${dialog.passkey.name}?`} onClose={onClose}>
           <Text>That device can no longer sign you in. Your other passkeys stay as they are.</Text>
           <div className="flex gap-2">
             <Button
-              variant="danger"
+              variant="destructive"
               onClick={() => props.onRemovePasskey(dialog.passkey)}
               disabled={busy}
             >
@@ -149,11 +123,11 @@ const DialogBody = ({ props }: { props: SecurityViewProps }) => {
             </Button>
             <Cancel onClose={onClose} focus />
           </div>
-        </SecurityDialogFrame>
+        </SidePanel>
       );
     case "change-password":
       return (
-        <SecurityDialogFrame title="Change your password" onClose={onClose}>
+        <SidePanel open title="Change your password" onClose={onClose}>
           <Form onSubmit={props.onChangePassword}>
             <PasswordField
               id="current"
@@ -175,20 +149,20 @@ const DialogBody = ({ props }: { props: SecurityViewProps }) => {
             <Submit disabled={busy}>Change password</Submit>
           </Form>
           <Cancel onClose={onClose} />
-        </SecurityDialogFrame>
+        </SidePanel>
       );
     case "codes":
       return (
-        <SecurityDialogFrame title="Your new backup codes" onClose={onClose}>
+        <SidePanel open title="Your new backup codes" onClose={onClose}>
           <Notice title="Your old codes no longer work">You see these codes only now.</Notice>
           <BackupCodeList codes={dialog.codes} doneLabel="Done" onDone={onClose} />
-        </SecurityDialogFrame>
+        </SidePanel>
       );
     case "add-app":
       return (
-        <SecurityDialogFrame title="Add an authenticator app" onClose={onClose}>
+        <SidePanel open title="Add an authenticator app" onClose={onClose}>
           {props.addApp}
-        </SecurityDialogFrame>
+        </SidePanel>
       );
   }
 };
@@ -281,7 +255,7 @@ export const SecurityView = (props: SecurityViewProps) => {
           sub="Other devices sign out within 15 minutes"
           action={
             <Button
-              variant="danger"
+              variant="destructive"
               size="sm"
               disabled={props.busy}
               onClick={props.onSignOutEverywhere}

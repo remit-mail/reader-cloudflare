@@ -16,27 +16,54 @@ of platform logs without depending on query-string redaction settings.
 
 The destination must be an absolute HTTP(S) URL on port 80 or 443, without
 credentials. IP literals (including URL-normalized numeric forms), single-label
-names, localhost and reserved local suffixes are refused. Redirects are refused.
+names, localhost and reserved local suffixes are refused.
+
+The proxy follows a redirect itself, for 301, 302, 303, 307 and 308. Fetch runs with
+manual redirects, and each step passes the same address rules as the first
+address before the proxy asks for it. So a redirect reaches nothing that a direct
+address could not. Each step carries the same fixed headers and no cookies. The
+proxy follows at most 20 redirects, as browsers do.
+
 The final connection uses Workers fetch's network isolation. This deployment
 uses a Worker custom domain without an origin server, so global fetch reaches
 only the public Internet. This connection-time boundary is a security dependency
 of this implementation.
 
 Only status 200 image MIME responses are returned; SVG is refused. Each attempt
-has a 15-second deadline including headers and streaming bytes. The stream
+has a 15-second deadline including redirects, headers and streaming bytes. The stream
 is capped at 10 MiB regardless of Content-Length. An oversized declared length
 returns 413; a stream exceeding the limit after headers have been sent is
 terminated, so the client must finish reading the body before saving it.
 Transient network/upstream failures retry at most ten attempts with delays
 of 100, 200, 400, 800, 1600, 3200, 6400, 12800 and 25600 milliseconds. Validation
-refusals, redirects and MIME/size failures do not retry; an interrupted response
-body cannot retry once returned to the client.
+refusals and MIME/size failures do not retry; an interrupted response
+body cannot retry once returned to the client. A retry starts again at the first
+address.
 
 Requests carry a fixed generic User-Agent and Accept header, with no caller
 headers or credentials. Responses carry only a normalized image Content-Type,
 private cache policy, nosniff, restrictive CSP and C2a's X-Remit-Partition.
 Upstream cookies and other headers are discarded. Application logs contain only
-the destination hostname and attempt number, never upstream error text or URLs.
+the first address's hostname, the attempt number and the refusal reason, never
+upstream error text, URLs or the hostname of a redirect.
+
+Each image that the proxy does not deliver leaves one `event = image.refused` line
+with a `reason` and no hostname:
+
+| `reason`           | Meaning                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `Scheme`           | An address or a redirect is not HTTP(S)                                                               |
+| `Port`             | An address or a redirect names a port other than 80 and 443                                           |
+| `Credentials`      | An address or a redirect carries a user name or password                                              |
+| `Hostname`         | The address cannot be read, or an address or a redirect names a refused host                          |
+| `TooManyRedirects` | More than 20 redirects                                                                                |
+| `Upstream`         | Another status, a redirect without a usable `Location`, ten failed attempts, or a body that broke off |
+| `MediaType`        | The answer is not an image, or is SVG                                                                 |
+| `TooLarge`         | More than 10 MiB, declared or while streaming                                                         |
+
+A body that breaks off or grows too large is refused after its 200 has been sent,
+so its `http.response` line still says 200. A client that stops reading leaves no
+refusal.
 
 ## Existing package audit
 

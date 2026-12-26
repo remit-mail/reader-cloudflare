@@ -12,7 +12,10 @@ import {
   deliverInvitation,
   freshTenant,
   invitation,
+  mintIdentity,
   pendingSuggestions,
+  tenantJson,
+  tenantRequest,
 } from "./tenant.js";
 
 const RESOURCE_SCOPE_MARK = "://";
@@ -84,14 +87,17 @@ test.describe("public routes", () => {
   });
 
   test("a fresh tenant whose first action is the Microsoft connect completes it, and it syncs and sends", async () => {
-    const json = freshTenant();
+    const identity = mintIdentity("fresh");
+    const json = tenantJson(identity);
     const email = `outlook-${Date.now()}@outlook.test`;
-    const started = await json<{ authorizationUrl: string }>(
-      "POST",
-      "/accounts/oauth/microsoft/start",
-      { email, services: ["Mail"] },
-    );
-    const authorize = new URL(started.authorizationUrl);
+    const started = await tenantRequest(identity)("POST", "/accounts/oauth/microsoft/start", {
+      email,
+      services: ["Mail"],
+    });
+    expect(started.status, await started.clone().text()).toBe(200);
+    const { authorizationUrl } = (await started.json()) as { authorizationUrl: string };
+    const [cookie = ""] = (started.headers.get("set-cookie") ?? "").split(";");
+    const authorize = new URL(authorizationUrl);
     const granted = (authorize.searchParams.get("scope") ?? "")
       .split(" ")
       .filter((scope) => scope.includes(RESOURCE_SCOPE_MARK));
@@ -102,7 +108,7 @@ test.describe("public routes", () => {
     );
     callback.searchParams.set("state", authorize.searchParams.get("state") ?? "");
 
-    const response = await fetch(callback, { redirect: "manual" });
+    const response = await fetch(callback, { redirect: "manual", headers: { cookie } });
 
     expect(response.status).toBe(302);
     const landing = new URL(response.headers.get("location") ?? "");

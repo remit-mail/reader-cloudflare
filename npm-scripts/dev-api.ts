@@ -3,8 +3,9 @@ import { client } from "@remit/api-http-client/client.gen.ts";
 import { accessEnvOf, readEnvFile } from "./env.mjs";
 import { DEV } from "./stages.mjs";
 
-const READY_TIMEOUT_MS = 5 * 60_000;
-const READY_POLL_MS = 5_000;
+const READY_RETRIES = 10;
+const READY_FIRST_WAIT_MS = 5_000;
+const READY_MAX_WAIT_MS = 60_000;
 
 export interface Target {
   readonly appUrl: string;
@@ -86,15 +87,16 @@ export const connect = async (): Promise<Target> => {
     baseUrl: new URL("/api", target.appUrl).href,
     headers: accessHeaders(target),
   });
-  const started = Date.now();
-  while (!(await isServing())) {
-    if (Date.now() - started > READY_TIMEOUT_MS) {
+  for (let retry = 0; !(await isServing()); retry++) {
+    if (retry === READY_RETRIES) {
       console.error(
-        `${target.appUrl} did not serve ${expectedCommit ?? "the API"} within ${READY_TIMEOUT_MS / 60_000} minutes`,
+        `${target.appUrl} did not serve ${expectedCommit ?? "the API"} after ${READY_RETRIES} retries`,
       );
       process.exit(1);
     }
-    await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS));
+    const waitMs = Math.min(READY_FIRST_WAIT_MS * 2 ** retry, READY_MAX_WAIT_MS);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
+  console.log(`the deploy serves ${expectedCommit ?? "the API"}`);
   return target;
 };

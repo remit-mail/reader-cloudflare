@@ -1,6 +1,9 @@
 import type { UserSettingsResponse } from "@remit/api-openapi-types";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { ClassificationView } from "../../../../../src/operator-settings-contract";
+import type {
+  ClassificationView,
+  GoogleClientView,
+} from "../../../../../src/operator-settings-contract";
 import {
   type AdminUser,
   adminPage,
@@ -82,6 +85,14 @@ const CLASSIFIER: ClassificationView = {
   updatedBy: OPERATOR,
 };
 
+const GOOGLE_CLIENT: GoogleClientView = {
+  state: "Configured",
+  clientId: "example.apps.googleusercontent.com",
+  services: ["Calendar"],
+  updatedAt: 1793990000000,
+  updatedBy: OPERATOR,
+};
+
 const TENANT_SETTINGS: UserSettingsResponse = {
   defaultInvitationSenderChosen: false,
   classificationPresets: [
@@ -136,7 +147,9 @@ export const People: Story = {
         OPERATOR,
         USERS,
         { ok: true, view: CLASSIFIER },
+        { ok: true, view: GOOGLE_CLIENT },
         [{ userId: "person-1", email: "person1@example.com" }],
+        [OPERATOR, "person1@example.com"],
         (email) => email === OPERATOR,
       ),
     ),

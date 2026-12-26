@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { inWorkersBuilds, wrangler } from "./cf.mjs";
-import { r2ObjectText, resolveAccountId } from "./cf-api.mjs";
+import { setTimeout as wait } from "node:timers/promises";
+import { inWorkersBuilds, wrangler, wranglerOutput } from "./cf.mjs";
+import { cfApi, r2ObjectText, resolveAccountId } from "./cf-api.mjs";
 import { failOnHits, scanRepo } from "./check-no-config.mjs";
 import { migrate } from "./db-migrate.mjs";
 import {
@@ -10,18 +11,25 @@ import {
   tofuVars,
 } from "./deploy-config.mjs";
 import { PROJECT } from "./env.mjs";
+import { mailContractOf } from "./mail-contract.mjs";
 import { oauthClientUpsertSql } from "./oauth-client.mjs";
+import { releaseWorkers } from "./release.mjs";
 import { repairFilterFromDomain } from "./repair-filter-from-domain.mjs";
 import { grantRunner } from "./runner-grant.mjs";
-import { DEV, PROD } from "./stages.mjs";
+import { DEV, PAUSED_FAMILIES, PROD } from "./stages.mjs";
 import { ensureStoreSecret } from "./store-secret.mjs";
 import { BUILDER_SECRETS_BUCKET, requireEnv, tofuEnv, tofuInit, tofuRunner } from "./tofu.mjs";
 import {
+  JOBS_WRANGLER_DEPLOY_CONFIG,
   LOGIN_WRANGLER_DEPLOY_CONFIG,
   loginAuthSecretName,
   mcpAuthSecretName,
+  SYNC_WRANGLER_DEPLOY_CONFIG,
   WRANGLER_DEPLOY_CONFIG,
+  writeFirstJobsWranglerDeploy,
+  writeJobsWranglerDeploy,
   writeLoginWranglerDeploy,
+  writeSyncWranglerDeploy,
   writeWranglerDeploy,
 } from "./wrangler-config.mjs";
 
@@ -80,11 +88,44 @@ if (config.account_id !== accountId) {
   process.exit(1);
 }
 failOnHits(scanRepo(configLiterals(config)));
+process.env.CLOUDFLARE_API_TOKEN = objects.CLOUDFLARE_TOFU_TOKEN;
+process.env.CLOUDFLARE_ACCOUNT_ID = accountId;
 await grantRunner(objects.CLOUDFLARE_TOFU_TOKEN, accountId, config.zone_name);
 
 const exitOnFailure = (status) => {
   if (status !== 0) process.exit(status);
 };
+
+// releaseWorkers says what stands still before the build ends, so it needs a throw.
+const throwOnFailure = (what, status) => {
+  if (status !== 0) throw new Error(`${what} exited with ${status}`);
+};
+
+const queueState = async (name) => {
+  const get = (path) =>
+    cfApi(objects.CLOUDFLARE_TOFU_TOKEN, "GET", `/accounts/${accountId}/queues${path}`);
+  const queue = (await get(`?name=${name}`)).find(({ queue_name }) => queue_name === name);
+  if (queue === undefined) throw new Error(`the account has no queue ${name}`);
+  const { backlog_count } = await get(`/${queue.queue_id}/metrics`);
+  return { paused: queue.settings.delivery_paused === true, backlog: backlog_count };
+};
+
+// A Worker that can't be reached or sends no contract gets the release that pauses the queues.
+const sameContract = async ({ APP_URL, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET }) => {
+  const live = await fetch(`${APP_URL}/api/config`, {
+    redirect: "manual",
+    headers: {
+      "CF-Access-Client-Id": CF_ACCESS_CLIENT_ID,
+      "CF-Access-Client-Secret": CF_ACCESS_CLIENT_SECRET,
+    },
+  }).catch(() => undefined);
+  return live?.headers.get("x-remit-mail-contract") === mailContractOf();
+};
+
+const workerExists = async (name) =>
+  (
+    await cfApi(objects.CLOUDFLARE_TOFU_TOKEN, "GET", `/accounts/${accountId}/workers/scripts`)
+  ).some(({ id }) => id === name);
 
 const upsertOAuthClient = (outputs) => {
   const sql = oauthClientUpsertSql({
@@ -137,6 +178,15 @@ const deployStage = async (stage) => {
 
   const rendered = writeWranglerDeploy(outputs, config, stage);
   console.log(`rendered ${WRANGLER_DEPLOY_CONFIG} for ${rendered.name} on ${outputs.app_hostname}`);
+  const sync = writeSyncWranglerDeploy(outputs, config, stage);
+  console.log(`rendered ${SYNC_WRANGLER_DEPLOY_CONFIG} for ${sync.name}`);
+  const jobs = writeJobsWranglerDeploy(outputs, config, stage);
+  if (!(await workerExists(jobs.name))) {
+    writeFirstJobsWranglerDeploy(jobs);
+    exitOnFailure(wrangler(["deploy", "--config", JOBS_WRANGLER_DEPLOY_CONFIG]));
+    writeJobsWranglerDeploy(outputs, config, stage);
+  }
+  console.log(`rendered ${JOBS_WRANGLER_DEPLOY_CONFIG} for ${jobs.name}`);
   const login = writeLoginWranglerDeploy(outputs, config, stage);
   console.log(
     `rendered ${LOGIN_WRANGLER_DEPLOY_CONFIG} for ${login.name} on ${outputs.login_hostname}`,
@@ -148,8 +198,30 @@ const deployStage = async (stage) => {
   exitOnFailure(upsertOAuthClient(outputs));
   exitOnFailure(wrangler(["deploy", "--config", LOGIN_WRANGLER_DEPLOY_CONFIG]));
   process.env.VITE_LOGIN_ORIGIN = `https://${outputs.login_hostname}`;
-  exitOnFailure(wrangler(["deploy", "--config", WRANGLER_DEPLOY_CONFIG, ...process.argv.slice(2)]));
-  return outputs;
+  const agent = {
+    APP_URL: `https://${outputs.app_hostname}`,
+    CF_ACCESS_CLIENT_ID: outputs.agent_client_id,
+    CF_ACCESS_CLIENT_SECRET: outputs.agent_client_secret,
+  };
+  const released = ({ name, queues }, path) => ({
+    name,
+    config: path,
+    consumes: queues.consumers.map(({ queue }) => queue),
+  });
+  await releaseWorkers({
+    queues: PAUSED_FAMILIES.map((family) => outputs.queues[family]),
+    sendQueue: outputs.queues.smtp,
+    app: released(rendered, WRANGLER_DEPLOY_CONFIG),
+    sync: released(sync, SYNC_WRANGLER_DEPLOY_CONFIG),
+    jobs: released(jobs, JOBS_WRANGLER_DEPLOY_CONFIG),
+    run: (args) => throwOnFailure(`wrangler ${args.join(" ")}`, wrangler(args)),
+    output: wranglerOutput,
+    queueState,
+    wait,
+    awaitRelease: () => throwOnFailure("await:release", npmRun("await:release", agent)),
+    sameContract: () => sameContract(agent),
+  });
+  return { agent, loginUrl: `https://${outputs.login_hostname}` };
 };
 
 const npmRun = (script, env) => {
@@ -162,12 +234,7 @@ const npmRun = (script, env) => {
 };
 
 const dev = await deployStage(DEV);
-const devTarget = {
-  APP_URL: `https://${dev.app_hostname}`,
-  LOGIN_URL: `https://${dev.login_hostname}`,
-  CF_ACCESS_CLIENT_ID: dev.agent_client_id,
-  CF_ACCESS_CLIENT_SECRET: dev.agent_client_secret,
-};
+const devTarget = { ...dev.agent, LOGIN_URL: dev.loginUrl };
 exitOnFailure(npmRun("seed:dev", devTarget));
 exitOnFailure(npmRun("smoke:dev", devTarget));
 

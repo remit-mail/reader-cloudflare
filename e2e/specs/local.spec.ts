@@ -5,9 +5,6 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   calendarDetailOperationsPutCalendarFeed,
   calendarOperationsCreateCalendar,
-  peopleOperationsInvitePerson,
-  peopleOperationsListPeople,
-  peopleOperationsUpdatePerson,
 } from "@remit/api-http-client";
 import { createClient } from "@remit/api-http-client/client/index.js";
 import { strFromU8, unzipSync } from "fflate";
@@ -39,10 +36,12 @@ import {
   readAcceptedEnvelope,
   waitForAcceptedMessage,
 } from "../.reader/packages/e2e/src/smtp-sink.js";
-import { loginStore, rowsIn } from "./local-store.js";
+import { d1Store, devTenantId, loginStore, rowsIn } from "./local-store.js";
+import { signInLoginOperator } from "./login-operator";
 import { plainTextUrlOf, tenantRequest } from "./tenant";
 
 const DEV_IDENTITY = "e2e@remit.test";
+const PERSON = "person@remit.test";
 const RECIPIENT = "sender@remit.test";
 const SEARCHED_WORD = "Harbourmaster";
 
@@ -78,6 +77,8 @@ const UNFETCHED: Message = {
 };
 const FIRST_SIGHT_POLL_MS = 100;
 const SENT_SUBJECT = `Sent from the local Worker ${Date.now()}`;
+const REMOVED_CC = "removed-cc@remit.test";
+const REMOVED_BCC = "removed-bcc@remit.test";
 const ATTACHED_SUBJECT = `Sent with an attachment ${Date.now()}`;
 const ATTACHMENT = {
   name: "tide-table.txt",
@@ -131,8 +132,6 @@ const clientFor = (identity: string) =>
     },
   });
 
-const operatorClient = clientFor(DEV_IDENTITY);
-
 test("operator operations admit the operator and refuse the agent identity", async () => {
   const operator = await tenantRequest(DEV_IDENTITY)("GET", "/system/classification-default");
   expect(operator.status).toBe(200);
@@ -164,22 +163,18 @@ test("an operator mutation is audited with the connecting address, not a client-
   ).toEqual([{ address: "192.0.2.10" }]);
 });
 
-test("an operator invites and disables a hosted person through the API", async () => {
-  const email = `invited-${Date.now()}@remit.test`;
-  const invited = await peopleOperationsInvitePerson({
-    client: operatorClient,
-    body: { email },
-  });
-  expect(invited.data).toEqual({ email });
+test("an operator disables a hosted person on the login admin page", async ({ playwright }) => {
+  test.setTimeout(180_000);
+  const operator = await signInLoginOperator(playwright.request);
 
-  const personClient = clientFor("e2e-person");
+  const personClient = clientFor(PERSON);
   const calendar = await calendarOperationsCreateCalendar({
     client: personClient,
     body: {
       displayName: "Disabled person's calendar",
       urlSegment: "disabled-person",
       color: "Cal2",
-      timezone: "Etc/UTC",
+      timezone: "Europe/Amsterdam",
     },
   });
   expect(calendar.data).toBeDefined();
@@ -193,25 +188,9 @@ test("an operator invites and disables a hosted person through the API", async (
   const feedUrl = `${process.env.E2E_BASE_URL}/api/feeds/calendar/${feed.data.feedToken}.ics`;
   expect((await fetch(feedUrl)).status).toBe(200);
 
-  const disabled = await peopleOperationsUpdatePerson({
-    client: operatorClient,
-    path: { userId: "e2e-person" },
-    body: { status: "Disabled" },
-  });
-  expect(disabled.data).toMatchObject({
-    userId: "e2e-person",
-    email: "person@remit.test",
-    status: "Disabled",
-  });
+  expect(await operator.disable(PERSON)).toBe(`Disabled ${PERSON}.`);
   expect((await fetch(feedUrl)).status).toBe(404);
-
-  const listed = await peopleOperationsListPeople({ client: operatorClient });
-  expect(listed.data?.people).toContainEqual(
-    expect.objectContaining({
-      userId: "e2e-person",
-      status: "Disabled",
-    }),
-  );
+  expect(await operator.adminPage()).toContain(`data-action="Enable" data-target="${PERSON}"`);
 });
 
 interface Shared {
@@ -243,6 +222,7 @@ const accountIdFor = async (email: string): Promise<string> => {
 interface SyncSnapshot {
   readonly syncPhase: string;
   readonly lastSyncAt: number;
+  readonly syncRequestedAt: number;
   readonly mailboxes: ReadonlyMap<string, number>;
 }
 
@@ -263,6 +243,7 @@ const syncSnapshot = async (accountId: string): Promise<SyncSnapshot> => {
   return {
     syncPhase: typeof body.syncPhase === "string" ? body.syncPhase : "",
     lastSyncAt: numberOf(body.lastSyncAt),
+    syncRequestedAt: numberOf(body.syncRequestedAt),
     mailboxes,
   };
 };
@@ -276,7 +257,8 @@ const fillServer = async (page: Page, legend: RegExp, server: Server): Promise<v
   const group = page.getByRole("group", { name: legend });
   await group.getByLabel("Host").fill(server.host);
   await group.getByLabel("Port").fill(String(server.port));
-  await group.getByLabel("Security").selectOption("none");
+  await group.getByLabel("Security").click();
+  await page.getByRole("option", { name: "None (insecure)" }).click();
 };
 
 const connectionTestOf = (password: string): Record<string, unknown> => ({
@@ -324,6 +306,11 @@ const d1RowsIn = (table: string): number =>
   countIn(
     localStoreOf("d1", "miniflare-D1DatabaseObject"),
     `select count(*) as rows from ${table}`,
+  );
+
+const tenantsIn = (table: "tenant_key" | "tenant_account_config"): unknown[] =>
+  rowsIn(d1Store(), `select tenant_id from ${table} order by tenant_id`).map(
+    (row) => row.tenant_id,
   );
 
 const r2ObjectsOf = (messageId: string): number =>
@@ -418,7 +405,8 @@ test.describe("reader on a local Worker", () => {
 
     await page.goto("/");
     await page.getByRole("button", { name: "Add your first account" }).click();
-    await page.getByRole("button", { name: "Continue with IMAP" }).click();
+    await page.getByRole("button", { name: /^Another mail account/ }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.locator("#onboarding-email").fill(imapUser);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
 
@@ -476,36 +464,21 @@ test.describe("reader on a local Worker", () => {
     }
   });
 
-  test("a second GET /config within a minute queues no message sync", async () => {
+  test("GET /config within a minute of a sync round starts no other round", async () => {
     const askedAt = Date.now();
     await api.triggerSync(shared.accountId);
     const fresh = await waitFor(
       () => syncSnapshot(shared.accountId),
-      (snapshot) =>
-        snapshot.syncPhase === "complete" &&
-        snapshot.mailboxes.size > 0 &&
-        [...snapshot.mailboxes.values()].every((syncedAt) => syncedAt >= askedAt),
-      { timeoutMs: 60_000, what: "every mailbox synced by the explicit trigger" },
+      (snapshot) => snapshot.syncPhase === "complete" && snapshot.syncRequestedAt >= askedAt,
+      { timeoutMs: 60_000, what: "the requested sync round to complete" },
     );
 
-    const oldest = Math.min(...fresh.mailboxes.values());
-    let lastSyncAt = fresh.lastSyncAt;
-    let configAt = 0;
-    for (const round of ["first", "second"]) {
-      configAt = Date.now();
-      const config = await api.request("GET", "/config");
-      expect(config.status).toBe(200);
-      const after = await waitFor(
-        () => syncSnapshot(shared.accountId),
-        (snapshot) => snapshot.lastSyncAt > lastSyncAt && snapshot.syncPhase === "complete",
-        { timeoutMs: 30_000, what: `the mailbox sync the ${round} GET /config queued` },
-      );
-      lastSyncAt = after.lastSyncAt;
-    }
-    expect(configAt - oldest).toBeLessThan(60_000);
+    const config = await api.request("GET", "/config");
+    expect(config.status).toBe(200);
     await new Promise((settle) => setTimeout(settle, QUEUE_SETTLE_MS));
 
-    expect((await syncSnapshot(shared.accountId)).mailboxes).toEqual(fresh.mailboxes);
+    expect(Date.now() - fresh.lastSyncAt).toBeLessThan(60_000);
+    expect(await syncSnapshot(shared.accountId)).toEqual(fresh);
   });
 
   test("a connection test with the right password passes IMAP and SMTP", async () => {
@@ -534,7 +507,8 @@ test.describe("reader on a local Worker", () => {
     );
     expect(response.status).toBe(200);
     const [tick] = await waitFor(
-      async () => schedulerTicksSince(tickedAt),
+      async () =>
+        schedulerTicksSince(tickedAt).filter((line) => line.tenantId === devTenantId(DEV_IDENTITY)),
       (ticks) => ticks.length > 0,
       { timeoutMs: 30_000, what: "a scheduler.tick line in the wrangler log" },
     );
@@ -543,7 +517,7 @@ test.describe("reader on a local Worker", () => {
     expect((await syncSnapshot(shared.accountId)).mailboxes).toEqual(before.mailboxes);
   });
 
-  test("a synced newsletter lands in the brief's Newsletter section", async ({ page }) => {
+  test("remit opens on the unified inbox, which lists a synced newsletter", async ({ page }) => {
     const threads = await waitFor(
       () => api.listThreads(shared.inboxId),
       (items) =>
@@ -558,13 +532,11 @@ test.describe("reader on a local Worker", () => {
     const newsletter = threads.find((thread) => thread.subject === NEWSLETTER.subject);
     expect(newsletter?.category).toBe(NEWSLETTER.expectedCategory);
 
-    await page.goto("/mail/brief");
-    const section = page
-      .locator("[data-section-header]", { hasText: "Newsletter" })
-      .locator("xpath=..");
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/mail\/inbox$/);
     await expect(
-      section.locator("[data-message-row]", { hasText: NEWSLETTER.subject }).first(),
-    ).toBeVisible({ timeout: 30_000 });
+      page.locator("[data-message-row]", { hasText: NEWSLETTER.subject }).first(),
+    ).toContainText("Newsletter", { timeout: 30_000 });
   });
 
   test("setting a sender's category relabels that sender's existing messages", async () => {
@@ -666,7 +638,9 @@ test.describe("reader on a local Worker", () => {
     );
   });
 
-  test("a composed message reaches the recipient and the Sent folder", async ({ page }) => {
+  test("a composed message reaches Sent and only the people left on its draft", async ({
+    page,
+  }) => {
     await openInbox(page);
     await page.getByRole("button", { name: "Compose", exact: true }).first().click();
     await page.getByPlaceholder("Recipients").fill(RECIPIENT);
@@ -674,12 +648,33 @@ test.describe("reader on a local Worker", () => {
     await page.locator("[data-subject-field]").fill(SENT_SUBJECT);
     await page.getByTestId("compose-body").click();
     await page.keyboard.type("Written in a browser, sent by a local Worker.");
+    await page.getByRole("button", { name: "Cc", exact: true }).click();
+    await page.getByRole("combobox", { name: "Cc:", exact: true }).fill(REMOVED_CC);
+    await page.getByRole("combobox", { name: "Cc:", exact: true }).press("Enter");
+    await page.getByRole("button", { name: "Bcc", exact: true }).click();
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/outbox") &&
+        (response.request().postData() ?? "").includes(REMOVED_BCC),
+    );
+    await page.getByRole("combobox", { name: "Bcc:", exact: true }).fill(REMOVED_BCC);
+    await page.getByRole("combobox", { name: "Bcc:", exact: true }).press("Enter");
+    expect((await saved).ok()).toBe(true);
+
+    // The reload opens the draft the server holds, with both people still on it.
+    await expect(page).toHaveURL(/\/compose\/[^/?]+/);
+    await page.reload();
+    await page.getByRole("button", { name: `Remove ${REMOVED_CC}` }).click();
+    await page.getByRole("button", { name: `Remove ${REMOVED_BCC}` }).click();
     await page.getByRole("button", { name: "Send", exact: true }).click();
 
     const accepted = await waitForAcceptedMessage(SENT_SUBJECT, { timeoutMs: 60_000 });
     const envelope = await readAcceptedEnvelope(accepted.id);
     expect(envelope.from).toBe(imapUser);
     expect(envelope.to).toEqual([RECIPIENT]);
+    expect(envelope.cc).toEqual([]);
+    // Mailpit lists here every SMTP recipient that no header names.
+    expect(envelope.bcc).toEqual([]);
     expect(accepted.raw).toContain("Written in a browser, sent by a local Worker.");
 
     await waitForServerMailbox(imapUser, "Sent", (subjects) => subjects.includes(SENT_SUBJECT), {
@@ -728,6 +723,7 @@ test.describe("reader on a local Worker", () => {
     await api.updateAccount(shared.accountId, {
       smtpHost: rejectingSmtpFromStack.host,
       smtpPort: rejectingSmtpFromStack.port,
+      password: imap.password,
     });
     const queued = await api.sendMessage({
       accountId: shared.accountId,
@@ -755,7 +751,10 @@ test.describe("reader on a local Worker", () => {
   test("deleting a message moves it to Trash on Dovecot", async () => {
     const messageId = await api.messageIdForSubject(shared.inboxId, DELETED_SUBJECT);
     await storedObjectsOf(messageId, `the body of "${DELETED_SUBJECT}" in R2`);
-    expect(await api.deleteMessages([messageId])).toEqual({ successCount: 1, failureCount: 0 });
+    expect(await api.deleteMessages([messageId])).toMatchObject({
+      successCount: 1,
+      failureCount: 0,
+    });
 
     await waitForServerMailbox(
       imapUser,
@@ -785,7 +784,7 @@ test.describe("reader on a local Worker", () => {
 
   test("moving a message lands it in the destination mailbox on Dovecot", async () => {
     const messageId = await api.messageIdForSubject(shared.inboxId, LATE.subject);
-    expect(await api.moveMessages([messageId], await mailboxIdByPath("Archive"))).toEqual({
+    expect(await api.moveMessages([messageId], await mailboxIdByPath("Archive"))).toMatchObject({
       successCount: 1,
       failureCount: 0,
     });
@@ -859,6 +858,8 @@ test.describe("reader on a local Worker", () => {
     await api.triggerSync(shared.accountId);
     const originalId = await api.messageIdForSubject(shared.inboxId, COPIED.subject);
     await storedObjectsOf(originalId, `the body of "${COPIED.subject}" in R2`);
+    // The object lands in R2 before its key is on the row, and a copy made in between gets a body of its own.
+    expect(await api.getRawMessage(originalId)).toContain(COPIED.body);
     const archiveId = await mailboxIdByPath("Archive");
     const copied = await api.request("POST", "/messages/copy", {
       messageIds: [originalId],
@@ -879,7 +880,10 @@ test.describe("reader on a local Worker", () => {
     expect(onServer).toContain(COPIED.body);
     expect(await api.getRawMessage(copyId)).toBe(onServer);
 
-    expect(await api.deleteMessages([originalId])).toEqual({ successCount: 1, failureCount: 0 });
+    expect(await api.deleteMessages([originalId])).toMatchObject({
+      successCount: 1,
+      failureCount: 0,
+    });
     await waitForServerMailbox(imapUser, "Trash", (subjects) => subjects.includes(COPIED.subject), {
       what: `"${COPIED.subject}" in Trash`,
     });
@@ -911,7 +915,7 @@ test.describe("reader on a local Worker", () => {
     }
     const subjects = TRASHED.map((message) => message.subject);
 
-    expect(await api.deleteMessages(messageIds)).toEqual({
+    expect(await api.deleteMessages(messageIds)).toMatchObject({
       successCount: TRASHED.length,
       failureCount: 0,
     });
@@ -1048,8 +1052,12 @@ test.describe("reader on a local Worker", () => {
   test("deleting me erases the tenant, its filters and its export archives", async () => {
     expect((await fetch(shared.exportUrl)).status).toBe(200);
     expect(d1RowsIn("filter")).toBeGreaterThan(0);
-    expect(d1RowsIn("tenant_key")).toBeGreaterThan(0);
-    expect(d1RowsIn("tenant_account_config")).toBeGreaterThan(0);
+    // The agent and the disabled person of the first tests keep their own tenants.
+    const erased = devTenantId(DEV_IDENTITY);
+    const tenants = tenantsIn("tenant_key");
+    expect(tenants).toContain(erased);
+    expect(tenantsIn("tenant_account_config")).toEqual(tenants);
+    const others = tenants.filter((tenantId) => tenantId !== erased);
     const deletedAt = Date.now();
     const deleted = await api.request("DELETE", "/me", { confirmEmail: DEV_IDENTITY });
     expect(deleted.status).toBe(202);
@@ -1066,8 +1074,8 @@ test.describe("reader on a local Worker", () => {
     expect((await fetch(shared.exportUrl)).status).toBe(404);
     expect(d1RowsIn("filter")).toBe(0);
     expect(d1RowsIn("account_config")).toBe(0);
-    expect(d1RowsIn("tenant_key")).toBe(0);
-    expect(d1RowsIn("tenant_account_config")).toBe(0);
+    expect(tenantsIn("tenant_key")).toEqual(others);
+    expect(tenantsIn("tenant_account_config")).toEqual(others);
 
     const tickedAt = Date.now();
     const tick = await fetch(
@@ -1075,6 +1083,7 @@ test.describe("reader on a local Worker", () => {
     );
     expect(tick.status).toBe(200);
     await new Promise((settle) => setTimeout(settle, QUEUE_SETTLE_MS));
-    expect(schedulerTicksSince(tickedAt)).toEqual([]);
+    const ticked = schedulerTicksSince(tickedAt).map((line) => [line.tenantId, line.outcome]);
+    expect(ticked.sort()).toEqual(others.map((tenantId) => [tenantId, "Ticked"]));
   });
 });

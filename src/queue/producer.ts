@@ -1,5 +1,5 @@
 import type { QueueKind, QueueMessage, QueueProducerOf } from "@remit/data-ports";
-import type { Env } from "../env";
+import type { MailEnv } from "../env";
 import { refuseQuota } from "../error-kind";
 import { currentCorrelationId } from "../log";
 import {
@@ -10,7 +10,7 @@ import {
   type ReaderEvent,
 } from "./routing";
 
-const bindingFor = (env: Env, family: QueueFamily): Queue<QueueEnvelope> => {
+const bindingFor = (env: MailEnv, family: QueueFamily): Queue<QueueEnvelope> => {
   switch (family) {
     case "sync":
       return env.SYNC;
@@ -22,6 +22,8 @@ const bindingFor = (env: Env, family: QueueFamily): Queue<QueueEnvelope> => {
       return env.SMTP_QUEUE;
     case "fanout":
       return env.FANOUT_QUEUE;
+    case "calendar":
+      return env.CALENDAR_QUEUE;
   }
 };
 
@@ -38,11 +40,12 @@ const byFamily = <E extends ReaderEvent>(
 
 export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
   kind: K,
-  env: Env,
+  env: MailEnv,
   tenantId: string,
+  restoreOf: () => string | undefined = () => undefined,
 ): QueueProducerOf<K, QueueMessage<E>> => {
   const stamped = (event: E): QueueEnvelope =>
-    envelopeOf({ tenantId, correlationId: currentCorrelationId() }, event);
+    envelopeOf({ tenantId, correlationId: currentCorrelationId(), restore: restoreOf() }, event);
   return {
     kind,
     send: async (message) => {

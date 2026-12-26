@@ -1,22 +1,46 @@
 import http from "node:http";
 import https from "node:https";
 import {
+  accountDetailOperationsDeleteAccount,
   calendarEventDetailOperationsDeleteCalendarEvent,
   calendarEventOperationsCreateCalendarEvent,
   calendarEventOperationsListCalendarEvents,
   calendarOperationsListCalendars,
+  configOperationsGetConfig,
+  outboxAttachmentOperationsCompleteOutboxAttachment,
+  outboxDetailOperationsMintOutboxAttachment,
+  outboxDetailOperationsUpdateOutboxMessage,
+  outboxOperationsCreateOutboxMessage,
   outboxOperationsListOutboxMessages,
+  sidebarOperationsListSidebar,
   unifiedThreadOperationsListAllThreads,
 } from "@remit/api-http-client";
+import { STYLESHEET_PATH } from "@remit/mcp-server/app";
 import PWA_ASSETS from "../src/pwa-assets.json";
 import { accessHeaders, connect, must, succeeds } from "./dev-api.ts";
-import { CALENDAR, DRAFTS, WEEKLY_SUMMARY } from "./dev-fixtures.ts";
+import {
+  ACCOUNT,
+  CALENDAR,
+  DRAFTS,
+  LABEL,
+  MOVED_FROM_ACCOUNT,
+  WEEKLY_SUMMARY,
+} from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
+import { checkCalendarRefresh } from "./smoke-calendar.ts";
+import { checkJobs } from "./smoke-jobs.ts";
+import { checkLargeMail } from "./smoke-large-mail.ts";
+import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
+import { checkRemovedMailboxCount } from "./smoke-removed-mailboxes.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
-const MCP_SMOKE_SUBJECT = "MCP smoke ";
+const SMOKE_SUBJECT = "MCP smoke ";
+// One mail may carry 25 MiB of files, and a From change holds one file in memory at a time.
+// Not the prefix the smoke cleans up by: a mail that a cut-off check left can't be deleted.
+const LARGE_MAIL_SUBJECT = "Large mail smoke";
+const LARGE_FILE = Buffer.alloc(25 * 1024 * 1024, "smoke\n");
 
 // fetch overwrites Sec-Fetch-Mode with its own mode (cors), so a real
 // navigation goes through node:http. Like redirect: "manual", get never follows.
@@ -87,7 +111,14 @@ for (const [path, mime] of Object.entries(PWA_ASSETS)) {
   );
 }
 
-for (const path of ["/assets/pages.css", "/icons/missing.png", "/content/missing"]) {
+const stylesheet = await fetch(new URL(STYLESHEET_PATH, target.appUrl), { redirect: "manual" });
+check(
+  "the assistant pages load their stylesheet without a sign-in",
+  stylesheet.status === 200 && stylesheet.headers.get("content-type")?.split(";")[0] === "text/css",
+  `GET ${STYLESHEET_PATH} answered ${stylesheet.status} ${stylesheet.headers.get("content-type")}`,
+);
+
+for (const path of ["/assets/missing.css", "/icons/missing.png", "/content/missing"]) {
   const response = await fetch(new URL(path, target.appUrl), { redirect: "manual" });
   check(
     `Access still protects ${path}`,
@@ -131,6 +162,15 @@ check(
   "mcp refuses a call without a bearer",
   mcpChallenge.status === 401 && challenge.includes("resource_metadata"),
   `POST /mcp without a bearer answered ${mcpChallenge.status} with WWW-Authenticate ${JSON.stringify(challenge)}`,
+);
+
+const commandLine = await fetch(new URL("/mcp/api/sidebar", target.appUrl), { redirect: "manual" });
+const commandLineChallenge = commandLine.headers.get("www-authenticate") ?? "";
+check(
+  "the command line reaches its door past Access, and is refused there without a token",
+  commandLine.status === 401 &&
+    commandLineChallenge.includes("/.well-known/oauth-protected-resource/mcp/api"),
+  `GET /mcp/api/sidebar without a token answered ${commandLine.status} with WWW-Authenticate ${JSON.stringify(commandLineChallenge)}`,
 );
 
 let mcpCallId = 0;
@@ -177,6 +217,12 @@ const threads = await must(
   unifiedThreadOperationsListAllThreads({ query: { limit: 25 } }),
 );
 console.log(`  threads ${threads.items?.length ?? 0}`);
+const sidebar = await must("sidebar", sidebarOperationsListSidebar());
+check(
+  "sidebar lists the seeded label",
+  sidebar.items.some((row) => row.kind === "Label" && row.name === LABEL.name),
+  `no label ${LABEL.name} in ${sidebar.items.length} rows`,
+);
 const outbox = await must("outbox list", outboxOperationsListOutboxMessages());
 const subjects = new Set(outbox.items.map((item) => item.subject));
 const missingDrafts = DRAFTS.filter((draft) => !subjects.has(draft.subject));
@@ -186,13 +232,13 @@ check(
   `missing ${missingDrafts.map((d) => d.subject).join(", ")}`,
 );
 
-for (const item of outbox.items.filter((item) => item.subject?.startsWith(MCP_SMOKE_SUBJECT))) {
+for (const item of outbox.items.filter((item) => item.subject?.startsWith(SMOKE_SUBJECT))) {
   await callTool(agentMcp, "delete_outbox_message", { outboxMessageId: item.outboxMessageId });
 }
 const draft = await callTool(agentMcp, "create_outbox_message", {
   accountId: outbox.items[0]?.accountId,
   toAddresses: ["smoke@example.com"],
-  subject: `${MCP_SMOKE_SUBJECT}${process.env.WORKERS_CI_COMMIT_SHA ?? started}`,
+  subject: `${SMOKE_SUBJECT}${process.env.WORKERS_CI_COMMIT_SHA ?? started}`,
   textBody: "Never sent.\n",
 });
 const { outboxMessageId } = draft;
@@ -210,6 +256,71 @@ try {
 } finally {
   await callTool(agentMcp, "delete_outbox_message", { outboxMessageId });
 }
+
+const { accounts } = await must("accounts", configOperationsGetConfig());
+const accountOf = (email: string): string => {
+  const account = accounts.find((item) => item.email === email);
+  if (account !== undefined) return account.accountId;
+  console.error(`account ${email} is missing; run npm run seed:dev`);
+  process.exit(1);
+};
+const movedFrom = accountOf(MOVED_FROM_ACCOUNT.email);
+const large = await must(
+  "create draft with a large file",
+  outboxOperationsCreateOutboxMessage({
+    body: {
+      accountId: movedFrom,
+      toAddresses: ["smoke@example.com"],
+      subject: LARGE_MAIL_SUBJECT,
+      textBody: "Never sent.",
+    },
+  }),
+);
+const reserved = await must(
+  "reserve the large file",
+  outboxDetailOperationsMintOutboxAttachment({
+    path: { outboxMessageId: large.outboxMessageId },
+    body: { filename: "large.txt", contentType: "text/plain", sizeBytes: LARGE_FILE.length },
+  }),
+);
+const uploaded = await fetch(new URL(reserved.uploadUrl, target.appUrl), {
+  method: "PUT",
+  headers: accessHeaders(target),
+  body: LARGE_FILE,
+});
+check("upload the large file", uploaded.status === 204, `PUT answered ${uploaded.status}`);
+await must(
+  "complete the large file",
+  outboxAttachmentOperationsCompleteOutboxAttachment({
+    path: {
+      outboxMessageId: large.outboxMessageId,
+      outboxAttachmentId: reserved.outboxAttachmentId,
+    },
+  }),
+);
+const moved = await must(
+  "change From of the draft",
+  outboxDetailOperationsUpdateOutboxMessage({
+    path: { outboxMessageId: large.outboxMessageId },
+    body: { accountId: accountOf(ACCOUNT.email) },
+  }),
+);
+const kept = await fetch(new URL(moved.attachments[0]?.contentUrl ?? "", target.appUrl), {
+  headers: accessHeaders(target),
+});
+check(
+  "the moved draft keeps its large file",
+  moved.outboxMessageId !== large.outboxMessageId &&
+    kept.status === 200 &&
+    LARGE_FILE.equals(Buffer.from(await kept.arrayBuffer())),
+  `the file at the new id answered ${kept.status}, or holds other bytes`,
+);
+await checkLargeMail(target, moved.outboxMessageId, LARGE_FILE.length);
+await checkJobs(target, movedFrom);
+await succeeds(
+  "remove the account the draft moved from",
+  accountDetailOperationsDeleteAccount({ path: { accountId: movedFrom } }),
+);
 
 const calendars = await must("calendar list", calendarOperationsListCalendars());
 const calendar = calendars.items.find((item) => item.urlSegment === CALENDAR.urlSegment);
@@ -267,5 +378,9 @@ await succeeds(
     query: { calendarId: calendar.calendarId, scope: "All" },
   }),
 );
+
+await checkMailRestore(target, accountOf(ACCOUNT.email));
+await checkCalendarRefresh(target.appUrl);
+await checkRemovedMailboxCount(target);
 
 console.log(`smoke:dev passed in ${Date.now() - started}ms`);

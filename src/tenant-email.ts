@@ -1,4 +1,5 @@
 import { and, eq, ne, notExists, sql } from "drizzle-orm";
+import type { Tenant, VerifiedIdentity } from "./access";
 import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { tenantEmails, tenantKeys } from "./db/schema";
@@ -12,6 +13,7 @@ export const recordTenantEmail = async (
   email: string,
 ): Promise<void> => {
   const normalized = normalizedEmail(email);
+  if ((await emailOfTenant(binding, tenantId)) === normalized) return;
   const db = openAppDb(binding);
   const unenrolled = notExists(
     db.select({ one: sql`1` }).from(tenantEmails).where(eq(tenantEmails.tenantId, tenantId)),
@@ -30,6 +32,33 @@ export const recordTenantEmail = async (
         setWhere: sql`${tenantEmails.email} <> excluded.email`,
       }),
   ]);
+};
+
+export const tenantOf = ({ claimedEmail, ...identity }: VerifiedIdentity): Tenant => ({
+  ...identity,
+  email: claimedEmail ?? identity.tenantId,
+});
+
+/**
+ * Records a verified person in the tenant directory. A service token, or a
+ * person whose assertion names no email, is not recorded: their `email` falls
+ * back to the tenant id, which must never reach the directory.
+ */
+export const recordIdentity = async (
+  binding: D1Database,
+  { claimedEmail, service, tenantId }: VerifiedIdentity,
+): Promise<void> => {
+  if (service || claimedEmail === undefined) return;
+  await recordTenantEmail(binding, tenantId, claimedEmail);
+};
+
+/** Records a verified person first, then returns their tenant. */
+export const enrolTenant = async (
+  binding: D1Database,
+  identity: VerifiedIdentity,
+): Promise<Tenant> => {
+  await recordIdentity(binding, identity);
+  return tenantOf(identity);
 };
 
 export const emailOfTenant = async (

@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import type {
   ClassificationInput,
   ClassificationView,
+  GoogleClientInput,
   OperatorSettingsService,
   TenantClassification,
 } from "../../../src/operator-settings-contract";
@@ -40,7 +41,13 @@ export const tenantClassificationWrites: Array<{
   readonly email: string;
   readonly input: ClassificationInput;
 }> = [];
+export const UNFINISHED = "a bookmark whose restore does not finish";
+export const CUT_OFF = "a bookmark whose restore is cut off";
+export const NO_POINTS = "a time without a point on either side, Z";
+export const mailRestores: Array<{ readonly email: string; readonly bookmark: string }> = [];
+export const mailTenants: string[] = [];
 export const tenantClassificationClears: string[] = [];
+export const googleClients: GoogleClientInput[] = [];
 export const tenantClassifications: TenantClassification[] = [];
 
 const NO_CLASSIFIER: ClassificationView = { state: "None", presets: [] };
@@ -54,8 +61,12 @@ const operatorSettings: OperatorSettingsService = {
   clearClassification: async () => {
     classificationClears.push("cleared");
   },
-  listTenantEmails: async () => tenantClassifications.map(({ email }) => email),
-  hasTenant: async (email) => tenantClassifications.some((tenant) => tenant.email === email),
+  listTenantEmails: async () => [
+    ...tenantClassifications.map(({ email }) => email),
+    ...mailTenants,
+  ],
+  hasTenant: async (email) =>
+    mailTenants.includes(email) || tenantClassifications.some((tenant) => tenant.email === email),
   readTenantClassification: async (email) => {
     const tenant = tenantClassifications.find((candidate) => candidate.email === email);
     if (tenant === undefined) throw new Error(`tenant ${email} was not found`);
@@ -69,6 +80,67 @@ const operatorSettings: OperatorSettingsService = {
     tenantClassificationClears.push(email);
   },
   revokePersonCredentials: async () => {},
+  readGoogleClient: async () => {
+    const [stored] = googleClients;
+    if (stored === undefined) return { state: "None" };
+    const { clientId, services } = stored;
+    return {
+      state: "Configured",
+      clientId,
+      services,
+      updatedAt: Date.UTC(2026, 11, 23, 17, 40),
+      updatedBy: OPERATOR,
+    };
+  },
+  writeGoogleClient: async (input) => {
+    if (input.clientSecret === "") return { ok: false, message: "Enter the client secret." };
+    googleClients.splice(0, 1, input);
+    return { ok: true };
+  },
+  clearGoogleClient: async () => {
+    googleClients.splice(0);
+  },
+  mailPoints: async (_email, time) => {
+    if (!time.endsWith("Z")) return { ok: false, message: "Give a time in UTC." };
+    if (time === NO_POINTS) return { ok: true, now: "now" };
+    return {
+      ok: true,
+      now: "now",
+      before: { bookmark: "before", at: Date.UTC(2026, 0, 31, 14, 0, 40) },
+      after: { bookmark: "after", at: Date.UTC(2026, 0, 31, 14, 2, 40) },
+    };
+  },
+  restoreMail: async (email, bookmark) => {
+    mailRestores.push({ email, bookmark });
+    if (bookmark === "") return { ok: false, armed: false, message: "Give a bookmark." };
+    if (bookmark === UNFINISHED) return { ok: false, armed: true, message: "It can still happen." };
+    if (bookmark === CUT_OFF) throw new Error("the call was cut off");
+    return {
+      ok: true,
+      bookmark,
+      undoBookmark: "undo-bookmark",
+      stoppedMails: 2,
+      newestChange: Date.UTC(2026, 0, 31, 14, 0, 12),
+      migrationsRunAgain: ["a_migration"],
+    };
+  },
+  countRemovedMailboxes: async () => ({
+    expected: 3,
+    counted: 2,
+    missing: 1,
+    steps: [{ step: "app: empty accounts", touched: 4, existing: 0, unknown: 0 }],
+    unfinished: 0,
+    mailsWithoutFolder: 0,
+  }),
+  countUnlistedMails: async () => ({
+    mailboxes: 2,
+    unreachable: 0,
+    folders: [
+      { mailbox: 1, role: "Junk", onServer: 40, listed: 37, unlisted: 3, syncing: false },
+      { mailbox: 2, role: "Other", onServer: 900, listed: 100, unlisted: 800, syncing: true },
+    ],
+    labelFolders: 0,
+  }),
 };
 
 export const testEnv: Env = {

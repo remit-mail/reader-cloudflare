@@ -1,12 +1,17 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { queueFamilyOf } from "../src/queue/routing.ts";
-import { MAIL_SERVER_FAMILIES, PROD, STAGES } from "./stages.mjs";
+import { CALENDAR_FAMILY, queueFamilyOf } from "../src/queue/routing.ts";
+import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, SEND_FAMILY, STAGES } from "./stages.mjs";
 
 const root = join(import.meta.dirname, "..");
 
 export const WRANGLER_CONFIG = join(root, "wrangler.jsonc");
+export const SYNC_WRANGLER_CONFIG = join(root, "wrangler.sync.jsonc");
+export const JOBS_WRANGLER_CONFIG = join(root, "wrangler.jobs.jsonc");
+export const DURABLE_QUEUES_CONFIG = join(root, "e2e", "durable-queues.jsonc");
 export const WRANGLER_DEPLOY_CONFIG = join(root, "wrangler.deploy.jsonc");
+export const SYNC_WRANGLER_DEPLOY_CONFIG = join(root, "wrangler.sync.deploy.jsonc");
+export const JOBS_WRANGLER_DEPLOY_CONFIG = join(root, "wrangler.jobs.deploy.jsonc");
 
 const stripJsonc = (text) => {
   let out = "";
@@ -42,9 +47,103 @@ const stripJsonc = (text) => {
 
 export const readJsonc = (path) => JSON.parse(stripJsonc(readFileSync(path, "utf8")));
 
+const APP_WORKER = "AppWorker";
+const SYNC_WORKER = "SyncWorker";
+const JOBS_WORKER = "JobsWorker";
+
+const isCalendar = ({ queue }) => queueFamilyOf(queue) === CALENDAR_FAMILY;
+
+const reachesMailServer = ({ queue }) => MAIL_SERVER_FAMILIES.includes(queueFamilyOf(queue));
+
+// A queue takes one consumer. The queues of the stage's jobsQueues go to the jobs Worker, and so does
+// the calendar queue, which no other Worker can run. Of the others, the sync, body and mutation queues go to the Worker that mailJobs names, and to no other.
+const consumersOn = (worker, { queues }, { mailJobs, jobsQueues }) => {
+  if (!MAIL_JOBS.includes(mailJobs)) {
+    throw new Error(`unknown mailJobs ${mailJobs}; pick one of ${MAIL_JOBS.join(", ")}`);
+  }
+  const onList = ({ queue }) => jobsQueues.includes(queueFamilyOf(queue));
+  if (worker === JOBS_WORKER) {
+    const listed = queues.consumers.filter(onList);
+    if (listed.length !== jobsQueues.length) {
+      throw new Error(`the jobs Worker can't consume every queue of ${jobsQueues.join(", ")}`);
+    }
+    return [...listed, ...queues.consumers.filter(isCalendar)];
+  }
+  const staysHere = ({ queue }) => mailJobs !== "None" && queueFamilyOf(queue) === SEND_FAMILY;
+  return queues.consumers.filter(
+    (consumer) =>
+      !onList(consumer) &&
+      (mailJobs === worker || !reachesMailServer(consumer) || staysHere(consumer)),
+  );
+};
+
+const writeConfig = (path, config) => writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+
+// Each slot has its own copies, so two runs in one checkout do not share a setting.
+export const e2eConfigsOf = (slot) => ({
+  app: join(root, `wrangler.e2e.${slot}.jsonc`),
+  sync: join(root, `wrangler.sync.e2e.${slot}.jsonc`),
+  jobs: join(root, `wrangler.jobs.e2e.${slot}.jsonc`),
+  queues: join(root, "e2e", `durable-queues.e2e.${slot}.jsonc`),
+});
+
+// The rendered copies carry what a run decides: which Worker runs which jobs,
+// and the vars, because `wrangler dev` gives its --var flags to the first Worker only.
+export const writeWranglerE2e = (configs, vars, settings) => {
+  const render = (worker, base) => ({
+    ...base,
+    env: {
+      e2e: {
+        ...base.env.e2e,
+        vars: { ...base.env.e2e.vars, ...vars },
+        queues: { ...base.env.e2e.queues, consumers: consumersOn(worker, base, settings) },
+      },
+    },
+  });
+  writeConfig(configs.app, render(APP_WORKER, readJsonc(WRANGLER_CONFIG)));
+  writeConfig(configs.sync, render(SYNC_WORKER, readJsonc(SYNC_WRANGLER_CONFIG)));
+  writeConfig(configs.jobs, render(JOBS_WORKER, readJsonc(JOBS_WRANGLER_CONFIG)));
+};
+
+// Takes the four queues out of the rendered copies. e2e/durable-queues.ts stands in
+// for them, and `silentQueue` is one that takes a message and never answers.
+export const writeDurableQueuesE2e = (configs, mailJobs, silentQueue, controlPort) => {
+  const relay = readJsonc(DURABLE_QUEUES_CONFIG);
+  const consumers = readJsonc(WRANGLER_CONFIG).queues.consumers.filter(reachesMailServer);
+  relay.env.e2e.vars = {
+    MAIL_JOBS: mailJobs,
+    PAUSED_QUEUES_URL: `http://127.0.0.1:${controlPort}/queues/paused`,
+    MAX_RETRIES: Object.fromEntries(
+      consumers.map(({ queue, max_retries }) => [queue, max_retries]),
+    ),
+    ...(silentQueue && { SILENT_QUEUE: silentQueue }),
+  };
+  writeConfig(configs.queues, relay);
+  for (const path of [configs.app, configs.sync, configs.jobs]) {
+    const config = readJsonc(path);
+    const { e2e } = config.env;
+    const { producers, consumers } = e2e.queues;
+    e2e.services = [
+      ...(e2e.services ?? []),
+      ...producers.filter(reachesMailServer).map(({ binding, queue }) => ({
+        binding,
+        service: `${relay.name}-e2e`,
+        entrypoint: "DurableQueue",
+        props: { queue },
+      })),
+    ];
+    e2e.queues = {
+      producers: producers.filter((producer) => !reachesMailServer(producer)),
+      consumers: consumers.filter((consumer) => !reachesMailServer(consumer)),
+    };
+    if (path === configs.app) config.main = "e2e/app-worker.ts";
+    writeConfig(path, config);
+  }
+};
+
 const only = (entries, binding, what) => {
   if (entries?.length !== 1 || entries[0].binding !== binding) {
-    throw new Error(`wrangler.jsonc must carry exactly one ${what}, bound as ${binding}`);
+    throw new Error(`a wrangler config must carry exactly one ${what}, bound as ${binding}`);
   }
   return entries[0];
 };
@@ -59,61 +158,40 @@ const capturesLoginMail = (stage) => {
   return captureLoginMail;
 };
 
+const opensDevMaintenance = (stage) => {
+  const { devMaintenance } = STAGES[stage];
+  if (devMaintenance && stage === PROD) {
+    throw new Error("prod has real mail; devMaintenance must stay off for prod");
+  }
+  return devMaintenance;
+};
+
 export const mcpAuthSecretName = (stage) =>
   stage === PROD ? "MCP_AUTH_SECRET" : `${stage.toUpperCase()}_MCP_AUTH_SECRET`;
 
-export const renderWrangler = (base, outputs, config, stage) => {
-  const { mailSync } = STAGES[stage];
-  const captureLoginMail = capturesLoginMail(stage);
-  const { env: _environments, routes: _routes, ...portable } = base;
+// What all three Workers bind to the same resource.
+const renderShared = (base, outputs, config, consumers) => {
   const queueOf = (queue) => {
     const name = outputs.queues[queueFamilyOf(queue)];
-    if (name === undefined) throw new Error(`tofu outputs no queue for ${queue} in wrangler.jsonc`);
+    if (name === undefined) throw new Error(`tofu outputs no queue for ${queue} in ${base.name}`);
     return name;
   };
   const database = only(base.d1_databases, "DB", "D1 database");
   const bucket = only(base.r2_buckets, "MAIL", "R2 bucket");
   const secret = base.secrets_store_secrets?.find(({ binding }) => binding === "MASTER_KEY");
   if (secret === undefined) {
-    throw new Error("wrangler.jsonc must carry a Secrets Store secret bound as MASTER_KEY");
+    throw new Error(`${base.name} must carry a Secrets Store secret bound as MASTER_KEY`);
   }
   const microsoft = outputs.microsoft_oauth;
   const classification = outputs.classification_default;
-  const consumed = (consumer) =>
-    mailSync || !MAIL_SERVER_FAMILIES.includes(queueFamilyOf(consumer.queue));
   return {
-    ...portable,
-    name: outputs.worker_name,
     account_id: config.account_id,
-    triggers: mailSync ? base.triggers : { crons: [] },
-    routes: [{ pattern: outputs.app_hostname, zone_name: config.zone_name, custom_domain: true }],
     vars: {
       ...base.vars,
-      ACCESS_TEAM_DOMAIN: outputs.access_team_domain,
-      ACCESS_AUD: outputs.access_aud,
       PUBLIC_ORIGIN: `https://${outputs.app_hostname}`,
-      LOGIN_ORIGIN: `https://${outputs.login_hostname}`,
-      OPERATOR_EMAILS: config.operator_emails.join(","),
       ...(microsoft && { MSOAUTH_CLIENT_ID: microsoft.client_id }),
       ...(classification && { CLASSIFICATION_DEFAULT_PRESET: classification.preset }),
-      AGENT_TENANT: outputs.agent_client_id,
     },
-    services: [
-      {
-        binding: "LOGIN_OPERATOR",
-        service: outputs.login_worker_name,
-        entrypoint: "LoginOperator",
-      },
-      ...(captureLoginMail
-        ? [
-            {
-              binding: "LOGIN_MAIL",
-              service: outputs.login_worker_name,
-              entrypoint: CAPTURED_MAIL_ENTRYPOINT,
-            },
-          ]
-        : []),
-    ],
     d1_databases: [
       { ...database, database_name: outputs.d1_database_name, database_id: outputs.d1_database_id },
     ],
@@ -123,7 +201,7 @@ export const renderWrangler = (base, outputs, config, stage) => {
         ...producer,
         queue: queueOf(producer.queue),
       })),
-      consumers: base.queues.consumers.filter(consumed).map((consumer) => ({
+      consumers: consumers.map((consumer) => ({
         ...consumer,
         queue: queueOf(consumer.queue),
         ...(consumer.dead_letter_queue && {
@@ -136,11 +214,6 @@ export const renderWrangler = (base, outputs, config, stage) => {
         ...secret,
         store_id: outputs.secrets_store_id,
         secret_name: outputs.master_key_secret_name,
-      },
-      {
-        binding: "MCP_AUTH_SECRET",
-        store_id: outputs.secrets_store_id,
-        secret_name: mcpAuthSecretName(stage),
       },
       ...(microsoft
         ? [
@@ -164,11 +237,121 @@ export const renderWrangler = (base, outputs, config, stage) => {
   };
 };
 
+export const renderWrangler = (base, outputs, config, stage, settings = STAGES[stage]) => {
+  const captureLoginMail = capturesLoginMail(stage);
+  const devMaintenance = opensDevMaintenance(stage);
+  const { env: _environments, routes: _routes, ...portable } = base;
+  const shared = renderShared(base, outputs, config, consumersOn(APP_WORKER, base, settings));
+  return {
+    ...portable,
+    ...shared,
+    name: outputs.worker_name,
+    triggers: settings.mailJobs === "None" ? { crons: [] } : base.triggers,
+    durable_objects: {
+      ...base.durable_objects,
+      code_update_strategy: STAGES[stage].codeUpdate,
+    },
+    routes: [{ pattern: outputs.app_hostname, zone_name: config.zone_name, custom_domain: true }],
+    vars: {
+      ...shared.vars,
+      ACCESS_TEAM_DOMAIN: outputs.access_team_domain,
+      ACCESS_AUD: outputs.access_aud,
+      LOGIN_ORIGIN: `https://${outputs.login_hostname}`,
+      OPERATOR_EMAILS: config.operator_emails.join(","),
+      AGENT_TENANT: outputs.agent_client_id,
+      ...(devMaintenance && { DEV_MAINTENANCE: "on" }),
+    },
+    services: [
+      {
+        binding: "LOGIN_OPERATOR",
+        service: outputs.login_worker_name,
+        entrypoint: "LoginOperator",
+      },
+      ...(captureLoginMail
+        ? [
+            {
+              binding: "LOGIN_MAIL",
+              service: outputs.login_worker_name,
+              entrypoint: CAPTURED_MAIL_ENTRYPOINT,
+            },
+          ]
+        : []),
+    ],
+    secrets_store_secrets: [
+      ...shared.secrets_store_secrets,
+      {
+        binding: "MCP_AUTH_SECRET",
+        store_id: outputs.secrets_store_id,
+        secret_name: mcpAuthSecretName(stage),
+      },
+    ],
+  };
+};
+
+const TENANT_MAIL = "TENANT_MAIL";
+
+const renderBesideApp = (worker, base, outputs, config, settings) => {
+  const { env: _environments, ...portable } = base;
+  return {
+    ...portable,
+    ...renderShared(base, outputs, config, consumersOn(worker, base, settings)),
+    durable_objects: {
+      ...base.durable_objects,
+      bindings: base.durable_objects.bindings.map((binding) =>
+        binding.name === TENANT_MAIL ? { ...binding, script_name: outputs.worker_name } : binding,
+      ),
+    },
+  };
+};
+
+export const renderSyncWrangler = (base, outputs, config, stage, settings = STAGES[stage]) => ({
+  ...renderBesideApp(SYNC_WORKER, base, outputs, config, settings),
+  name: `${outputs.worker_name}-sync`,
+});
+
+export const renderJobsWrangler = (base, outputs, config, stage, settings = STAGES[stage]) => {
+  const name = `${outputs.worker_name}-jobs`;
+  return {
+    ...renderBesideApp(JOBS_WORKER, base, outputs, config, settings),
+    name,
+    services: [{ ...only(base.services, "SELF", "service"), service: name }],
+    // An account holds one Workflow of a name, so each stage has its own.
+    workflows: [
+      {
+        ...only(base.workflows, "CALENDAR_JOBS", "Workflow"),
+        name: `${outputs.worker_name}-calendar-jobs`,
+      },
+    ],
+  };
+};
+
 export const writeWranglerDeploy = (outputs, config, stage) => {
   const rendered = renderWrangler(readJsonc(WRANGLER_CONFIG), outputs, config, stage);
-  writeFileSync(WRANGLER_DEPLOY_CONFIG, `${JSON.stringify(rendered, null, 2)}\n`);
+  writeConfig(WRANGLER_DEPLOY_CONFIG, rendered);
   return rendered;
 };
+
+export const writeSyncWranglerDeploy = (outputs, config, stage) => {
+  const rendered = renderSyncWrangler(readJsonc(SYNC_WRANGLER_CONFIG), outputs, config, stage);
+  writeConfig(SYNC_WRANGLER_DEPLOY_CONFIG, rendered);
+  return rendered;
+};
+
+export const writeJobsWranglerDeploy = (outputs, config, stage) => {
+  const rendered = renderJobsWrangler(readJsonc(JOBS_WRANGLER_CONFIG), outputs, config, stage);
+  writeConfig(JOBS_WRANGLER_DEPLOY_CONFIG, rendered);
+  return rendered;
+};
+
+// Cloudflare refuses a binding to a Worker or a class that doesn't exist yet, so the very first
+// deploy of the jobs Worker leaves out the ones to itself and to the mail object, and the consumers.
+export const writeFirstJobsWranglerDeploy = ({
+  services: _self,
+  durable_objects: _mail,
+  queues,
+  ...rendered
+}) =>
+  writeConfig(JOBS_WRANGLER_DEPLOY_CONFIG, { ...rendered, queues: { ...queues, consumers: [] } });
 
 export const LOGIN_WRANGLER_CONFIG = join(root, "packages", "login", "wrangler.jsonc");
 export const LOGIN_WRANGLER_DEPLOY_CONFIG = join(
@@ -238,6 +421,6 @@ export const renderLoginWrangler = (base, outputs, config, stage) => {
 
 export const writeLoginWranglerDeploy = (outputs, config, stage) => {
   const rendered = renderLoginWrangler(readJsonc(LOGIN_WRANGLER_CONFIG), outputs, config, stage);
-  writeFileSync(LOGIN_WRANGLER_DEPLOY_CONFIG, `${JSON.stringify(rendered, null, 2)}\n`);
+  writeConfig(LOGIN_WRANGLER_DEPLOY_CONFIG, rendered);
   return rendered;
 };

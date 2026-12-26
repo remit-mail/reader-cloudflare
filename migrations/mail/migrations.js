@@ -24,6 +24,15 @@ import m0022 from "./20261114123911_spam_verdict_decided_by/migration.sql";
 import m0023 from "./20261115150000_rebuild_cursor_of_underindexed_folders/migration.sql";
 import m0024 from "./20261115153343_organize_job_continuation/migration.sql";
 import m0025 from "./20261121021322_mailbox_status_refused/migration.sql";
+import m0026 from "./20261222091145_junk_rescue/migration.sql";
+import m0027 from "./20261222095259_message_by_pending_placement/migration.sql";
+import m0028 from "./20261222095309_reseed_applied_uid_cursor/migration.sql";
+import m0029 from "./20261222192045_date_ordered_search/migration.sql";
+import m0030 from "./20261222201500_thread_message_unread_by_mailbox/migration.sql";
+import m0031 from "./20261222212445_message_content_hash/migration.sql";
+import m0032 from "./20261223215211_outbox_queued_without_job/migration.sql";
+import m0033 from "./20261223220227_outbox_missing_original/migration.sql";
+import m0034 from "./20261224134521_outbox_draft_key/migration.sql";
 
 export default {
   migrations: {
@@ -53,5 +62,14 @@ export default {
     "20261115150000_rebuild_cursor_of_underindexed_folders": m0023,
     "20261115153343_organize_job_continuation": m0024,
     "20261121021322_mailbox_status_refused": m0025,
+    "20261222091145_junk_rescue": m0026,
+    "20261222095259_message_by_pending_placement": m0027,
+    "20261222095309_reseed_applied_uid_cursor": m0028,
+    "20261222192045_date_ordered_search": m0029,
+    "20261222201500_thread_message_unread_by_mailbox": m0030,
+    "20261222212445_message_content_hash": m0031,
+    "20261223215211_outbox_queued_without_job": m0032,
+    "20261223220227_outbox_missing_original": m0033,
+    "20261224134521_outbox_draft_key": m0034,
   },
 };

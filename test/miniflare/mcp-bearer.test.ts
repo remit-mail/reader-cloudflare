@@ -1,17 +1,22 @@
-import { createExecutionContext } from "cloudflare:test";
+import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
+import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MCP_SCOPES } from "@remit/mcp-server/app";
-import { describe, expect, it } from "vitest";
-import { requireTenant } from "../../src/access";
+import { deviceLogin, MCP_OPERATOR_SCOPE, MCP_SCOPES } from "@remit/mcp-server/app";
+import { describe, expect, it, vi } from "vitest";
+import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
+import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import { mcpAuth } from "../../src/mcp/auth";
 import { serveMcpMachine } from "../../src/mcp/route";
 import { verifyMcpBearer } from "../../src/mcp/verify";
 import { OperatorSettings } from "../../src/operator-settings";
 import { tenantOfFeedToken } from "../../src/tenant-directory";
-import { tenantOfEmail } from "../../src/tenant-email";
+import { enrolTenant, tenantOfEmail } from "../../src/tenant-email";
+import { toolCall } from "../fixtures/mcp-tool-call";
+import { login } from "../fixtures/operator-worker";
+import { press } from "../fixtures/sign-in";
 
 const ORIGIN = "http://localhost";
 const OWNER = "owner@remit.test";
@@ -44,7 +49,7 @@ const json = async (response: Response): Promise<Record<string, unknown>> => {
   return response.json();
 };
 
-const issueBearer = async (env: Env) => {
+const issueBearer = async (env: Env, scopes: readonly string[] = MCP_SCOPES) => {
   const { auth, routes } = await mcpAuth(env);
   const browser = new Headers({ "x-dev-identity": OWNER });
 
@@ -75,7 +80,7 @@ const issueBearer = async (env: Env) => {
         response_type: "code",
         client_id: clientId,
         redirect_uri: REDIRECT_URI,
-        scope: MCP_SCOPES.join(" "),
+        scope: scopes.join(" "),
         state: "state",
         code_challenge: challenge,
         code_challenge_method: "S256",
@@ -86,14 +91,17 @@ const issueBearer = async (env: Env) => {
   const consentUrl = new URL(authorize.headers.get("location") ?? "", ORIGIN);
   expect(consentUrl.pathname, await authorize.text()).toBe("/consent");
 
-  const consented = await json(
-    await routes.consent(browser, {
-      accept: true,
-      oauth_query: consentUrl.search.slice(1),
-      scope: consentUrl.searchParams.get("scope") ?? "",
+  const consentPage = await worker.fetch(new Request(consentUrl, { headers: browser }), env);
+  const allowed = await worker.fetch(
+    new Request(consentUrl, {
+      method: "POST",
+      headers: { "x-dev-identity": OWNER, origin: ORIGIN },
+      body: await press(consentPage, "Allow"),
     }),
+    env,
   );
-  const code = new URL(String(consented.url)).searchParams.get("code") ?? "";
+  expect(allowed.status, await allowed.text()).toBe(302);
+  const code = new URL(allowed.headers.get("location") ?? "").searchParams.get("code") ?? "";
 
   const token = await json(
     await routes.handle(
@@ -201,9 +209,12 @@ describe("MCP connector token", () => {
     expect((await verifyMcpBearer(bearer, auth, env)).ok).toBe(false);
     for (const count of await credentialCounts()) expect(count).toBeGreaterThan(0);
 
-    expect(
-      await requireTenant(new Request(ORIGIN, { headers: { "x-dev-identity": OWNER } }), env),
-    ).toMatchObject({ ok: true, tenant: { tenantId } });
+    const signedIn = await verifyAccessIdentity(
+      new Request(ORIGIN, { headers: { "x-dev-identity": OWNER } }),
+      env,
+    );
+    if (!signedIn.ok) throw new Error(signedIn.reason);
+    expect(await enrolTenant(db, signedIn.identity)).toMatchObject({ tenantId });
 
     expect(await tenantOfEmail(db, OWNER)).toBe(tenantId);
     expect((await verifyMcpBearer(bearer, auth, env)).ok).toBe(false);
@@ -212,10 +223,125 @@ describe("MCP connector token", () => {
   });
 });
 
+describe("MCP tools that call the API", () => {
+  it("reach it from the calendar tools and the operator tools", async () => {
+    const { TENANT_MAIL } = testEnv as unknown as Env;
+    const env: Env = { ...workerEnv(), TENANT_MAIL };
+    env.LOGIN_OPERATOR.isOperator = async () => true;
+    const { auth, bearer } = await issueBearer(env, [...MCP_SCOPES, MCP_OPERATOR_SCOPE]);
+    const verified = await verifyMcpBearer(bearer, auth, env);
+    if (!verified.ok) throw new Error(verified.reason);
+    const { tenantId, accountConfigId } = verified.tenant;
+    await runInDurableObject(TENANT_MAIL.get(TENANT_MAIL.idFromName(tenantId)), async (object) => {
+      const { mail } = object as unknown as { mail: TenantRepositories };
+      // Connecting the first mailbox creates this row, which person settings need.
+      await ensureAccountConfig(mail.accountConfig, accountConfigId);
+    });
+
+    const callTool = async (name: string, args: Record<string, unknown> = {}) => {
+      const { result } = (await json(
+        await worker.fetch(toolCall(name, args, { authorization: `Bearer ${bearer}` }), env),
+      )) as { result: { isError?: boolean; content: { text: string }[] } };
+      const text = result.content[0]?.text ?? "";
+      expect(result.isError, `${name}: ${text}`).toBeFalsy();
+      return JSON.parse(text);
+    };
+
+    const { calendarId } = await callTool("create_calendar", {
+      displayName: "Work",
+      urlSegment: "work",
+    });
+    expect((await callTool("list_calendars")).items).toContainEqual(
+      expect.objectContaining({ calendarId, displayName: "Work" }),
+    );
+    expect(await callTool("get_classification_default")).toMatchObject({ source: "Config" });
+    expect(
+      await callTool("get_tenant_settings", { userId: "login-id-of-the-owner" }),
+    ).toHaveProperty("classification");
+  });
+
+  it("record an operator's write under the address Cloudflare gave", async () => {
+    const { TENANT_MAIL } = testEnv as unknown as Env;
+    const writeAudit = vi.spyOn(login, "writeAudit");
+    await TENANT_MAIL.get(TENANT_MAIL.idFromName("operator")).mcp(
+      toolCall(
+        "clear_classification_default",
+        {},
+        {
+          "cf-connecting-ip": "192.0.2.1",
+          "x-remit-client-ip": "198.51.100.1",
+        },
+      ),
+      { userId: "operator", scopes: [MCP_OPERATOR_SCOPE] },
+      "operator@remit.test",
+      true,
+      "operator-write",
+    );
+    expect(writeAudit.mock.calls).toEqual([
+      [expect.objectContaining({ event: "ClassificationCleared", address: "192.0.2.1" })],
+    ]);
+  });
+});
+
+describe("MCP device login", () => {
+  it("gives a working token to the person Access names, once they approve the code from this origin", async () => {
+    const env = workerEnv();
+    // Registrations are limited per address, and the other tests here have none.
+    const send = (request: Request) => {
+      request.headers.set("cf-connecting-ip", "192.0.2.2");
+      return worker.fetch(request, env);
+    };
+    const page = (path: string, init: RequestInit = {}) =>
+      send(
+        new Request(new URL(path, ORIGIN), {
+          ...init,
+          headers: { "x-dev-identity": OWNER, ...init.headers },
+        }),
+      );
+    let link = "";
+    const login = await deviceLogin(ORIGIN, {
+      fetch: (input, init) => send(new Request(input, init)),
+      print: (line) => {
+        link = /go straight to (\S+)/.exec(line)?.[1] ?? link;
+      },
+      // The command line waits here before it asks for the token; the person approves now.
+      sleep: async () => {
+        const body = await press(await page(link), "Approve");
+        const userCode = new URL(link).searchParams.get("user_code") ?? "";
+        const foreign = await page("/auth/device/approve", {
+          method: "POST",
+          headers: {
+            cookie: "CF_Authorization=access-session",
+            "content-type": "application/json",
+            origin: "https://evil.example",
+          },
+          body: JSON.stringify({ userCode }),
+        });
+        expect(foreign.status).toBe(403);
+        const approved = await page("/device", {
+          method: "POST",
+          headers: { origin: ORIGIN },
+          body,
+        });
+        expect(approved.status, await approved.text()).toBe(200);
+      },
+    });
+    if (!login.ok) throw new Error(`${login.error} ${login.description}`);
+
+    const { auth } = await mcpAuth(env);
+    expect(await verifyMcpBearer(login.accessToken, auth, env)).toMatchObject({
+      ok: true,
+      tenant: { email: OWNER },
+    });
+  });
+});
+
 describe("MCP page form posts", () => {
   it("disconnects an app only on a post from this origin or with no Origin", async () => {
     const env = workerEnv();
     const db = env.DB;
+    // The page lists every connected app, and the other tests here leave theirs.
+    await db.prepare("DELETE FROM mcp_oauth_consent").run();
     const { clientId } = await issueBearer(env);
     const grant = await db
       .prepare("SELECT * FROM mcp_oauth_consent WHERE client_id = ?")
@@ -230,12 +356,17 @@ describe("MCP page form posts", () => {
         )
         .bind(...Object.values(grant))
         .run();
+    const apps = await worker.fetch(
+      new Request(`${ORIGIN}/apps`, { headers: { "x-dev-identity": OWNER } }),
+      env,
+    );
+    const body = await press(apps, "Disconnect");
     const disconnect = async (headers: Record<string, string>) => {
       const response = await worker.fetch(
         new Request(`${ORIGIN}/apps`, {
           method: "POST",
           headers: { "x-dev-identity": OWNER, ...headers },
-          body: new URLSearchParams({ client_id: clientId }),
+          body,
         }),
         env,
       );
@@ -268,38 +399,16 @@ describe("MCP page form posts", () => {
 describe("MCP auth form posts", () => {
   it("keeps Better Auth refusing a cookie-bearing post from another origin", async () => {
     const env = workerEnv();
-    const db = env.DB;
-    const { auth, bearer, clientId } = await issueBearer(env);
-    const verified = await verifyMcpBearer(bearer, auth, env);
-    if (!verified.ok) throw new Error(verified.reason);
-    await db
-      .prepare(
-        "INSERT INTO mcp_device_code (id, device_code, user_code, user_id, expires_at, status) VALUES (?, ?, ?, ?, ?, 'pending')",
-      )
-      .bind(
-        "origin-device",
-        "origin-device-code",
-        "ORIGINCODE",
-        verified.tenant.tenantId,
-        Date.now() + 60_000,
-      )
-      .run();
-    const state = async () => ({
-      device: (
-        await db
-          .prepare("SELECT status FROM mcp_device_code WHERE id = 'origin-device'")
-          .first<{ status: string }>()
-      )?.status,
-      consents: (
-        await db
-          .prepare("SELECT COUNT(*) AS count FROM mcp_oauth_consent WHERE client_id = ?")
+    const { clientId } = await issueBearer(env);
+    const consents = async () =>
+      (
+        await env.DB.prepare("SELECT COUNT(*) AS count FROM mcp_oauth_consent WHERE client_id = ?")
           .bind(clientId)
           .first<{ count: number }>()
-      )?.count,
-    });
-    const post = (path: string, body: unknown, origin: string) =>
+      )?.count;
+    const revoke = (origin: string) =>
       worker.fetch(
-        new Request(`${ORIGIN}${path}`, {
+        new Request(`${ORIGIN}/auth/mcp/revoke-client`, {
           method: "POST",
           headers: {
             "x-dev-identity": OWNER,
@@ -307,23 +416,15 @@ describe("MCP auth form posts", () => {
             "content-type": "application/json",
             origin,
           },
-          body: JSON.stringify(body),
+          body: JSON.stringify({ client_id: clientId }),
         }),
         env,
       );
-    const approve = (origin: string) =>
-      post("/auth/device/approve", { userCode: "ORIGINCODE" }, origin);
-    const revoke = (origin: string) =>
-      post("/auth/mcp/revoke-client", { client_id: clientId }, origin);
 
-    expect((await approve("https://evil.example")).status).toBe(403);
     expect((await revoke("https://evil.example")).status).toBe(403);
-    expect(await state()).toEqual({ device: "pending", consents: 1 });
+    expect(await consents()).toBe(1);
 
-    // Approval reads only Better Auth's own session cookie, so from this origin it
-    // passes the origin check and stops at the session check.
-    expect((await approve(ORIGIN)).status).toBe(401);
     expect((await revoke(ORIGIN)).status).toBe(200);
-    expect(await state()).toEqual({ device: "pending", consents: 0 });
+    expect(await consents()).toBe(0);
   });
 });

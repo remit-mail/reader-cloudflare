@@ -1,4 +1,5 @@
 import { type BrowserContext, expect, test } from "@playwright/test";
+import type { RemitImapSidebarFolderRow } from "@remit/api-http-client";
 
 const partitionKey = "upgrade-tenant";
 const subject = "Mail across an app upgrade";
@@ -29,6 +30,27 @@ const row = {
   muted: false,
   spamVerdict: { state: "NotChecked" },
   spamCleared: false,
+};
+
+const folder: RemitImapSidebarFolderRow = {
+  kind: "Folder",
+  accountId: row.accountId,
+  mailboxId: row.mailboxId,
+  namespaceType: "personal",
+  namespacePrefix: "",
+  hierarchyDelimiter: "/",
+  fullPath: "INBOX",
+  messageCount: 1,
+  unseenCount: 0,
+  deletedCount: 0,
+  lastSyncUid: 1,
+  highWaterMarkUid: 1,
+  lastMessageSyncAt: row.sentDate,
+  syncStatus: "synced",
+  syncFailureReason: "",
+  statusRefused: false,
+  createdAt: row.sentDate,
+  updatedAt: row.sentDate,
 };
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -92,20 +114,9 @@ const serveFixtures = async (context: BrowserContext, state: Fixtures) => {
         buildCommit: state.buildCommit,
       });
     }
-    if (url.pathname.endsWith("/mailboxes"))
-      return json({
-        items: [
-          {
-            accountId: row.accountId,
-            mailboxId: row.mailboxId,
-            fullPath: "INBOX",
-            hierarchyDelimiter: "/",
-            messageCount: 1,
-            unseenCount: 0,
-            syncStatus: "synced",
-          },
-        ],
-      });
+    // Builds before @remit/web-client 0.0.380 list folders per account.
+    if (url.pathname === "/api/sidebar" || url.pathname.endsWith("/mailboxes"))
+      return json({ items: [folder] });
     if (url.pathname === "/api/messages/message1")
       return json({
         message: { ...row, uid: 1, internalDate: row.sentDate },

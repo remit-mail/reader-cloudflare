@@ -157,13 +157,12 @@ test.beforeAll(async () => {
 });
 
 test("the mail shell has no offline storage bar", async ({ page }) => {
-  await page.goto("/mail/brief");
+  await page.goto("/mail/inbox");
   await shellReady(page);
   await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
   for (const text of [
-    "Downloaded mail",
+    "Storage used by this app",
     "Session verified",
-    "MiB used",
     "Storage may be removed",
     "Keep downloads on this device",
   ]) {
@@ -390,7 +389,7 @@ test("cold offline launch keeps downloaded mail after the Access cookie expires,
     ]);
     let page = await context.newPage();
     await downloaded(page);
-    await page.goto("/mail/brief");
+    await page.goto("/mail/inbox");
     await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
     await context.clearCookies();
     await context.close();
@@ -399,7 +398,7 @@ test("cold offline launch keeps downloaded mail after the Access cookie expires,
     await page.goto(`/downloads/${messageId}`);
     await readBody(page);
     // Return to the remembered list while still offline, before recovery starts.
-    await page.goto("/mail/brief");
+    await page.goto("/mail/inbox");
     await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
     // Local Wrangler has no Access edge: simulate its expired-cookie redirect.
     await context.route("**/api/session", (route) =>
@@ -467,7 +466,7 @@ test("offline logout purges downloads before the sign-out navigation", async ({
   const observer = await context.newPage();
   await observer.goto("/downloads");
   await shellReady(observer);
-  await page.goto("/mail/brief");
+  await page.goto("/mail/inbox");
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await context.setOffline(true);
   // Inspect from another tab: evaluating the navigating page while its request
@@ -509,7 +508,7 @@ test("mail that mentions Cloudflare Access renders and downloads", async ({ page
 });
 
 test("the Chromium install button consumes the browser's PWA prompt", async ({ page }) => {
-  await page.goto("/mail/brief");
+  await page.goto("/mail/inbox");
   await shellReady(page);
   await page.evaluate(() => {
     const event = new Event("beforeinstallprompt", { cancelable: true });

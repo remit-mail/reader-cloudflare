@@ -2,16 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootstrapOperators } from "../src/bootstrap";
 import { mailerOf } from "../src/capture";
 import { configOf } from "../src/config";
+import { countMessage } from "../src/routes/admin";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
+  CUT_OFF,
   call,
   classificationClears,
   classificationWrites,
   createUser,
   fromAddress,
+  googleClients,
   mailDeps,
+  mailRestores,
   mailsTo,
+  mailTenants,
+  NO_POINTS,
   OPERATOR,
   OTHER_OPERATOR,
   type SignedIn,
@@ -22,6 +28,7 @@ import {
   tenantClassificationWrites,
   testEnv,
   totpCode,
+  UNFINISHED,
   uniqueEmail,
 } from "./helpers";
 
@@ -423,6 +430,214 @@ describe("admin step-up", () => {
     } finally {
       tenantClassifications.splice(0);
     }
+  });
+
+  it("finds the points of a person or of the operator, only on a fresh proof", async () => {
+    mailTenants.push(alice, OPERATOR);
+    try {
+      const find = async (email: string, at: number, time: string, proof?: string) => {
+        vi.setSystemTime(at * STEP_MS + 10_000);
+        const adminChallengeId = await openTotpChallenge(operator, "FindMailPoints", email);
+        return call("/app/admin/action", {
+          cookie: operator.cookie,
+          body: {
+            adminChallengeId,
+            action: "FindMailPoints",
+            targetEmail: email,
+            totpCode: proof ?? (await totpCode(at)),
+            time,
+          },
+        });
+      };
+      const found = await find(alice, step, "2026-01-31T14:02:00Z");
+      expect(found.status).toBe(200);
+      expect(await found.json()).toEqual({
+        message: expect.stringContaining("Choose one"),
+        points: [
+          { label: "Last point before: 2026-01-31 14:00:40 UTC", bookmark: "before" },
+          { label: "First point after: 2026-01-31 14:02:40 UTC", bookmark: "after" },
+          { label: "The mail as it is now", bookmark: "now" },
+        ],
+      });
+      const alone = await find(OPERATOR, step + 1, NO_POINTS);
+      expect(await alone.json()).toEqual({
+        message: expect.stringMatching(/no point before[\s\S]*no point after/),
+        points: [{ label: "The mail as it is now", bookmark: "now" }],
+      });
+      expect((await find(alice, step + 2, "yesterday")).status).toBe(400);
+      expect((await find(alice, step + 3, NO_POINTS, await totpCode(step))).status).toBe(403);
+      expect((await find(bob, step + 4, NO_POINTS)).status).toBe(404);
+      expect((await challenge(operator, "FindMailPoints", OTHER_OPERATOR)).status).toBe(403);
+    } finally {
+      mailTenants.splice(0);
+    }
+  });
+
+  it("puts back the mail of a person or of the operator, not of another operator", async () => {
+    await createUser(OTHER_OPERATOR, { totp: true });
+    mailTenants.push(alice, OPERATOR, OTHER_OPERATOR);
+    try {
+      const page = await (await call("/admin", { cookie: operator.cookie })).text();
+      expect(page).toContain(`<option value="${alice}">`);
+      expect(page).toContain(`<option value="${OPERATOR}">`);
+      expect(page).not.toContain(`<option value="${OTHER_OPERATOR}">`);
+
+      const restores = mailRestores.length;
+      const restore = async (email: string, at: number, bookmark?: string, proof?: string) => {
+        vi.setSystemTime(at * STEP_MS + 10_000);
+        const adminChallengeId = await openTotpChallenge(operator, "RestoreMail", email);
+        return call("/app/admin/action", {
+          cookie: operator.cookie,
+          body: {
+            adminChallengeId,
+            action: "RestoreMail",
+            targetEmail: email,
+            totpCode: proof ?? (await totpCode(at)),
+            bookmark,
+          },
+        });
+      };
+      const bookmark = "the-bookmark-of-a-point";
+      const done = await restore(alice, step, bookmark);
+      expect(done.status).toBe(200);
+      expect(((await done.json()) as { message: string }).message).toContain("undo-bookmark");
+      expect((await restore(OPERATOR, step + 1, bookmark)).status).toBe(200);
+      expect(mailRestores.slice(restores)).toEqual([
+        { email: alice, bookmark },
+        { email: OPERATOR, bookmark },
+      ]);
+
+      expect((await restore(alice, step + 2, bookmark, await totpCode(step + 1))).status).toBe(403);
+      expect((await challenge(operator, "RestoreMail", OTHER_OPERATOR)).status).toBe(403);
+      expect(mailRestores).toHaveLength(restores + 2);
+      expect((await restore(alice, step + 3)).status).toBe(400);
+      expect((await restore(bob, step + 4, bookmark)).status).toBe(404);
+      expect((await restore(alice, step + 5, UNFINISHED)).status).toBe(502);
+      await expect(restore(alice, step + 6, CUT_OFF)).rejects.toThrow("cut off");
+      const audited = (email: string, outcome: string) =>
+        count(
+          "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND email = ? AND event = 'MailRestored' AND outcome = ?",
+          OPERATOR,
+          email,
+          outcome,
+        );
+      // One line for each restore that was started, and one more for the bookmark that was refused.
+      expect(await audited(alice, "Succeeded")).toBe(4);
+      expect(await audited(alice, "Refused")).toBe(1);
+      expect(await audited(OTHER_OPERATOR, "Refused")).toBe(1);
+    } finally {
+      mailTenants.splice(0);
+    }
+  });
+
+  it("counts removed mailboxes only on a fresh proof, and says when somebody is missing", async () => {
+    expect((await challenge(operator, "CountRemovedMailboxes", alice)).status).toBe(403);
+    const id = await openTotpChallenge(operator, "CountRemovedMailboxes", OPERATOR);
+    const wrong = (await totpCode(step)) === "000000" ? "111111" : "000000";
+    const unproven = await act(operator, id, "CountRemovedMailboxes", OPERATOR, wrong);
+    expect(unproven.status).toBe(403);
+
+    const again = await openTotpChallenge(operator, "CountRemovedMailboxes", OPERATOR);
+    const counted = await act(
+      operator,
+      again,
+      "CountRemovedMailboxes",
+      OPERATOR,
+      await totpCode(step),
+    );
+    expect(counted.status).toBe(200);
+    const { message } = (await counted.json()) as { message: string };
+    expect(message).toContain("Stop here");
+    expect(message).toContain("People: 3, counted: 2, missing: 1.");
+    expect(message).toContain("app: empty accounts: 4");
+  });
+
+  it("counts unlisted mails on its own proof, and keeps a folder that still syncs out of the total", async () => {
+    const id = await openTotpChallenge(operator, "CountUnlistedMails", OPERATOR);
+    const counted = await act(operator, id, "CountUnlistedMails", OPERATOR, await totpCode(step));
+    expect(counted.status).toBe(200);
+    const { message } = (await counted.json()) as { message: string };
+    expect(message).toContain("that Remit doesn't list: at least 3.");
+    expect(message).toContain("Mailbox 1, Junk: 3 not listed, of 40 on the mail server.");
+    expect(message).toContain("Mailbox 2, Other: 800 not listed");
+  });
+
+  it("takes the Google client only on a fresh proof, and never shows or logs its secret", async () => {
+    const written = (["log", "info", "warn", "error"] as const).map((level) =>
+      vi.spyOn(console, level),
+    );
+    const googleClient = {
+      clientId: "example.apps.googleusercontent.com",
+      clientSecret: "the-secret-of-the-google-client",
+      services: ["Calendar", "Mail"],
+    };
+    const save = async (at: number, body: object, proof?: string) => {
+      vi.setSystemTime(at * STEP_MS + 10_000);
+      const adminChallengeId = await openTotpChallenge(operator, "SetGoogleClient", OPERATOR);
+      return call("/app/admin/action", {
+        cookie: operator.cookie,
+        body: {
+          adminChallengeId,
+          action: "SetGoogleClient",
+          targetEmail: OPERATOR,
+          totpCode: proof ?? (await totpCode(at)),
+          googleClient: body,
+        },
+      });
+    };
+    const audited = (event: string, outcome: string) =>
+      count(
+        "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND event = ? AND outcome = ? AND at >= ?",
+        OPERATOR,
+        event,
+        outcome,
+        step * STEP_MS,
+      );
+    try {
+      expect((await challenge(operator, "SetGoogleClient", alice)).status).toBe(403);
+      const wrong = (await totpCode(step)) === "000000" ? "111111" : "000000";
+      const unproven = await save(step, googleClient, wrong);
+      expect(unproven.status).toBe(403);
+      expect(googleClients).toEqual([]);
+
+      expect((await save(step, { ...googleClient, clientSecret: "" })).status).toBe(400);
+      const saved = await save(step + 1, googleClient);
+      expect(saved.status).toBe(200);
+      expect(googleClients).toEqual([googleClient]);
+      expect(await audited("GoogleClientSet", "Succeeded")).toBe(1);
+
+      const page = await (await call("/admin", { cookie: operator.cookie })).text();
+      expect(page).toContain(googleClient.clientId);
+      expect(page).toContain("on 23 December 2026 at 17:40 UTC");
+      const audit = await (await call("/admin/audit?days=1", { cookie: operator.cookie })).text();
+      const lines = JSON.stringify(written.map((spy) => spy.mock.calls));
+      for (const seen of [await unproven.text(), await saved.text(), page, audit, lines]) {
+        expect(seen).not.toContain(googleClient.clientSecret);
+      }
+
+      vi.setSystemTime((step + 2) * STEP_MS + 10_000);
+      const id = await openTotpChallenge(operator, "ClearGoogleClient", OPERATOR);
+      const code = await totpCode(step + 2);
+      expect((await act(operator, id, "ClearGoogleClient", OPERATOR, code)).status).toBe(200);
+      expect(googleClients).toEqual([]);
+      expect(await audited("GoogleClientCleared", "Succeeded")).toBe(1);
+    } finally {
+      googleClients.splice(0);
+      for (const spy of written) spy.mockRestore();
+    }
+  });
+
+  it("says how many mails have no folder, and lets the clean-up go on", () => {
+    const message = countMessage({
+      expected: 1,
+      counted: 1,
+      missing: 0,
+      steps: [],
+      unfinished: 0,
+      mailsWithoutFolder: 7,
+    });
+    expect(message).toContain("Nothing in this count belongs to a mailbox that still exists.");
+    expect(message).toContain("Not part of this clean-up: 7 stored mails have no folder any more.");
   });
 
   it("revokes a pending invite so it neither redeems nor renews", async () => {

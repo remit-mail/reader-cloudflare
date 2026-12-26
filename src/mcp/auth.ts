@@ -5,14 +5,13 @@ import {
   type McpIdentity,
   mcpDatabase,
 } from "@remit/mcp-server/app";
-import { requireTenant } from "../access";
+import { verifyAccessIdentity } from "../access";
 import { openAppDb } from "../db/client";
 import { mcpAccount, mcpUser } from "../db/schema";
 import type { Env } from "../env";
+import { CONNECTING_IP_HEADER } from "../http";
 import { log } from "../log";
-import { isTenantDisabled, isTenantOperator } from "../tenant-email";
-
-const CONNECTING_IP_HEADER = "cf-connecting-ip";
+import { enrolTenant, isTenantDisabled, isTenantOperator } from "../tenant-email";
 
 export const withConnectingIp = (request: Request): Request => {
   const headers = new Headers(request.headers);
@@ -28,8 +27,11 @@ const accessIdentity = (env: Env, origin: string): McpIdentity => ({
   audit: async (record) => log.info("mcp identity audit", { event: "mcp.audit", ...record }),
   browser: {
     subjectOf: async (headers) => {
-      const result = await requireTenant(new Request(origin, { headers }), env);
-      return result.ok ? { id: result.tenant.tenantId } : undefined;
+      const result = await verifyAccessIdentity(new Request(origin, { headers }), env);
+      if (!result.ok) return undefined;
+      // The disabled check that follows refuses anyone the directory does not hold.
+      const tenant = await enrolTenant(env.DB, result.identity);
+      return { id: tenant.tenantId };
     },
   },
 });

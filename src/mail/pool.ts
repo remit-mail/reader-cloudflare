@@ -51,3 +51,24 @@ export const meteredPool = (
     },
   };
 };
+
+// A connection answers for the folder it has open with what the server said when it
+// opened it. Jobs run over another connection, so when a folder's UIDVALIDITY changes
+// this one never hears of it, and the next read would mark the repaired folder invalid
+// again. Closing the folder makes every read ask the server.
+export const readingPool = (connect: ConnectImap): ConnectionPool => {
+  const pool = createConnectionPool({ size: 1, overflow: "Wait" }, connect);
+  return {
+    borrow: (account, credentials) => {
+      const { getConnection, release } = pool.borrow(account, credentials);
+      return {
+        getConnection: async () => {
+          const connection = await getConnection();
+          await connection.closeBox();
+          return connection;
+        },
+        release,
+      };
+    },
+  };
+};

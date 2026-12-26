@@ -1,5 +1,9 @@
 import type { UserSettingsResponse } from "@remit/api-openapi-types";
-import type { ClassificationView } from "../../../src/operator-settings-contract";
+import {
+  type ClassificationView,
+  GOOGLE_CLIENT_ID_PATTERN,
+  type GoogleClientView,
+} from "../../../src/operator-settings-contract";
 
 const RAW = Symbol("raw");
 
@@ -76,6 +80,14 @@ export interface AdminUser {
 
 const when = (at: number | null): string => (at === null ? "never" : new Date(at).toISOString());
 
+const WORDS = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "long",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
+const inWords = (at: number): string => `${WORDS.format(at)} UTC`;
+
 const actionForm = (action: string, targetEmail: string, label: string, danger = false): Html =>
   html`<form method="post" action="/app/admin/action" class="admin-action" data-action="${action}" data-target="${targetEmail}">
     <button type="submit" class="${danger ? "button danger" : "button"}">${label}</button>
@@ -105,18 +117,18 @@ const userRow = (user: AdminUser, operator: boolean): Html => html`<tr>
   </td>
 </tr>`;
 
-export type ClassificationRead =
-  | { readonly ok: true; readonly view: ClassificationView }
+export type Loaded<View> =
+  | { readonly ok: true; readonly view: View }
   | { readonly ok: false; readonly message: string };
 
 const DEFAULT_DAILY_LIMIT = 500;
 
-const classificationFailure = (message: string): Html => {
-  const report = `${ISSUES_URL}?${new URLSearchParams({ title: "remit admin classifier default did not load", body: message }).toString()}`;
+const loadFailure = (heading: string, name: string, message: string): Html => {
+  const report = `${ISSUES_URL}?${new URLSearchParams({ title: `remit admin ${name} did not load`, body: message }).toString()}`;
   return html`<section class="card">
-    <h2>Classifier default</h2>
+    <h2>${heading}</h2>
     <div class="banner danger" role="alert">
-      <p>The classifier default did not load: ${message}</p>
+      <p>The ${name} did not load: ${message}</p>
       <a href="${report}" target="_blank" rel="noreferrer">Report an issue</a>
     </div>
   </section>`;
@@ -153,6 +165,30 @@ const classificationSection = (operatorEmail: string, view: ClassificationView):
       configured &&
       actionForm("ClearClassification", operatorEmail, "Use deployment classifier default", true)
     }
+  </section>`;
+};
+
+const googleClientSection = (operatorEmail: string, view: GoogleClientView): Html => {
+  const configured = view.state === "Configured" ? view : null;
+  const summary = configured
+    ? `Last saved by ${configured.updatedBy} on ${inWords(configured.updatedAt)}.`
+    : "No Google client is set.";
+  return html`<section class="card">
+    <h2>Google client</h2>
+    <p class="muted">${summary}</p>
+    <form method="post" action="/app/admin/action" class="admin-action stacked" data-action="SetGoogleClient" data-target="${operatorEmail}">
+      <label for="google-client-id">Client ID</label>
+      <input id="google-client-id" name="clientId" type="text" required pattern="${GOOGLE_CLIENT_ID_PATTERN}" title="It ends in .apps.googleusercontent.com" autocomplete="off" autocapitalize="off" spellcheck="false" value="${configured?.clientId ?? ""}" />
+      <label for="google-client-secret">Client secret</label>
+      <input id="google-client-secret" name="clientSecret" type="password" ${configured === null && html`required`} autocomplete="new-password" placeholder="${configured ? "set, leave empty to keep it" : ""}" />
+      <label for="google-client-services">People can connect</label>
+      <select id="google-client-services" name="services" required>
+        <option value="Calendar">Calendar only</option>
+        <option value="Calendar,Mail" ${configured?.services.length === 2 && html`selected`}>Calendar and mail</option>
+      </select>
+      <button type="submit" class="button primary">Save Google client</button>
+    </form>
+    ${configured && actionForm("ClearGoogleClient", operatorEmail, "Remove Google client", true)}
   </section>`;
 };
 
@@ -198,11 +234,40 @@ export const tenantClassificationForm = (tenant: TenantClassificationRead): Html
     }`;
 };
 
+const personSelect = (
+  id: string,
+  people: readonly string[],
+): Html => html`<label for="${id}">Person</label>
+        <select id="${id}" name="targetEmail" required>
+          <option value="">Choose a person</option>
+          ${people.map((email) => html`<option value="${email}">${email}</option>`)}
+        </select>`;
+
+const restoreSection = (people: readonly string[]): Html => html`<section class="card">
+      <h2>Put mail back</h2>
+      <p class="muted">Puts the mail database of one person back to a point of the last 30 days. What changed since is gone, unless you undo it. No mail goes out by itself: mail that was waiting at that point stops as "May have been sent".</p>
+      <form method="post" action="/app/admin/action" class="admin-action stacked" data-action="FindMailPoints">
+        ${personSelect("points-email", people)}
+        <label for="points-time">Time in UTC</label>
+        <input id="points-time" name="time" type="text" required maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="2026-01-31T14:02:00Z" />
+        <button type="submit" class="button">Find points</button>
+      </form>
+      <div id="mail-points" role="status" hidden></div>
+      <form method="post" action="/app/admin/action" class="admin-action stacked" data-action="RestoreMail">
+        ${personSelect("restore-email", people)}
+        <label for="restore-bookmark">Bookmark of a point, or of an undo</label>
+        <input id="restore-bookmark" name="bookmark" type="text" required maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <button type="submit" class="button danger">Put mail back</button>
+      </form>
+    </section>`;
+
 export const adminPage = (
   operatorEmail: string,
   users: readonly AdminUser[],
-  classification: ClassificationRead,
+  classification: Loaded<ClassificationView>,
+  googleClient: Loaded<GoogleClientView>,
   tenants: readonly AdminTenant[],
+  restorable: readonly string[],
   isOperator: (email: string) => boolean,
 ): Html =>
   layout(
@@ -235,7 +300,12 @@ export const adminPage = (
     ${
       classification.ok
         ? classificationSection(operatorEmail, classification.view)
-        : classificationFailure(classification.message)
+        : loadFailure("Classifier default", "classifier default", classification.message)
+    }
+    ${
+      googleClient.ok
+        ? googleClientSection(operatorEmail, googleClient.view)
+        : loadFailure("Google client", "Google client", googleClient.message)
     }
     <section class="card">
       <h2>Tenant classifiers</h2>
@@ -252,6 +322,17 @@ export const adminPage = (
               </details>`,
             )
       }
+    </section>
+    ${restoreSection(restorable)}
+    <section class="card">
+      <h2>Mails that are not listed</h2>
+      <p class="muted">Counts, for each folder, how many mails the mail server holds that Remit doesn't list. It changes nothing.</p>
+      ${actionForm("CountUnlistedMails", operatorEmail, "Count unlisted mails")}
+    </section>
+    <section class="card">
+      <h2>Removed mailboxes</h2>
+      <p class="muted">Counts what the clean-up of mailboxes that were removed earlier would delete, and how much of it belongs to a mailbox that still exists. It deletes nothing.</p>
+      ${actionForm("CountRemovedMailboxes", operatorEmail, "Count")}
     </section>`,
   );
 

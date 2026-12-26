@@ -26,6 +26,12 @@ enum AdminAction {
   ClearClassification: "ClearClassification",
   SetTenantClassification: "SetTenantClassification",
   ClearTenantClassification: "ClearTenantClassification",
+  FindMailPoints: "FindMailPoints",
+  RestoreMail: "RestoreMail",
+  CountRemovedMailboxes: "CountRemovedMailboxes",
+  CountUnlistedMails: "CountUnlistedMails",
+  SetGoogleClient: "SetGoogleClient",
+  ClearGoogleClient: "ClearGoogleClient",
 }
 
 enum StepUpMethod {
@@ -67,6 +73,12 @@ enum AuditEventKind {
   ClassificationCleared: "ClassificationCleared",
   SettingsUpdated: "SettingsUpdated",
   PeopleRequestRefused: "PeopleRequestRefused",
+  MailPointsFound: "MailPointsFound",
+  MailRestored: "MailRestored",
+  RemovedMailboxesCounted: "RemovedMailboxesCounted",
+  UnlistedMailsCounted: "UnlistedMailsCounted",
+  GoogleClientSet: "GoogleClientSet",
+  GoogleClientCleared: "GoogleClientCleared",
 }
 
 enum AuditOutcome {

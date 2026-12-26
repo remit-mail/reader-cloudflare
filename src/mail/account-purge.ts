@@ -11,7 +11,7 @@ import {
   type SqliteStores,
 } from "@remit/drizzle-service";
 import { eraseTenantRows } from "../db/tenant-erase";
-import type { Env } from "../env";
+import type { MailEnv } from "../env";
 import { queueProducer } from "../queue/producer";
 
 const R2_DELETE_LIMIT = 1000;
@@ -54,7 +54,7 @@ const workersDeletion = (
 });
 
 export const purgeContext = (
-  env: Env,
+  env: MailEnv,
   tenantId: string,
   client: RemitClient,
   stores: SqliteStores,

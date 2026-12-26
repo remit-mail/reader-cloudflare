@@ -15,6 +15,7 @@ export type ErrorKind =
   | "credential"
   | "interrupted"
   | "client"
+  | "otherRelease"
   | "unknown";
 
 export type HostPort = "oauth";
@@ -26,6 +27,21 @@ export class NotComposedError extends Error {
     super(`the ${port} port is not composed on this host: ${reason}`);
     this.name = "NotComposedError";
     this.port = port;
+  }
+}
+
+export class OtherReleaseError extends Error {
+  constructor() {
+    super("the tenant object still runs a release this job does not fit");
+    this.name = "OtherReleaseError";
+  }
+}
+
+/** The mail database went back to an earlier point after this job began. */
+export class PutBackError extends Error {
+  constructor() {
+    super("the mail database was put back while this job ran");
+    this.name = "PutBackError";
   }
 }
 
@@ -60,10 +76,21 @@ export const errorKindOfCode = (status: number, code: string): ErrorKind => {
 const driverErrorOf = (error: unknown): unknown =>
   error instanceof DrizzleQueryError && error.cause !== undefined ? error.cause : error;
 
+// Several things failed and each error says which one, with the reason as its cause.
+const faultsOf = (error: unknown): readonly unknown[] =>
+  error instanceof AggregateError ? error.errors : [];
+
 export const errorKindOf = (thrown: unknown): ErrorKind => {
+  const [fault] = faultsOf(thrown);
+  if (fault !== undefined)
+    return errorKindOf(fault instanceof Error ? (fault.cause ?? fault) : fault);
   const error = driverErrorOf(thrown);
   if (error instanceof ZodError) return "validation";
   if (error instanceof HostRefusedError) return "quota";
+  if (error instanceof OtherReleaseError) return "otherRelease";
+  if (error instanceof PutBackError) return "interrupted";
+  // What `AbortSignal.timeout` ends a call with.
+  if (error instanceof DOMException && error.name === "TimeoutError") return "interrupted";
   if (error instanceof NotComposedError) return "notImplemented";
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   return MESSAGE_KINDS.find(([pattern]) => pattern.test(text))?.[1] ?? "unknown";
@@ -71,7 +98,8 @@ export const errorKindOf = (thrown: unknown): ErrorKind => {
 
 export const messageOf = (thrown: unknown): string => {
   const error = driverErrorOf(thrown);
-  return error instanceof Error ? error.message : String(error);
+  const text = error instanceof Error ? error.message : String(error);
+  return [text, ...faultsOf(error).map(messageOf)].join("; ");
 };
 
 export const quotaRefusal = (reason: string): string =>
