@@ -5,42 +5,30 @@ import { mailContract } from "../../src/commit";
 import {
   envelopeOf,
   type JobFamily,
-  type QueueFamily,
   type ReaderEvent,
+  retryOptionsOf,
 } from "../../src/queue/routing";
 import { nearTenantSync, tenantSync } from "../../src/stubs";
-
-const deliver = (family: QueueFamily, event: Partial<ReaderEvent>, contract: string) =>
-  env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName("consume-release")).consume(
-    family,
-    envelopeOf({ tenantId: "tenant", correlationId: "test" }, event as ReaderEvent),
-    1,
-    contract,
-  );
 
 // Each event is on a queue that does not serve it, so a delivery that is let in
 // fails as unserved and never reaches a mail server.
 const unserved = { outcome: "Retried", error: expect.stringContaining("has no consumer for") };
 
+// During a release that brings the old mail job code back, this object can still run the code of now.
+// Another refusal would send a body job to the dead letters within a second.
 it.each<JobFamily>(["sync", "body", "mutation"])(
-  "refuses a %s job of a release with another contract",
+  "sends a %s job of an app Worker of another release back until it runs that release too",
   async (family) => {
-    const event = { type: "AccountExport" } as const;
-
-    expect(await deliver(family, event, "another contract")).toMatchObject({
-      outcome: "Retried",
-      errorKind: "otherRelease",
-    });
-    expect(await deliver(family, event, mailContract)).toMatchObject(unserved);
-  },
-);
-
-it.each<QueueFamily>(["fanout", "smtp"])(
-  "takes a %s job of a release with another contract",
-  async (family) => {
-    expect(await deliver(family, { type: "SYNC_MAILBOXES" }, "another contract")).toMatchObject(
-      unserved,
+    const report = await env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName("consume-release")).consume(
+      family,
+      envelopeOf({ tenantId: "tenant", correlationId: "test" }, {
+        type: "AccountExport",
+      } as ReaderEvent),
+      1,
     );
+
+    expect(report).toMatchObject({ outcome: "Retried", errorKind: "otherRelease" });
+    expect(retryOptionsOf(family, 1, "otherRelease")).toEqual({ delaySeconds: 300 });
   },
 );
 

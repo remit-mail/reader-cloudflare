@@ -11,7 +11,6 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { expect, it, vi } from "vitest";
 import migrations from "../../migrations/mail/migrations";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
-import { mailContract } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
 import { migrateDurableObject } from "../../src/db/durable-migrate";
 import type { Env, JobsEnv } from "../../src/env";
@@ -170,7 +169,7 @@ it.each(["AppWorker", "JobsWorker"] as const)(
     });
     const deliver = (envelope: QueueEnvelope) =>
       worker === "AppWorker"
-        ? mail.inObject((_, object) => object.consume("fanout", envelope, 1, mailContract))
+        ? mail.inObject((_, object) => object.consume("fanout", envelope, 1))
         : runJob(env as unknown as JobsEnv, {
             kind: "Queued",
             family: "fanout",

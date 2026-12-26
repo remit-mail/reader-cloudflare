@@ -1,8 +1,8 @@
 // Miniflare keeps its queues in memory, so a restart of `wrangler dev` loses every
 // message that waits. Cloudflare's queues lose none. In a run that asks for it, the
-// two Workers send the mail jobs here instead: each message is stored before the
-// send answers, and goes to the Worker that MAIL_JOBS names until that Worker acks it.
-// A send always goes to the app Worker, as on Cloudflare.
+// Workers send the mail jobs here instead: each message is stored before the send
+// answers, and goes to its Worker until that one acks it. The app Worker takes the
+// sends and the sync Worker the rest, as on Cloudflare.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { Fetcher as QueueConsumer } from "@cloudflare/workers-types/experimental";
 
@@ -11,7 +11,6 @@ interface QueuesEnv {
   readonly AppWorker: QueueConsumer;
   readonly SyncWorker: QueueConsumer;
   readonly DEAD_LETTERS: Queue<unknown>;
-  readonly MAIL_JOBS: "AppWorker" | "SyncWorker";
   readonly MAX_RETRIES: Readonly<Record<string, number>>;
   readonly PAUSED_QUEUES_URL: string;
   readonly SILENT_QUEUE?: string;
@@ -115,7 +114,7 @@ export class DurableQueues extends DurableObject<QueuesEnv> {
     const attempt = attempts + 1;
     sql.exec("UPDATE message SET attempts = ? WHERE id = ?", attempt, id);
     const content: unknown = JSON.parse(body);
-    const result = await this.env[queue === SEND_QUEUE ? "AppWorker" : this.env.MAIL_JOBS]
+    const result = await this.env[queue === SEND_QUEUE ? "AppWorker" : "SyncWorker"]
       .queue(queue, [
         { id: String(id), timestamp: new Date(sent_at), body: content, attempts: attempt },
       ])

@@ -77,18 +77,26 @@ const workerQueues = (env: MailEnv, tenantId: string): WorkerQueues => ({
   messageManagement: queueProducer<"Standard", WorkerEvent>("Standard", env, tenantId),
 });
 
+/** What queues jobs for the mail server, for the five-minute tick and for a mail job alike. */
+export const queueingContext = (
+  env: MailEnv,
+  tenantId: string,
+): Pick<ProcessContext, "queues" | "metrics" | "log"> => ({
+  queues: workerQueues(env, tenantId),
+  metrics,
+  log: logger,
+});
+
 export const processContext = (
   env: MailEnv,
   tenantId: string,
   client: RemitClient<ImapWorkerQueueName>,
   pool: ConnectionPool,
 ): ProcessContext => ({
+  ...queueingContext(env, tenantId),
   client,
-  queues: workerQueues(env, tenantId),
   pool,
-  metrics,
   config,
-  log: logger,
   oauth: accessTokens,
   accountObjects: r2AccountObjects(env.MAIL),
 });

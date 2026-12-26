@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readEnvFile } from "./env.mjs";
-import { MAIL_JOBS, PROD, STAGES } from "./stages.mjs";
+import { PROD, STAGES } from "./stages.mjs";
 import { e2eConfigsOf, writeDurableQueuesE2e, writeWranglerE2e } from "./wrangler-config.mjs";
 
 const READER_REPO = "https://github.com/remit-mail/reader.git";
@@ -148,9 +148,9 @@ const stop = async (child, marker) => {
 
 // A spec restarts `wrangler dev` through this loopback server to evict every
 // Durable Object mid-run; the restart keeps the same --persist-to and ports. With
-// ?mailJobs= that Worker runs the mail jobs from there on, and the queues keep
-// their messages from the first such restart to the one without it. ?silentQueue=
-// names a queue that takes a message and never answers, so its sender hangs.
+// ?queues=durable the queues keep their messages, from the first such restart to the
+// one without it. ?silentQueue= names a queue that takes a message and never answers,
+// so its sender hangs.
 // POST /queues/pause?queue= and /queues/resume?queue= pause and resume a queue of
 // e2e/durable-queues.ts, which reads GET /queues/paused before each delivery.
 const serveControl = (port, restartWrangler) =>
@@ -185,9 +185,6 @@ const serveControl = (port, restartWrangler) =>
   });
 
 const main = async () => {
-  // The old place stays the way back, so E2E_MAIL_JOBS=AppWorker runs every spec there.
-  const runsJobs = process.env.E2E_MAIL_JOBS ?? STAGES[PROD].mailJobs;
-  if (!MAIL_JOBS.includes(runsJobs)) throw new Error(`unknown E2E_MAIL_JOBS ${runsJobs}`);
   // E2E_JOBS_QUEUES=fanout runs every spec with that queue in the jobs Worker, as on dev.
   const jobsQueues =
     process.env.E2E_JOBS_QUEUES?.split(",").filter(Boolean) ?? STAGES[PROD].jobsQueues;
@@ -404,11 +401,10 @@ const main = async () => {
     const spawnWrangler = (command, args) =>
       spawn(command, args, { cwd: root, env, detached: true, stdio: ["ignore", log, log, "ipc"] });
     const startWrangler = async (query = new URLSearchParams()) => {
-      const switchedTo = query.get("mailJobs");
-      const durableQueues = switchedTo !== null;
-      writeWranglerE2e(configs, vars, { mailJobs: switchedTo ?? runsJobs, jobsQueues });
+      const durableQueues = query.get("queues") === "durable";
+      writeWranglerE2e(configs, vars, { ...STAGES[PROD], jobsQueues });
       if (durableQueues) {
-        writeDurableQueuesE2e(configs, switchedTo, query.get("silentQueue"), harnessControlPort);
+        writeDurableQueuesE2e(configs, query.get("silentQueue"), harnessControlPort);
       }
       wrangler = spawnWrangler(...withCap(bin("wrangler"), wranglerArgs(durableQueues)));
       await waitForReady(`${env.E2E_BASE_URL}/`, wrangler);
