@@ -1,7 +1,7 @@
 import type { LoginMailReader } from "./login-mail";
 import type { TenantMail } from "./mail/tenant-mail";
 import type { LoginOperatorService } from "./operator-audit-contract";
-import type { QueueEnvelope } from "./queue/routing";
+import type { CalendarJobEvent, QueueEnvelope } from "./queue/routing";
 import type { TenantSync } from "./sync/tenant-sync";
 
 // What all three Workers bind.
@@ -14,6 +14,7 @@ export interface MailEnv {
   readonly FANOUT_QUEUE: Queue<QueueEnvelope>;
   readonly BODY_QUEUE: Queue<QueueEnvelope>;
   readonly CALENDAR_QUEUE: Queue<QueueEnvelope>;
+  readonly CALENDAR_JOBS: Workflow<QueueEnvelope<CalendarJobEvent>>;
   readonly MASTER_KEY: SecretsStoreSecret;
   readonly TENANT_MAIL: DurableObjectNamespace<TenantMail>;
   readonly PUBLIC_ORIGIN: string;

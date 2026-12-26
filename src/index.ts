@@ -63,6 +63,8 @@ import {
   feedRateLimited,
   loggedPath,
   oauthRefused,
+  reportedTenant,
+  reportingProvider,
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
 import { consumeBatch, refuseQueue } from "./queue/consume";
@@ -299,6 +301,13 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
       return oauthRefused(env, listed.key, callback.oauthError);
     }
     return servePublic(request, env, callback.tenantId);
+  }
+  const reporting = await reportingProvider(url.pathname);
+  if (reporting !== undefined) {
+    const reported = await reportedTenant(env, request, reporting);
+    if (reported.state === "Forged") return unauthorized("remit didn't sign this report");
+    if (reported.state === "Nothing") return new Response(null, { status: 204 });
+    return servePublic(request, env, reported.tenantId);
   }
   // Access bypasses /signout and every path under it; only the exact path answers.
   if (url.pathname.startsWith("/signout/")) return new Response(null, { status: 404 });

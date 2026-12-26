@@ -22,7 +22,7 @@ const accountOf = (event: ReaderEvent): Record<string, string> =>
 // `mail` is read once the job has settled, so the job can count its calls into it.
 export const reportedJob = (
   family: QueueFamily,
-  { tenantId, correlationId, event }: QueueEnvelope,
+  { tenantId, correlationId, event }: QueueEnvelope<ReaderEvent>,
   attempt: number,
   mail: Readonly<MailCost>,
   run: () => Promise<void>,

@@ -1,3 +1,4 @@
+import { readReport } from "@remit/backend/calendar-watch";
 import { ACCOUNT_SETTINGS_ROUTE, verifyState } from "@remit/backend/oauth-state";
 import {
   hashCalendarFeedToken,
@@ -7,13 +8,19 @@ import {
 } from "@remit/calendar-service";
 import { type SignInClient, signInReturnUrl } from "@remit/mail-oauth-service";
 import { apiConfig } from "./api/config";
-import { API_ROOT, oauthCallbackPath } from "./api/paths";
+import { API_ROOT, calendarReportPath, oauthCallbackPath } from "./api/paths";
 import type { Env } from "./env";
 import { tenantOfAccountConfig } from "./tenant-directory";
 
 export type CallbackTenant =
   | { readonly ok: true; readonly tenantId: string }
   | { readonly ok: false; readonly oauthError: "invalid_state" };
+
+export type ReportedTenant =
+  | { readonly state: "Person"; readonly tenantId: string }
+  /** The provider only says that its reports have started, or the person is gone. */
+  | { readonly state: "Nothing" }
+  | { readonly state: "Forged" };
 
 export const calendarFeedTokenHash = (url: URL): string | undefined => {
   const token = readCalendarFeedToken(url.pathname.slice(API_ROOT.length));
@@ -38,6 +45,31 @@ export const feedRateLimited = (periodSeconds: number): Response =>
       },
     },
   );
+
+const REPORT_PATH = new RegExp(`^${calendarReportPath("([^/]+)")}$`);
+
+/** The provider that calls this path when a calendar changed. Without a client it was never asked to. */
+export const reportingProvider = async (path: string) => {
+  const key = REPORT_PATH.exec(path)?.[1];
+  if (key === undefined) return undefined;
+  const listed = (await apiConfig.providers()).find(({ provider }) => provider.key === key);
+  const { calendar } = listed?.provider ?? {};
+  return listed?.client && calendar && { client: listed.client, calendar };
+};
+
+/** Whose calendar a report is about, from the text that remit signed. */
+export const reportedTenant = async (
+  env: Env,
+  request: Request,
+  { client, calendar }: NonNullable<Awaited<ReturnType<typeof reportingProvider>>>,
+): Promise<ReportedTenant> => {
+  const text = calendar.readNotification(request.headers);
+  if (text === null) return { state: "Nothing" };
+  const report = readReport(text, client);
+  if (report === null) return { state: "Forged" };
+  const tenantId = await tenantOfAccountConfig(env.DB, report.accountConfigId);
+  return tenantId === undefined ? { state: "Nothing" } : { state: "Person", tenantId };
+};
 
 const CALLBACK_PATH = new RegExp(`^${oauthCallbackPath("([^/]+)")}$`);
 
