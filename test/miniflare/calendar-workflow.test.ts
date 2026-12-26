@@ -1,8 +1,8 @@
-import { introspectWorkflow } from "cloudflare:test";
+import { introspectWorkflow, type WorkflowIntrospector } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import type { CalendarListResponse } from "@remit/api-openapi-types";
 import { signReport } from "@remit/backend/calendar-watch";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { calendarReportPath } from "../../src/api/paths";
 import type { Env } from "../../src/env";
 import type { CalendarJobEvent, QueueEnvelope } from "../../src/queue/routing";
@@ -31,17 +31,44 @@ const logged = (kind: CalendarJobEvent["type"]) =>
     .map(({ line }) => JSON.parse(line))
     .map(({ event, attempt, outcome, errorKind }) => [event, attempt, outcome ?? errorKind]);
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  for (const spy of consoleSpies) spy.mockClear();
+// One for the whole file: a test that runs out of time keeps its own, and then the next can't start.
+let jobs: WorkflowIntrospector;
+
+beforeAll(async () => {
+  jobs = await introspectWorkflow(env.CALENDAR_JOBS);
+  // Without the waits between two tries.
+  await jobs.modifyAll((change) => change.disableRetryDelays());
 });
 
-/** Lets the jobs of a test run without the waits between two tries. */
-const jobsWithoutWaits = async () => {
-  const jobs = await introspectWorkflow(env.CALENDAR_JOBS);
-  await jobs.modifyAll((change) => change.disableRetryDelays());
-  return jobs;
+afterAll(() => jobs.dispose());
+
+/** Waits for what the jobs do. */
+const soon = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 10_000 });
+
+let waitedFor = 0;
+
+/** Waits for every job of the test, also for one that another job started. */
+const jobsEnded = async () => {
+  for (;;) {
+    const started = (await jobs.get()).slice(waitedFor);
+    if (started.length === 0) return;
+    // Counted before it ends, so that a job that never does holds up no other test.
+    waitedFor += started.length;
+    // A job that failed has ended too.
+    await Promise.allSettled(started.map((job) => job.waitForStatus("complete")));
+  }
 };
+
+// A job that is cut off while it loads a module leaves that `import()` open for good, because all
+// callers in the test runner share it. The next test would then wait for it without an end.
+afterEach(async () => {
+  try {
+    await soon(jobsEnded);
+  } finally {
+    vi.unstubAllGlobals();
+    for (const spy of consoleSpies) spy.mockClear();
+  }
+}, 15_000);
 
 const FERRY = {
   summary: "Ferry",
@@ -49,9 +76,6 @@ const FERRY = {
   end: { dateTime: "2026-12-08T08:00:00Z", timeZone: "UTC" },
 };
 const WEEK = "from=2026-12-07T00:00:00Z&to=2026-12-14T00:00:00Z";
-
-/** Waits for what the jobs do. */
-const soon = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 10_000 });
 
 const signedIn = async (email: string) => {
   const person = await signedInWithGoogle(email);
@@ -117,7 +141,6 @@ const newEvent = ({ calendarId }: { calendarId: string }) => ({
 });
 
 it("sends a change while a first read runs and the provider of somebody else hangs", async () => {
-  await using _jobs = await jobsWithoutWaits();
   const google = madeUpGoogle();
   const answers = Promise.withResolvers<void>();
   google.slow.by = async ({ person, what }) => {
@@ -144,7 +167,6 @@ it("sends a change while a first read runs and the provider of somebody else han
 });
 
 it("answers 500 to a change whose job can't start, and takes the same change again", async () => {
-  await using _jobs = await jobsWithoutWaits();
   const google = madeUpGoogle();
   const person = await signedIn("no-job@remit.test");
   const event = newEvent(await person.read());
@@ -160,16 +182,23 @@ it("answers 500 to a change whose job can't start, and takes the same change aga
 });
 
 it("tries a change three times, stops each try after 15 minutes, and then leaves it to the person", async () => {
-  await using _jobs = await jobsWithoutWaits();
   const google = madeUpGoogle();
   const person = await signedIn("cut-off@remit.test");
   const event = newEvent(await person.read());
   const timeout = AbortSignal.timeout.bind(AbortSignal);
-  using _short = vi
-    .spyOn(AbortSignal, "timeout")
-    .mockImplementation((ms) => timeout(ms === 15 * 60 * 1000 ? 500 : ms));
   const beats: string[] = [];
   let tries = 0;
+  // The 15 minutes of each try are over once it has reached Google.
+  const short = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    if (ms !== 15 * 60 * 1000 || tries === 3) return timeout(ms);
+    const before = tries;
+    const over = new AbortController();
+    void vi
+      .waitUntil(() => tries > before, { timeout: 10_000, interval: 5 })
+      .finally(() => over.abort(new DOMException("15 minutes are over", "TimeoutError")));
+    return over.signal;
+  });
+  onTestFinished(() => short.mockRestore());
   google.slow.by = async ({ what }) => {
     if (what !== "POST events") return;
     const beat = `try ${++tries}`;
@@ -213,10 +242,9 @@ it("tries a change three times, stops each try after 15 minutes, and then leaves
     [100_000, "interrupted"],
     [undefined, "interrupted"],
   ]);
-}, 30_000);
+});
 
 it("ends a first read that the app asks for again while it runs", async () => {
-  await using _jobs = await jobsWithoutWaits();
   const google = madeUpGoogle(100);
   const email = "asks@remit.test";
   for (let at = 0; at < 300; at += 1) google.put(email, `event${at}`, FERRY);
@@ -247,7 +275,6 @@ it("ends a first read that the app asks for again while it runs", async () => {
 });
 
 it("reads a calendar once after a report, and never after a report that remit didn't sign", async () => {
-  await using _jobs = await jobsWithoutWaits();
   const google = madeUpGoogle();
   const email = "reported@remit.test";
   const person = await signedIn(email);
@@ -279,7 +306,6 @@ it("reads a calendar once after a report, and never after a report that remit di
 });
 
 it("starts no job of a calendar in a scheduler tick", async () => {
-  await using _jobs = await jobsWithoutWaits();
   madeUpGoogle();
   const person = await signedIn("ticks@remit.test");
   await person.read();
