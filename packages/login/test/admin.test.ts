@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootstrapOperators } from "../src/bootstrap";
 import { mailerOf } from "../src/capture";
 import { configOf } from "../src/config";
-import { countMessage, unlistedMessage } from "../src/routes/admin";
+import { countMessage } from "../src/routes/admin";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
@@ -622,40 +622,6 @@ describe("admin step-up", () => {
     expect(message).toContain("app: empty accounts: 4");
   });
 
-  it("counts unlisted mails on its own proof, and keeps a folder that still syncs out of the total", async () => {
-    const id = await openTotpChallenge(operator, "CountUnlistedMails", OPERATOR);
-    const counted = await act(operator, id, "CountUnlistedMails", OPERATOR, await totpCode(step));
-    expect(counted.status).toBe(200);
-    const { message } = (await counted.json()) as { message: string };
-    expect(message).toContain("that Remit doesn't list: at least 3.");
-    expect(message).toContain("the mail server doesn't show: at least 15.");
-    expect(message).toContain(
-      "Mailbox 1, Junk: the mail server shows 40, Remit lists 37, 3 fewer.\n",
-    );
-    expect(message).toContain("Remit lists 100, 800 fewer. This folder is still syncing");
-    expect(message).toContain(
-      "Mailbox 2, Archive: the mail server shows 10, Remit lists 25, 15 more.\n",
-    );
-    expect(message).toContain(
-      "Mailbox 2, All: the mail server shows 100, Remit lists 60, 40 fewer.",
-    );
-    expect(message).toContain("but Junk and Trash, Remit lists 185,");
-  });
-
-  it("leaves a folder that still syncs and All Mail out where it says that no folder differs", () => {
-    const allMail = { mailbox: 1, role: "All", onServer: 9, listed: 5, syncing: false } as const;
-    const message = unlistedMessage({
-      mailboxes: 1,
-      unreachable: 0,
-      folders: [{ mailbox: 1, role: "Sent", onServer: 1, listed: 2, syncing: true }],
-      allMail: [{ ...allMail, listedInLabels: 8 }],
-      labelFolders: 0,
-    });
-    expect(message).toMatch(
-      /^No folder .* still syncing and those where that is normal\.\nNo folder .* still syncing\.\n/,
-    );
-  });
-
   it("takes the Google client only on a fresh proof, and never shows or logs its secret", async () => {
     const written = (["log", "info", "warn", "error"] as const).map((level) =>
       vi.spyOn(console, level),
@@ -802,6 +768,17 @@ describe("admin step-up", () => {
       expect(body).not.toContain("<script>alert(1)");
       expect(body).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     }
+  });
+
+  it("still opens with an audit line of an action that is gone", async () => {
+    await testEnv.DB.prepare(
+      "INSERT INTO audit_event (audit_event_id, at, actor, email, address, event, outcome, client_id) VALUES ('an-old-line', ?, ?, ?, '', 'UnlistedMailsCounted', 'Succeeded', 'none')",
+    )
+      .bind(Date.now(), OPERATOR, OPERATOR)
+      .run();
+    expect((await call("/admin", { cookie: operator.cookie })).status).toBe(200);
+    const audit = await call("/admin/audit?days=7", { cookie: operator.cookie });
+    expect(await audit.text()).toContain("UnlistedMailsCounted");
   });
 
   it("refuses requests that carry Access credentials", async () => {

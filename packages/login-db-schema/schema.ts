@@ -87,7 +87,6 @@ export const adminChallenges = sqliteTable(
         | "FindMailPoints"
         | "RestoreMail"
         | "CountRemovedMailboxes"
-        | "CountUnlistedMails"
         | "SetGoogleClient"
         | "ClearGoogleClient"
       >()
