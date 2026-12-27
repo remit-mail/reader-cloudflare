@@ -61,10 +61,10 @@ export interface Operator {
   readonly passkeys: number;
 }
 
-export const stepUpMethodOf = (operator: Operator): StepUpMethod | null => {
+export const stepUpMethodOf = (operator: Operator): StepUpMethod => {
   if (operator.passkeys > 0) return "Passkey";
   if (operator.totpSecret !== null) return "Totp";
-  return null;
+  return "None";
 };
 
 export const loadOperatorFactors = async (
@@ -92,7 +92,7 @@ export type OpenedChallenge =
       readonly method: "Passkey";
       readonly options: PublicKeyCredentialRequestOptionsJSON;
     }
-  | { readonly adminChallengeId: string; readonly method: "Totp" };
+  | { readonly adminChallengeId: string; readonly method: "Totp" | "None" };
 
 export const openChallenge = async (
   db: D1Database,
@@ -100,9 +100,8 @@ export const openChallenge = async (
   operator: Operator,
   binding: Binding,
   now: number,
-): Promise<OpenedChallenge | null> => {
+): Promise<OpenedChallenge> => {
   const method = stepUpMethodOf(operator);
-  if (method === null) return null;
   const adminChallengeId = randomId();
   const challenge = randomToken();
   await db.batch([
@@ -126,7 +125,7 @@ export const openChallenge = async (
         now + CHALLENGE_LIFE_MS,
       ),
   ]);
-  if (method === "Totp") return { adminChallengeId, method };
+  if (method !== "Passkey") return { adminChallengeId, method };
   return {
     adminChallengeId,
     method,
@@ -156,7 +155,8 @@ export const consumeChallenge = (
 
 export type Proof =
   | { readonly kind: "Passkey"; readonly assertion: unknown }
-  | { readonly kind: "Totp"; readonly code: string };
+  | { readonly kind: "Totp"; readonly code: string }
+  | { readonly kind: "None" };
 
 type SecretKey = Parameters<typeof totpMatchesStep>[0];
 
@@ -171,6 +171,8 @@ export const verifyProof = async (
   now: number,
 ): Promise<boolean> => {
   if (consumed.method !== proof.kind) return false;
+  // Asked again here, because the operator can add a factor after the challenge was opened.
+  if (proof.kind === "None") return stepUpMethodOf(operator) === "None";
   if (proof.kind === "Passkey") {
     if (!isAssertion(proof.assertion)) return false;
     return verifyOwnPasskey(db, config, operator.userId, proof.assertion, consumed.challenge);
