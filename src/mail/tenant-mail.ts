@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { AccountPurgeContext } from "@remit/account-worker/process";
 import { createClient } from "@remit/api-http-client/client/index.js";
+import { type ConnectedApps, createConnectedApps } from "@remit/auth-service/connected-apps";
 import type { RemitClient } from "@remit/backend/client";
 import { createRemitClient } from "@remit/backend/create-remit-client";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
@@ -53,7 +54,7 @@ import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "
 import { r2Storage } from "../api/storage";
 import { mailContract } from "../commit";
 import { bootstrapTenant } from "../crypto/envelope";
-import { d1Queries, openAppStore, tally, withD1Meter } from "../db/client";
+import { d1Queries, openAppDb, openAppStore, tally, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { OtherReleaseError } from "../error-kind";
@@ -195,6 +196,7 @@ export class TenantMail extends DurableObject<Env> {
     );
   }
 
+  /** Serves the signed-in person in the app, the only caller that gets their connected apps. */
   async api(
     request: Request,
     identity: UserIdentity,
@@ -202,6 +204,26 @@ export class TenantMail extends DurableObject<Env> {
     mailTenantId: string,
     correlationId: string,
     accessLine: AccessLine,
+  ): Promise<Response> {
+    return this.serveApi(
+      request,
+      identity,
+      operator,
+      mailTenantId,
+      correlationId,
+      accessLine,
+      createConnectedApps(openAppDb(this.env.DB)),
+    );
+  }
+
+  private serveApi(
+    request: Request,
+    identity: UserIdentity,
+    operator: boolean,
+    mailTenantId: string,
+    correlationId: string,
+    accessLine: AccessLine,
+    connectedApps: ConnectedApps | null,
   ): Promise<Response> {
     return withLogContext({ correlationId, tenantId: identity.sub }, () =>
       served(async () => {
@@ -224,6 +246,7 @@ export class TenantMail extends DurableObject<Env> {
             correlationId,
             identity.email,
             accessLine,
+            connectedApps,
           );
         }
         if (route.tenantId === mailTenantId) {
@@ -235,6 +258,7 @@ export class TenantMail extends DurableObject<Env> {
             correlationId,
             route.email,
             accessLine,
+            connectedApps,
           );
         }
         const person = this.env.TENANT_MAIL.get(this.env.TENANT_MAIL.idFromName(route.tenantId));
@@ -272,6 +296,7 @@ export class TenantMail extends DurableObject<Env> {
           correlationId,
           personEmail,
           accessLine,
+          null,
         ),
       ),
     );
@@ -285,6 +310,7 @@ export class TenantMail extends DurableObject<Env> {
     correlationId: string,
     targetEmail: string,
     accessLine: AccessLine,
+    connectedApps: ConnectedApps | null,
   ): Promise<Response> {
     await this.bootstrap(mailTenantId);
     return serveUserRequest(
@@ -296,6 +322,7 @@ export class TenantMail extends DurableObject<Env> {
       { login: this.env.LOGIN_OPERATOR, targetEmail },
       deriveAccountConfigId(mailTenantId),
       accessLine,
+      connectedApps,
     );
   }
 
@@ -350,6 +377,7 @@ export class TenantMail extends DurableObject<Env> {
           },
           correlationId,
           "Host",
+          null,
           commandLineConfig,
         );
       }),
@@ -378,6 +406,7 @@ export class TenantMail extends DurableObject<Env> {
           (await this.compose(tenantId)).client,
           correlationId,
           "Host",
+          null,
         ),
       ),
     );
@@ -665,13 +694,14 @@ export class TenantMail extends DurableObject<Env> {
       baseUrl: `${this.env.PUBLIC_ORIGIN}${API_ROOT}`,
       headers: { [CONNECTING_IP_HEADER]: connectingIp },
       fetch: (request, init) =>
-        this.api(
+        this.serveApi(
           request instanceof Request ? request : new Request(request, init),
           identity,
           operator,
           userId,
           correlationId,
           "Backend",
+          null,
         ),
     });
   }
