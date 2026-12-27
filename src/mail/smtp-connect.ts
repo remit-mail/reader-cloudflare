@@ -13,7 +13,8 @@ export const workersSmtpSocket: SmtpGetSocket = (options, callback) => {
     return;
   }
   const secure = options.secure === true;
-  const plaintext = allowsPlaintext(host, secure);
+  // An account set to STARTTLS asks for it with requireTLS, and gets it on a listed host too.
+  const plaintext = !options.requireTLS && allowsPlaintext(host, secure);
   const connection = secure
     ? tls.connect({ host, port, servername: host })
     : net.connect({ host, port });
