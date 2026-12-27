@@ -119,6 +119,7 @@ export const serveRequest = (
       identity: async () => identity,
       operator: async () => operator,
       peopleDirectory: async () => null,
+      connectedApps: async () => null,
     },
     correlationId,
   );
