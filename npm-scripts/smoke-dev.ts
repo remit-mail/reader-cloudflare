@@ -1,16 +1,11 @@
 import http from "node:http";
 import https from "node:https";
 import {
-  accountDetailOperationsDeleteAccount,
   calendarEventDetailOperationsDeleteCalendarEvent,
   calendarEventOperationsCreateCalendarEvent,
   calendarEventOperationsListCalendarEvents,
   calendarOperationsListCalendars,
   configOperationsGetConfig,
-  outboxAttachmentOperationsCompleteOutboxAttachment,
-  outboxDetailOperationsMintOutboxAttachment,
-  outboxDetailOperationsUpdateOutboxMessage,
-  outboxOperationsCreateOutboxMessage,
   outboxOperationsListOutboxMessages,
   sidebarOperationsListSidebar,
   unifiedThreadOperationsListAllThreads,
@@ -18,29 +13,16 @@ import {
 import { STYLESHEET_PATH } from "@remit/mcp-server/app";
 import PWA_ASSETS from "../src/pwa-assets.json";
 import { accessHeaders, connect, must, succeeds } from "./dev-api.ts";
-import {
-  ACCOUNT,
-  CALENDAR,
-  DRAFTS,
-  LABEL,
-  MOVED_FROM_ACCOUNT,
-  WEEKLY_SUMMARY,
-} from "./dev-fixtures.ts";
+import { ACCOUNT, CALENDAR, DRAFTS, LABEL, WEEKLY_SUMMARY } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
 import { checkInvitation } from "./smoke-invitation.ts";
-import { checkJobs } from "./smoke-jobs.ts";
-import { checkLargeMail } from "./smoke-large-mail.ts";
 import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const SMOKE_SUBJECT = "MCP smoke ";
-// One mail may carry 25 MiB of files, and a From change holds one file in memory at a time.
-// Not the prefix the smoke cleans up by: a mail that a cut-off check left can't be deleted.
-const LARGE_MAIL_SUBJECT = "Large mail smoke";
-const LARGE_FILE = Buffer.alloc(25 * 1024 * 1024, "smoke\n");
 
 // fetch overwrites Sec-Fetch-Mode with its own mode (cors), so a real
 // navigation goes through node:http. Like redirect: "manual", get never follows.
@@ -264,69 +246,11 @@ try {
 }
 
 const { accounts } = await must("accounts", configOperationsGetConfig());
-const accountOf = (email: string): string => {
-  const account = accounts.find((item) => item.email === email);
-  if (account !== undefined) return account.accountId;
-  console.error(`account ${email} is missing; run npm run seed:dev`);
+const account = accounts.find(({ email }) => email === ACCOUNT.email);
+if (account === undefined) {
+  console.error(`account ${ACCOUNT.email} is missing; run npm run seed:dev`);
   process.exit(1);
-};
-const movedFrom = accountOf(MOVED_FROM_ACCOUNT.email);
-const large = await must(
-  "create draft with a large file",
-  outboxOperationsCreateOutboxMessage({
-    body: {
-      accountId: movedFrom,
-      toAddresses: ["smoke@example.com"],
-      subject: LARGE_MAIL_SUBJECT,
-      textBody: "Never sent.",
-    },
-  }),
-);
-const reserved = await must(
-  "reserve the large file",
-  outboxDetailOperationsMintOutboxAttachment({
-    path: { outboxMessageId: large.outboxMessageId },
-    body: { filename: "large.txt", contentType: "text/plain", sizeBytes: LARGE_FILE.length },
-  }),
-);
-const uploaded = await fetch(new URL(reserved.uploadUrl, target.appUrl), {
-  method: "PUT",
-  headers: accessHeaders(target),
-  body: LARGE_FILE,
-});
-check("upload the large file", uploaded.status === 204, `PUT answered ${uploaded.status}`);
-await must(
-  "complete the large file",
-  outboxAttachmentOperationsCompleteOutboxAttachment({
-    path: {
-      outboxMessageId: large.outboxMessageId,
-      outboxAttachmentId: reserved.outboxAttachmentId,
-    },
-  }),
-);
-const moved = await must(
-  "change From of the draft",
-  outboxDetailOperationsUpdateOutboxMessage({
-    path: { outboxMessageId: large.outboxMessageId },
-    body: { accountId: accountOf(ACCOUNT.email) },
-  }),
-);
-const kept = await fetch(new URL(moved.attachments[0]?.contentUrl ?? "", target.appUrl), {
-  headers: accessHeaders(target),
-});
-check(
-  "the moved draft keeps its large file",
-  moved.outboxMessageId !== large.outboxMessageId &&
-    kept.status === 200 &&
-    LARGE_FILE.equals(Buffer.from(await kept.arrayBuffer())),
-  `the file at the new id answered ${kept.status}, or holds other bytes`,
-);
-await checkLargeMail(target, moved.outboxMessageId, LARGE_FILE.length);
-await checkJobs(target, movedFrom);
-await succeeds(
-  "remove the account the draft moved from",
-  accountDetailOperationsDeleteAccount({ path: { accountId: movedFrom } }),
-);
+}
 
 const calendars = await must("calendar list", calendarOperationsListCalendars());
 const calendar = calendars.items.find((item) => item.urlSegment === CALENDAR.urlSegment);
@@ -385,7 +309,7 @@ await succeeds(
   }),
 );
 
-await checkMailRestore(target, accountOf(ACCOUNT.email));
+await checkMailRestore(target, account.accountId);
 await checkCalendarRefresh(target.appUrl);
 
 console.log(`smoke:dev passed in ${Date.now() - started}ms`);

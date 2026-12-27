@@ -43,7 +43,6 @@ const config: ImapWorkerConfig = {
     appendSent: mutationAttempts,
     messageMove: mutationAttempts,
     messageDelete: mutationAttempts,
-    messageCopy: mutationAttempts,
   },
   bodyBatchSize: BODY_BATCH_SIZE,
   bodyProcessConcurrency: BODY_PROCESS_CONCURRENCY,

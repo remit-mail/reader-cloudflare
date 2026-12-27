@@ -42,7 +42,6 @@ const consumeMutation = (
     case "MAILBOX_DELETE":
     case "MESSAGE_MOVE":
     case "MESSAGE_DELETE":
-    case "MESSAGE_COPY":
     case "EMPTY_TRASH":
     case "APPEND_SENT_MESSAGE":
     case "DELETE_ACCOUNT_OBJECTS":

@@ -14,7 +14,6 @@ import { PROJECT } from "./env.mjs";
 import { mailContractOf } from "./mail-contract.mjs";
 import { oauthClientUpsertSql } from "./oauth-client.mjs";
 import { releaseWorkers } from "./release.mjs";
-import { repairFilterFromDomain } from "./repair-filter-from-domain.mjs";
 import { grantRunner } from "./runner-grant.mjs";
 import { failOnHits, scanRepo } from "./scan-no-config.mjs";
 import { DEV, PAUSED_FAMILIES, PROD } from "./stages.mjs";
@@ -206,7 +205,6 @@ const deployStage = async (stage) => {
   );
 
   exitOnFailure(migrate(WRANGLER_DEPLOY_CONFIG, outputs.d1_database_name));
-  exitOnFailure(repairFilterFromDomain(WRANGLER_DEPLOY_CONFIG, outputs.d1_database_name));
   exitOnFailure(migrate(LOGIN_WRANGLER_DEPLOY_CONFIG, outputs.login_d1_database_name));
   exitOnFailure(upsertOAuthClient(outputs));
   exitOnFailure(wrangler(["deploy", "--config", LOGIN_WRANGLER_DEPLOY_CONFIG]));

@@ -20,7 +20,7 @@ import { commit, mailContract } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
-import { isDevMaintenancePath, serveDevMaintenance, serveHangingFeed } from "./dev-maintenance";
+import { serveHangingFeed } from "./dev-maintenance";
 import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import {
@@ -325,7 +325,6 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     });
   }
   if (url.pathname === LOGIN_MAIL_PATH) return serveLoginMail(request, env);
-  if (isDevMaintenancePath(url.pathname)) return serveDevMaintenance(request, env, url.pathname);
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
   if (isMcpUploadPath(url.pathname)) return serveMcpUpload(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);

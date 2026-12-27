@@ -41,7 +41,6 @@ export const FAMILY_OF = {
   MAILBOX_DELETE: "mutation",
   MESSAGE_MOVE: "mutation",
   MESSAGE_DELETE: "mutation",
-  MESSAGE_COPY: "mutation",
   EMPTY_TRASH: "mutation",
   APPEND_SENT_MESSAGE: "mutation",
   DELETE_ACCOUNT_OBJECTS: "mutation",
