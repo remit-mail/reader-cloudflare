@@ -19,15 +19,15 @@ import {
 
 const deployConfig = {
   account_id: "0".repeat(32),
-  zone_name: "example.com",
-  app_hostname: "app.example.com",
-  dev_app_hostname: "dev.example.com",
-  alert_email: "alerts@example.com",
-  login_hostname: "login.example.com",
-  dev_login_hostname: "dev-login.example.com",
-  email_sender: "mail@one.example.com",
-  dev_email_sender: "mail@two.example.com",
-  operator_emails: ["operator@example.com"],
+  zone_name: "remit.test",
+  app_hostname: "app.remit.test",
+  dev_app_hostname: "dev.remit.test",
+  alert_email: "alerts@remit.test",
+  login_hostname: "login.remit.test",
+  dev_login_hostname: "dev-login.remit.test",
+  email_sender: "mail@one.remit.test",
+  dev_email_sender: "mail@two.remit.test",
+  operator_emails: ["operator@remit.test"],
 };
 const onDev = deployConfigSchema.parse({
   ...deployConfig,
