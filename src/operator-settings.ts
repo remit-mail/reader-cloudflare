@@ -1,18 +1,15 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { parseClassificationDefault } from "@remit/backend/classification-default";
 import type { ClassificationDefaultStore } from "@remit/backend/create-remit-client";
-import {
-  CLASSIFICATION_PRESETS,
-  type ClassificationDeploymentDefault,
-} from "@remit/data-ports/classification-presets";
+import type { ClassificationDeploymentDefault } from "@remit/data-ports/classification-presets";
 import { eq, sql } from "drizzle-orm";
 import {
   classificationDefaultFromDeployment,
   type LastKnownSnapshot,
   lastKnownSnapshot,
 } from "./classification-default";
-import { isHttpsUrl, keyChoiceOf } from "./classification-key";
-import { openSecret, type SealedSecret, sealSecret, sealsEmptyKey } from "./crypto/envelope";
+import { type ClassificationInput, isHttpsUrl, keyChoiceOf } from "./classification-key";
+import { openSecret, type SealedSecret, sealSecret } from "./crypto/envelope";
 import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { classificationDefaults } from "./db/schema";
@@ -20,10 +17,6 @@ import type { Env, MailEnv } from "./env";
 import { clearGoogleClient, readGoogleClient, writeGoogleClient } from "./google-client";
 import { findMailPoints, restoreMail } from "./mail-restore";
 import type {
-  ClassificationInput,
-  ClassificationPresetOption,
-  ClassificationView,
-  ClassificationWrite,
   GoogleClientInput,
   GoogleClientView,
   GoogleClientWrite,
@@ -31,23 +24,18 @@ import type {
   MailRestore,
   OperatorSettingsService,
   RemovedMailboxCount,
-  TenantClassification,
 } from "./operator-settings-contract";
 import { countRemovedMailboxes } from "./removed-mailboxes/count";
-import { tenantMail } from "./stubs";
 import { mailTenantEmails, mailTenantOfEmail, tenantOfEmail } from "./tenant-email";
 
 const DEPLOYMENT = "Deployment";
 const CLASSIFICATION = "classification_default";
 
 type ClassificationRow = typeof classificationDefaults.$inferSelect;
+type ClassificationWrite = { readonly ok: true } | { readonly ok: false; readonly message: string };
 type ClassificationSetting = Awaited<ReturnType<ClassificationDefaultStore["get"]>>;
 
 const defaultSnapshots = new WeakMap<MailEnv, LastKnownSnapshot<ClassificationSetting>>();
-
-const PRESETS: readonly ClassificationPresetOption[] = Object.values(CLASSIFICATION_PRESETS).map(
-  ({ presetId, label }) => ({ presetId, label }),
-);
 
 const rowOf = async (env: MailEnv): Promise<ClassificationRow | undefined> => {
   const [row] = await openAppDb(env.DB)
@@ -80,34 +68,12 @@ export const classificationDefaultOf = async (
   return parsed.value;
 };
 
-const viewOf = (row: ClassificationRow | undefined): ClassificationView => {
-  if (row === undefined) return { state: "None", presets: PRESETS };
-  return {
-    state: "Configured",
-    presets: PRESETS,
-    presetId: row.presetId,
-    model: row.model,
-    baseUrl: row.baseUrl,
-    dailyLimit: row.dailyLimit,
-    enabled: row.enabled,
-    hasKey: !sealsEmptyKey(secretOf(row)),
-    version: row.version,
-    updatedAt: row.updatedAt,
-    updatedBy: row.updatedBy,
-  };
-};
-
 const refused = (message: string): ClassificationWrite => ({ ok: false, message });
 
 const mailTenantOf = async (env: Env, email: string): Promise<string> => {
   const tenantId = await mailTenantOfEmail(env.DB, email);
   if (tenantId === undefined) throw new Error(`${email} has no mail tenant`);
   return tenantId;
-};
-
-const readTenantClassification = async (env: Env, email: string): Promise<TenantClassification> => {
-  const tenantId = await mailTenantOf(env, email);
-  return { email, settings: await tenantMail(env, tenantId).readUserSettings(tenantId) };
 };
 
 export const writeClassification = async (
@@ -182,53 +148,12 @@ export const classificationDefaultStore = (
 };
 
 export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorSettingsService {
-  async readClassification(): Promise<ClassificationView> {
-    return viewOf(await rowOf(this.env));
-  }
-
-  writeClassification(
-    input: ClassificationInput,
-    operatorEmail: string,
-  ): Promise<ClassificationWrite> {
-    return writeClassification(this.env, input, operatorEmail);
-  }
-
-  clearClassification(): Promise<void> {
-    return clearClassification(this.env);
-  }
-
   listTenantEmails(): Promise<readonly string[]> {
     return mailTenantEmails(this.env.DB);
   }
 
   async hasTenant(email: string): Promise<boolean> {
     return (await mailTenantOfEmail(this.env.DB, email)) !== undefined;
-  }
-
-  readTenantClassification(email: string): Promise<TenantClassification> {
-    return readTenantClassification(this.env, email);
-  }
-
-  async writeTenantClassification(
-    email: string,
-    input: ClassificationInput,
-  ): Promise<ClassificationWrite> {
-    const tenantId = await mailTenantOfEmail(this.env.DB, email);
-    if (tenantId === undefined) return refused("Person has no mail tenant.");
-    const answer = await tenantMail(this.env, tenantId).updateUserSettings(tenantId, {
-      classificationPresetId: input.presetId,
-      classificationModel: input.model,
-      classificationBaseUrl: input.baseUrl,
-      classificationApiKey: input.apiKey,
-      classificationDailyLimit: input.dailyLimit,
-      classificationEnabled: input.enabled,
-    });
-    return answer.ok ? { ok: true } : refused(answer.error.message);
-  }
-
-  async clearTenantClassification(email: string): Promise<void> {
-    const tenantId = await mailTenantOf(this.env, email);
-    await tenantMail(this.env, tenantId).clearClassificationProvider(tenantId);
   }
 
   async revokePersonCredentials(email: string, disabled: boolean): Promise<void> {

@@ -1,8 +1,17 @@
+import type { ClassificationPresetId } from "@remit/api-openapi-types";
 import {
   CLASSIFICATION_PRESETS,
   isClassificationPresetId,
 } from "@remit/data-ports/classification-presets";
-import type { ClassificationInput } from "./operator-settings-contract";
+
+export interface ClassificationInput {
+  readonly presetId: ClassificationPresetId;
+  readonly model: string;
+  readonly baseUrl: string;
+  readonly apiKey: string;
+  readonly dailyLimit: number;
+  readonly enabled: boolean;
+}
 
 export interface StoredTarget {
   readonly presetId: string;
