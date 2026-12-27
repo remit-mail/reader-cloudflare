@@ -7,7 +7,7 @@ import {
   configLiterals,
   parseDeployConfig,
   readDeploySecrets,
-  stageConfig,
+  signInSecretsOf,
   tofuVars,
 } from "./deploy-config.mjs";
 import { PROJECT } from "./env.mjs";
@@ -21,7 +21,6 @@ import { DEV, PAUSED_FAMILIES, PROD } from "./stages.mjs";
 import { ensureStoreSecret, hasStoreSecret } from "./store-secret.mjs";
 import { BUILDER_SECRETS_BUCKET, requireEnv, tofuEnv, tofuInit, tofuRunner } from "./tofu.mjs";
 import {
-  GOOGLE_CLIENT_SECRETS,
   JOBS_WRANGLER_DEPLOY_CONFIG,
   LOGIN_WRANGLER_DEPLOY_CONFIG,
   loginAuthSecretName,
@@ -179,14 +178,11 @@ const deployStage = async (stage) => {
       comment: `better-auth secret of ${PROJECT}; delete it and deploy to rotate`,
     });
   }
-  if (stageConfig(config, stage).google_services) {
-    const found = await Promise.all(
-      GOOGLE_CLIENT_SECRETS.map((name) => hasStoreSecret(store, name)),
-    );
-    outputs.google_client_in_store = found.every(Boolean);
-    console.log(
-      `deploy: Google is on; ${GOOGLE_CLIENT_SECRETS.join(" and ")} are ${outputs.google_client_in_store ? "in" : "not both in"} the Secrets Store`,
-    );
+  const wanted = signInSecretsOf(config, stage);
+  const found = await Promise.all(wanted.map((name) => hasStoreSecret(store, name)));
+  outputs.sign_in_secrets = wanted.filter((_name, at) => found[at]);
+  for (const [at, name] of wanted.entries()) {
+    console.log(`deploy: ${name} is ${found[at] ? "" : "not "}in the Secrets Store`);
   }
 
   const rendered = writeWranglerDeploy(outputs, config, stage);
