@@ -82,9 +82,11 @@ it("offers what the setting says", async () => {
   });
 });
 
-it("takes away the button when the id and the secret are in each other's place", async () => {
-  const swapped = { clientId: IN_STORE.clientSecret, clientSecret: IN_STORE.clientId };
-  expect(await clientWith(bound(swapped))).toBeUndefined();
+it.each([
+  ["the id and the secret are in each other's place", IN_STORE.clientSecret, IN_STORE.clientId],
+  ["the id is in both places", IN_STORE.clientId, IN_STORE.clientId],
+])("takes away the button when %s", async (_what, clientId, clientSecret) => {
+  expect(await clientWith(bound({ clientId, clientSecret }))).toBeUndefined();
   expect(lines()).toContain("sign_in_client_unreadable");
 });
 

@@ -15,12 +15,17 @@ const clientInStore = async (
   id: SecretsStoreSecret,
   secret: SecretsStoreSecret,
 ): Promise<Client> => {
-  const [clientId, clientSecret] = await Promise.all([id.get(), secret.get()]);
+  const values = await Promise.all([id.get(), secret.get()]);
+  const clientId = values[0].trim();
+  const clientSecret = values[1].trim();
   // Never says the value: it can be the secret, pasted in the wrong field, and this goes to the log.
-  if (!CLIENT_ID.test(clientId.trim())) {
+  if (!CLIENT_ID.test(clientId)) {
     throw new Error("GOOGLE_OAUTH_CLIENT_ID is not a Google client ID");
   }
-  return { clientId: clientId.trim(), clientSecret: clientSecret.trim() };
+  if (clientSecret === "" || CLIENT_ID.test(clientSecret)) {
+    throw new Error("GOOGLE_OAUTH_CLIENT_SECRET is not a Google client secret");
+  }
+  return { clientId, clientSecret };
 };
 
 const clientInDatabase = async (env: MailEnv): Promise<Client | undefined> => {
