@@ -9,6 +9,7 @@ import { googleProvider } from "@remit/provider-google";
 import { type MicrosoftOverrides, microsoftProvider } from "@remit/provider-microsoft";
 import { z } from "zod";
 import { commit } from "../commit";
+import { googleClient } from "../google-sign-in";
 import { CALENDAR_FEED_MAX_BYTES, TEXT_MEMORY_BYTES } from "./host-limits";
 import { oauthCallbackPath } from "./paths";
 
@@ -39,15 +40,20 @@ const microsoftOverrides = (): MicrosoftOverrides => {
   };
 };
 
-// Nobody can sign in at Google here. Reader reads the list to know what holds for an account there.
-const google = googleProvider({});
+const readGoogleClient = googleClient(env, `${env.PUBLIC_ORIGIN}${oauthCallbackPath("google")}`);
 
-const providers: ProviderList = async () => {
+// Listed without a client too: reader reads the list to know what holds for an account there.
+const google = async () => {
+  const client = await readGoogleClient();
+  return googleProvider({ ...(client !== undefined && { client }) });
+};
+
+const microsoft = async () => {
   const clientId = env.MSOAUTH_CLIENT_ID;
   const clientSecret = env.MSOAUTH_CLIENT_SECRET;
   const overrides = microsoftOverrides();
   if (clientId === undefined || clientSecret === undefined) {
-    return [microsoftProvider({ overrides }), google];
+    return microsoftProvider({ overrides });
   }
   const client = await readableClient("microsoft", async () => ({
     clientId,
@@ -55,8 +61,10 @@ const providers: ProviderList = async () => {
     redirectUri: `${env.PUBLIC_ORIGIN}${oauthCallbackPath("microsoft")}`,
     services: Object.values(AccountService),
   }));
-  return [microsoftProvider({ ...(client !== undefined && { client }), overrides }), google];
+  return microsoftProvider({ ...(client !== undefined && { client }), overrides });
 };
+
+const providers: ProviderList = () => Promise.all([microsoft(), google()]);
 
 export const apiConfig: ApiConfig = {
   auth: { mode: "GatewayAuthorizer" },

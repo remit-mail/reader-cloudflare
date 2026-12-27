@@ -22,6 +22,10 @@ export interface MailEnv {
   readonly MSOAUTH_CLIENT_ID?: string;
   readonly MSOAUTH_CLIENT_SECRET?: SecretsStoreSecret;
   readonly MSOAUTH_OVERRIDES?: string;
+  /** `Calendar` or `Calendar,Mail`. Without it nobody can sign in at Google. */
+  readonly GOOGLE_OAUTH_SERVICES?: string;
+  readonly GOOGLE_OAUTH_CLIENT_ID?: SecretsStoreSecret;
+  readonly GOOGLE_OAUTH_CLIENT_SECRET?: SecretsStoreSecret;
   readonly CLASSIFICATION_DEFAULT_PRESET?: string;
   readonly CLASSIFICATION_DEFAULT_MODEL?: string;
   readonly CLASSIFICATION_DEFAULT_BASE_URL?: string;

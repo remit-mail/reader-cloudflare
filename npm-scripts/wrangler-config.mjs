@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CALENDAR_FAMILY, queueFamilyOf } from "../src/queue/routing.ts";
+import { stageConfig } from "./deploy-config.mjs";
 import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, STAGES } from "./stages.mjs";
 
 const root = join(import.meta.dirname, "..");
@@ -166,10 +167,13 @@ const opensDevMaintenance = (stage) => {
 export const mcpAuthSecretName = (stage) =>
   stage === PROD ? "MCP_AUTH_SECRET" : `${stage.toUpperCase()}_MCP_AUTH_SECRET`;
 
+// The operator puts both in the Secrets Store by hand, once for all stages. The deploy only binds them.
+export const GOOGLE_CLIENT_SECRETS = ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"];
+
 const jobsWorkerOf = ({ worker_name }) => `${worker_name}-jobs`;
 
 // What all three Workers bind to the same resource.
-const renderShared = (base, outputs, config, consumers) => {
+const renderShared = (base, outputs, config, stage, consumers) => {
   const queueOf = (queue) => {
     const name = outputs.queues[queueFamilyOf(queue)];
     if (name === undefined) throw new Error(`tofu outputs no queue for ${queue} in ${base.name}`);
@@ -184,12 +188,14 @@ const renderShared = (base, outputs, config, consumers) => {
   const workflow = only(base.workflows, "CALENDAR_JOBS", "Workflow");
   const microsoft = outputs.microsoft_oauth;
   const classification = outputs.classification_default;
+  const { google_services: googleServices } = stageConfig(config, stage);
   return {
     account_id: config.account_id,
     vars: {
       ...base.vars,
       PUBLIC_ORIGIN: `https://${outputs.app_hostname}`,
       ...(microsoft && { MSOAUTH_CLIENT_ID: microsoft.client_id }),
+      ...(googleServices && { GOOGLE_OAUTH_SERVICES: googleServices.join(",") }),
       ...(classification && { CLASSIFICATION_DEFAULT_PRESET: classification.preset }),
       ...(classification?.model && { CLASSIFICATION_DEFAULT_MODEL: classification.model }),
       ...(classification?.base_url && {
@@ -236,6 +242,14 @@ const renderShared = (base, outputs, config, consumers) => {
             },
           ]
         : []),
+      // Without them the Workers read the client that was stored in the database earlier.
+      ...(googleServices && outputs.google_client_in_store
+        ? GOOGLE_CLIENT_SECRETS.map((name) => ({
+            binding: name,
+            store_id: outputs.secrets_store_id,
+            secret_name: name,
+          }))
+        : []),
       ...(classification
         ? [
             {
@@ -253,7 +267,7 @@ export const renderWrangler = (base, outputs, config, stage, settings = STAGES[s
   const captureLoginMail = capturesLoginMail(stage);
   const devMaintenance = opensDevMaintenance(stage);
   const { env: _environments, routes: _routes, ...portable } = base;
-  const shared = renderShared(base, outputs, config, mailConsumers(base, settings));
+  const shared = renderShared(base, outputs, config, stage, mailConsumers(base, settings));
   return {
     ...portable,
     ...shared,
@@ -302,11 +316,11 @@ export const renderWrangler = (base, outputs, config, stage, settings = STAGES[s
 
 const TENANT_MAIL = "TENANT_MAIL";
 
-const renderBesideApp = (base, outputs, config, consumers) => {
+const renderBesideApp = (base, outputs, config, stage, consumers) => {
   const { env: _environments, ...portable } = base;
   return {
     ...portable,
-    ...renderShared(base, outputs, config, consumers),
+    ...renderShared(base, outputs, config, stage, consumers),
     durable_objects: {
       ...base.durable_objects,
       bindings: base.durable_objects.bindings.map((binding) =>
@@ -317,14 +331,14 @@ const renderBesideApp = (base, outputs, config, consumers) => {
 };
 
 export const renderSyncWrangler = (base, outputs, config, stage, settings = STAGES[stage]) => ({
-  ...renderBesideApp(base, outputs, config, mailConsumers(base, settings)),
+  ...renderBesideApp(base, outputs, config, stage, mailConsumers(base, settings)),
   name: `${outputs.worker_name}-sync`,
 });
 
 export const renderJobsWrangler = (base, outputs, config, stage, settings = STAGES[stage]) => {
   const name = jobsWorkerOf(outputs);
   return {
-    ...renderBesideApp(base, outputs, config, jobsConsumers(base, settings)),
+    ...renderBesideApp(base, outputs, config, stage, jobsConsumers(base, settings)),
     name,
     services: [{ ...only(base.services, "SELF", "service"), service: name }],
   };
