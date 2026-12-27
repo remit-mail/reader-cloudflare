@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
 import { inWorkersBuilds, wrangler, wranglerOutput } from "./cf.mjs";
 import { cfApi, r2ObjectText, resolveAccountId } from "./cf-api.mjs";
-import { failOnHits, scanRepo } from "./check-no-config.mjs";
 import { migrate } from "./db-migrate.mjs";
 import {
   configLiterals,
@@ -16,6 +15,7 @@ import { oauthClientUpsertSql } from "./oauth-client.mjs";
 import { releaseWorkers } from "./release.mjs";
 import { repairFilterFromDomain } from "./repair-filter-from-domain.mjs";
 import { grantRunner } from "./runner-grant.mjs";
+import { failOnHits, scanRepo } from "./scan-no-config.mjs";
 import { DEV, PAUSED_FAMILIES, PROD } from "./stages.mjs";
 import { ensureStoreSecret } from "./store-secret.mjs";
 import { BUILDER_SECRETS_BUCKET, requireEnv, tofuEnv, tofuInit, tofuRunner } from "./tofu.mjs";
