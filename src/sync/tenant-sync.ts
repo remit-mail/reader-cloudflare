@@ -85,7 +85,7 @@ export class TenantSync extends DurableObject<SyncEnv> {
     // Only reader's search for mail that left its folder calls this. An empty answer leaves the
     // search out: its jobs end and every row stays. Remove this with reader's repair of the search.
     repositories.message.listUids = async () => [];
-    // The search also takes in rows without a number, and reads those without that list.
+    // The same goes for this list.
     repositories.message.listActivePlacements = async () => [];
     // The search for the one mail of a move or delete doesn't need that list. It notes its start
     // first, and this answer ends it: the row stays, and the app is told. Remove all three together.
