@@ -9,7 +9,7 @@ import { tenantMail } from "./stubs";
 import { logWaitingFlagChanges } from "./waiting-flag-changes";
 
 /** Everybody who has a mail database. */
-export const tenantsOf = async (env: Env): Promise<readonly string[]> => {
+const tenantsOf = async (env: Env): Promise<readonly string[]> => {
   const rows = await openAppDb(env.DB)
     .selectDistinct({ tenantId: tenantKeys.tenantId })
     .from(tenantKeys);

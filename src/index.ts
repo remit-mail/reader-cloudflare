@@ -14,7 +14,6 @@ import {
   CLIENT_ERROR_PATH,
   HANGING_FEED_ROOT,
   LOGIN_MAIL_PATH,
-  REMOVED_MAILBOX_COUNT_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
 import { commit, mailContract } from "./commit";
@@ -398,7 +397,6 @@ const routeOf = (method: string, url: URL): Promise<string> => {
     return Promise.resolve("sign-out");
   }
   if (url.pathname === LOGIN_MAIL_PATH) return Promise.resolve("login-mail");
-  if (url.pathname === REMOVED_MAILBOX_COUNT_PATH) return Promise.resolve("removed-mailbox-count");
   if (url.pathname === MCP_API_PATH) return Promise.resolve("mcp-api");
   if (isMcpUploadPath(url.pathname)) return Promise.resolve("mcp-upload");
   if (isApiDoorPath(url.pathname)) return Promise.resolve("command-line");

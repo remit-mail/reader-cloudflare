@@ -108,14 +108,6 @@ export const mailTenantOfPerson = async (
   return row?.tenantId;
 };
 
-export const mailTenantEmails = async (binding: D1Database): Promise<readonly string[]> => {
-  const rows = await openAppDb(binding)
-    .selectDistinct({ email: tenantEmails.email })
-    .from(tenantEmails)
-    .innerJoin(tenantKeys, eq(tenantKeys.tenantId, tenantEmails.tenantId));
-  return rows.map((row) => row.email);
-};
-
 export const isTenantDisabled = async (
   binding: D1Database,
   login: Pick<LoginOperatorService, "isDisabled">,

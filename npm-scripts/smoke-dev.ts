@@ -33,7 +33,6 @@ import { checkJobs } from "./smoke-jobs.ts";
 import { checkLargeMail } from "./smoke-large-mail.ts";
 import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
-import { checkRemovedMailboxCount } from "./smoke-removed-mailboxes.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
@@ -388,6 +387,5 @@ await succeeds(
 
 await checkMailRestore(target, accountOf(ACCOUNT.email));
 await checkCalendarRefresh(target.appUrl);
-await checkRemovedMailboxCount(target);
 
 console.log(`smoke:dev passed in ${Date.now() - started}ms`);

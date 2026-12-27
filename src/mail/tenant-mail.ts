@@ -63,7 +63,6 @@ import { linkedAttachments } from "../mcp/upload";
 import { classificationDefaultStore } from "../operator-settings";
 import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
-import { MAIL_QUERY } from "../removed-mailboxes/count";
 import { waitingFlagChanges } from "../waiting-flag-changes";
 import { purgeContext } from "./account-purge";
 import { runFanoutJob } from "./fanout-jobs";
@@ -512,11 +511,6 @@ export class TenantMail extends DurableObject<Env> {
         undoableSince(restoredOf(this.ctx.storage)) !== undefined,
       );
     });
-  }
-
-  /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
-  countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
-    return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
   }
 
   /** How many read and star changes wait here for the mail server. It changes nothing. */

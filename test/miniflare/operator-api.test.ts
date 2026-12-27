@@ -91,17 +91,22 @@ describe("person settings", () => {
   });
 });
 
-describe("People identity changes", () => {
-  it("refuses an app-Worker People mutation even for an operator", async () => {
-    const response = await SELF.fetch("http://example.test/api/people/person", {
-      method: "PATCH",
-      headers: { ...OPERATOR_HEADERS, "content-type": "application/json" },
-      body: JSON.stringify({ status: "Disabled" }),
+it("has no list of people, also for an operator", async () => {
+  const headers = { ...OPERATOR_HEADERS, "content-type": "application/json" };
+  for (const [method, path, body] of [
+    ["GET", "/people", undefined],
+    ["GET", "/people/audit", undefined],
+    ["POST", "/people/invites", { email: "person@remit.test" }],
+    ["DELETE", "/people/invites/person%40remit.test", undefined],
+    ["PATCH", "/people/person", { status: "Disabled" }],
+    ["POST", "/people/person/factors/reset", undefined],
+    ["POST", "/people/person/sign-out", undefined],
+  ] as const) {
+    const response = await SELF.fetch(`http://example.test/api${path}`, {
+      method,
+      headers,
+      ...(body && { body: JSON.stringify(body) }),
     });
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({
-      code: "forbidden",
-      message: "Manage people from /admin on the login server.",
-    });
-  });
+    expect(response.status, `${method} ${path}`).toBe(404);
+  }
 });

@@ -2,7 +2,6 @@ import type { AuthProvider } from "@remit/web-client/auth/provider";
 
 const LOGIN_ORIGIN: string = import.meta.env.VITE_LOGIN_ORIGIN;
 export const SECURITY_URL = `${LOGIN_ORIGIN}/security`;
-export const PEOPLE_URL = `${LOGIN_ORIGIN}/admin`;
 const RENEWAL_KEY = "remit-access-renewal-at";
 const RENEWAL_GUARD_MS = 60_000;
 

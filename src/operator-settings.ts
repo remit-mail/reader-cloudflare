@@ -14,24 +14,13 @@ import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { classificationDefaults } from "./db/schema";
 import type { Env, MailEnv } from "./env";
-import { clearGoogleClient, readGoogleClient, writeGoogleClient } from "./google-client";
 import { findMailPoints, restoreMail } from "./mail-restore";
 import type {
-  GoogleClientInput,
-  GoogleClientView,
-  GoogleClientWrite,
   MailPointsAnswer,
   MailRestore,
   OperatorSettingsService,
-  RemovedMailboxCount,
 } from "./operator-settings-contract";
-import { countRemovedMailboxes } from "./removed-mailboxes/count";
-import {
-  mailTenantEmails,
-  mailTenantOfEmail,
-  mailTenantOfPerson,
-  tenantOfEmail,
-} from "./tenant-email";
+import { mailTenantOfPerson, tenantOfEmail } from "./tenant-email";
 
 const DEPLOYMENT = "Deployment";
 const CLASSIFICATION = "classification_default";
@@ -149,14 +138,6 @@ export const classificationDefaultStore = (
 };
 
 export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorSettingsService {
-  listTenantEmails(): Promise<readonly string[]> {
-    return mailTenantEmails(this.env.DB);
-  }
-
-  async hasTenant(email: string): Promise<boolean> {
-    return (await mailTenantOfEmail(this.env.DB, email)) !== undefined;
-  }
-
   async revokePersonCredentials(email: string, disabled: boolean): Promise<void> {
     const tenantId = await tenantOfEmail(this.env.DB, email);
     if (tenantId === undefined) return;
@@ -174,21 +155,5 @@ export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorS
     const tenantId = await mailTenantOfPerson(this.env.DB, person);
     if (tenantId === undefined) return { ...noMail(person), armed: false };
     return restoreMail(this.env, tenantId, bookmark);
-  }
-
-  countRemovedMailboxes(): Promise<RemovedMailboxCount> {
-    return countRemovedMailboxes(this.env);
-  }
-
-  readGoogleClient(): Promise<GoogleClientView> {
-    return readGoogleClient(this.env);
-  }
-
-  writeGoogleClient(input: GoogleClientInput, operatorEmail: string): Promise<GoogleClientWrite> {
-    return writeGoogleClient(this.env, input, operatorEmail);
-  }
-
-  clearGoogleClient(): Promise<void> {
-    return clearGoogleClient(this.env);
   }
 }

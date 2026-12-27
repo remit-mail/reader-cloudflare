@@ -1,23 +1,13 @@
 import { z } from "zod";
 import { requireServiceTenant } from "./access";
-import {
-  HANGING_FEED_ROOT,
-  LARGE_MAIL_CHECK_PATH,
-  MADE_UP_MAILS_PATH,
-  REMOVED_MAILBOX_COUNT_PATH,
-} from "./api/paths";
+import { HANGING_FEED_ROOT, LARGE_MAIL_CHECK_PATH, MADE_UP_MAILS_PATH } from "./api/paths";
 import type { Env } from "./env";
 import { apiError, notFound, unauthorized } from "./http";
 import { log } from "./log";
 import { addMadeUpMails } from "./made-up-mails";
-import { countRemovedMailboxes } from "./removed-mailboxes/count";
 import { tenantMail } from "./stubs";
 
-const PATHS: ReadonlySet<string> = new Set([
-  REMOVED_MAILBOX_COUNT_PATH,
-  LARGE_MAIL_CHECK_PATH,
-  MADE_UP_MAILS_PATH,
-]);
+const PATHS: ReadonlySet<string> = new Set([LARGE_MAIL_CHECK_PATH, MADE_UP_MAILS_PATH]);
 
 // Longer than reader waits for a feed.
 const HANGS_MS = 60_000;
@@ -55,7 +45,6 @@ export const serveDevMaintenance = async (
   if (tenantId !== env.AGENT_TENANT) {
     return apiError(403, "Forbidden", "Only the agent service token runs maintenance on dev");
   }
-  if (path === REMOVED_MAILBOX_COUNT_PATH) return Response.json(await countRemovedMailboxes(env));
   const sent = await request.json().catch(() => undefined);
   if (path === LARGE_MAIL_CHECK_PATH) {
     const body = largeMailBody.safeParse(sent);
