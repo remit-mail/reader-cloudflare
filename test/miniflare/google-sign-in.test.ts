@@ -7,6 +7,7 @@ import { openAppDb } from "../../src/db/client";
 import { signInClients } from "../../src/db/schema";
 import type { MailEnv } from "../../src/env";
 import { googleClient } from "../../src/google-sign-in";
+import { installRemitLogger } from "../../src/log";
 
 const secretOf = (value: string): SecretsStoreSecret => ({ get: async () => value });
 
@@ -48,8 +49,19 @@ const storeInDatabase = async () => {
 
 const logged = (["log", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level));
 const lines = () => JSON.stringify(logged.map((spy) => spy.mock.calls));
+const unreadable = () =>
+  logged
+    .flatMap((spy) => spy.mock.calls.map(([line]) => JSON.parse(line)))
+    .filter(({ alert }) => alert === "sign_in_client_unreadable")
+    .map(({ provider, error }) => ({ provider, error }));
+const failing = {
+  get: async () => {
+    throw new Error("Secret not found");
+  },
+};
 
 beforeEach(async () => {
+  installRemitLogger();
   for (const spy of logged) spy.mockClear();
   await openAppDb(DB).delete(signInClients);
 });
@@ -83,16 +95,50 @@ it("offers what the setting says", async () => {
 });
 
 it.each([
-  ["the id and the secret are in each other's place", IN_STORE.clientSecret, IN_STORE.clientId],
-  ["the id is in both places", IN_STORE.clientId, IN_STORE.clientId],
-])("takes away the button when %s", async (_what, clientId, clientSecret) => {
+  [
+    "the id and the secret are in each other's place",
+    IN_STORE.clientSecret,
+    IN_STORE.clientId,
+    "GOOGLE_OAUTH_CLIENT_ID is not a Google client ID",
+  ],
+  [
+    "the id is in both places",
+    IN_STORE.clientId,
+    IN_STORE.clientId,
+    "GOOGLE_OAUTH_CLIENT_SECRET is not a Google client secret",
+  ],
+])("takes away the button when %s", async (_what, clientId, clientSecret, reason) => {
   expect(await clientWith(bound({ clientId, clientSecret }))).toBeUndefined();
-  expect(lines()).toContain("sign_in_client_unreadable");
+  expect(unreadable()).toEqual([{ provider: "google", error: { reason } }]);
+});
+
+it("says that the Secrets Store can't be read, for each provider", async () => {
+  const broken = {
+    ...bound(IN_STORE),
+    GOOGLE_OAUTH_CLIENT_SECRET: failing,
+    MSOAUTH_CLIENT_ID: IN_STORE.clientId,
+    MSOAUTH_CLIENT_SECRET: failing,
+  };
+  const error = { reason: "Secret not found" };
+  expect(await clientWith(broken)).toBeUndefined();
+  expect(unreadable()).toEqual([{ provider: "google", error }]);
+  await withEnv(broken, () => apiConfig.providers());
+  expect(unreadable()).toContainEqual({ provider: "microsoft", error });
+});
+
+it("says that the database can't be read", async () => {
+  await DB.exec("ALTER TABLE sign_in_client RENAME TO sign_in_client_away");
+  expect(await clientWith(on)).toBeUndefined();
+  await DB.exec("ALTER TABLE sign_in_client_away RENAME TO sign_in_client");
+  const reason = "D1_ERROR: no such table: sign_in_client: SQLITE_ERROR";
+  expect(unreadable()).toEqual([{ provider: "google", error: { reason } }]);
 });
 
 it("keeps a client that was stored earlier working until the Secrets Store has one", async () => {
   expect(await clientWith(on)).toBeUndefined();
-  expect(lines()).toContain("sign_in_client_unreadable");
+  expect(unreadable()).toEqual([
+    { provider: "google", error: { reason: "this deployment has no Google client" } },
+  ]);
   await storeInDatabase();
   expect(await clientWith(env)).toBeUndefined();
   expect(await clientWith(on)).toMatchObject({ ...IN_DATABASE, services: ["Calendar"] });
@@ -103,6 +149,9 @@ it("shows no button when the stored client can't be opened", async () => {
   await storeInDatabase();
   const otherKey = { ...on, MASTER_KEY: secretOf(btoa("k".repeat(32))) };
   expect(await clientWith(otherKey)).toBeUndefined();
+  expect(unreadable()).toEqual([
+    { provider: "google", error: { reason: expect.stringMatching(/^Decryption failed\./) } },
+  ]);
 });
 
 it("keeps the stored client while the database doesn't answer", async () => {

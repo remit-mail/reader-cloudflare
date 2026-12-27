@@ -1,10 +1,10 @@
-import { readableClient } from "@remit/backend/providers-from-env";
 import type { SignInClient } from "@remit/mail-oauth-service";
 import { eq } from "drizzle-orm";
 import { openSecret } from "./crypto/envelope";
 import { openAppDb } from "./db/client";
 import { signInClients } from "./db/schema";
 import type { MailEnv } from "./env";
+import { readableClient } from "./readable-client";
 
 type Client = Pick<SignInClient, "clientId" | "clientSecret">;
 
