@@ -1,11 +1,10 @@
-import { readableClient } from "@remit/backend/providers-from-env";
 import type { SignInClient } from "@remit/mail-oauth-service";
 import { eq } from "drizzle-orm";
 import { openSecret } from "./crypto/envelope";
 import { openAppDb } from "./db/client";
 import { signInClients } from "./db/schema";
 import type { MailEnv } from "./env";
-import { readOr, UnreadableClientError } from "./unreadable-client";
+import { readableClient } from "./readable-client";
 
 type Client = Pick<SignInClient, "clientId" | "clientSecret">;
 
@@ -15,33 +14,30 @@ const clientInStore = async (
   id: SecretsStoreSecret,
   secret: SecretsStoreSecret,
 ): Promise<Client> => {
-  const values = await readOr("the Secrets Store can't be read", () =>
-    Promise.all([id.get(), secret.get()]),
-  );
+  const values = await Promise.all([id.get(), secret.get()]);
   const clientId = values[0].trim();
   const clientSecret = values[1].trim();
   // Never says the value: it can be the secret, pasted in the wrong field, and this goes to the log.
   if (!CLIENT_ID.test(clientId)) {
-    throw new UnreadableClientError("GOOGLE_OAUTH_CLIENT_ID is not a Google client ID");
+    throw new Error("GOOGLE_OAUTH_CLIENT_ID is not a Google client ID");
   }
   if (clientSecret === "" || CLIENT_ID.test(clientSecret)) {
-    throw new UnreadableClientError("GOOGLE_OAUTH_CLIENT_SECRET is not a Google client secret");
+    throw new Error("GOOGLE_OAUTH_CLIENT_SECRET is not a Google client secret");
   }
   return { clientId, clientSecret };
 };
 
 const clientInDatabase = async (env: MailEnv): Promise<Client | undefined> => {
-  const [row] = await readOr("the database can't be read", async () =>
-    openAppDb(env.DB).select().from(signInClients).where(eq(signInClients.provider, "google")),
-  );
+  const [row] = await openAppDb(env.DB)
+    .select()
+    .from(signInClients)
+    .where(eq(signInClients.provider, "google"));
   if (row === undefined) return undefined;
-  const clientSecret = await readOr("the stored client can't be decrypted", () =>
-    openSecret(env, "sign_in_client:google", {
-      sealed: row.clientSecretSealed,
-      iv: row.iv,
-      keyVersion: row.keyVersion,
-    }),
-  );
+  const clientSecret = await openSecret(env, "sign_in_client:google", {
+    sealed: row.clientSecretSealed,
+    iv: row.iv,
+    keyVersion: row.keyVersion,
+  });
   return { clientId: row.clientId, clientSecret };
 };
 
@@ -74,8 +70,7 @@ export const googleClient = (
     const services = env.GOOGLE_OAUTH_SERVICES.split(",") as unknown as SignInClient["services"];
     return readableClient("google", async () => {
       const client = id && secret ? await clientInStore(id, secret) : await stored();
-      if (client === undefined)
-        throw new UnreadableClientError("this deployment has no Google client");
+      if (client === undefined) throw new Error("this deployment has no Google client");
       return { ...client, redirectUri, services };
     });
   };
