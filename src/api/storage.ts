@@ -10,16 +10,13 @@ import {
   buildMessageBodyKey,
   buildOutboxAttachmentKey,
   buildOutboxAttachmentPrefix,
-  buildParsedBodyKey,
   buildStorageUri,
   computeChecksum,
-  type ParsedBody,
   parseStorageUri,
   type StorageReference,
   type StorageService,
   UPLOAD_ROUTE_PREFIX,
 } from "@remit/storage-service";
-import { z } from "zod";
 import { CONTENT_PREFIX } from "../content/route";
 
 const STORAGE_URI_BUCKET_LABEL = "reader-cloudflare-mail";
@@ -39,20 +36,6 @@ class NoSuchKeyError extends Error {
 type StoredContent = Pick<StorageReference, "sizeBytes" | "checksumSha256">;
 
 type SizedStream = { stream: Readable; sizeBytes: number };
-
-const parsedBodySchema = z.object({
-  text: z.string().nullable(),
-  html: z.string().nullable(),
-  attachments: z.array(
-    z.object({
-      filename: z.string().nullable(),
-      contentType: z.string(),
-      contentDisposition: z.string().nullable(),
-      contentId: z.string().nullable(),
-      size: z.number(),
-    }),
-  ),
-});
 
 // R2 stores a stream only when its length is known up front, which that of a mail
 // or a zip on its way is not. Up to one part is stored whole, anything larger as a
@@ -343,20 +326,6 @@ export const r2Storage = (bucket: R2Bucket, origin: string): StorageService => {
     }),
     storeDeduplicated: ({ accountConfigId, accountId, content }) =>
       put(buildDeduplicatedKey(accountConfigId, accountId, computeChecksum(content)), content),
-    storeParsedBody: ({ accountConfigId, accountId, messageId, parsed }) =>
-      put(
-        buildParsedBodyKey(accountConfigId, accountId, messageId),
-        Buffer.from(JSON.stringify(parsed), "utf8"),
-      ),
-    retrieveParsedBody: async (
-      accountConfigId,
-      accountId,
-      messageId,
-    ): Promise<ParsedBody | null> => {
-      const content = await read(buildParsedBodyKey(accountConfigId, accountId, messageId));
-      if (content === null) return null;
-      return parsedBodySchema.parse(JSON.parse(content.toString("utf8")));
-    },
     retrieveMessageBody: (accountConfigId, accountId, messageId) =>
       read(buildMessageBodyKey(accountConfigId, accountId, messageId)),
     retrieveMessageBodyStream: (accountConfigId, accountId, messageId) =>

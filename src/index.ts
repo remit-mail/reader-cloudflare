@@ -68,7 +68,7 @@ import {
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
 import { consumeBatch, refuseQueue } from "./queue/consume";
-import { parkDeadLetter } from "./queue/dead-letter";
+import { parkDeadLetter, settleDeadFolderChange } from "./queue/dead-letter";
 import { FAMILY_OF, parseEnvelope, roleOfQueue } from "./queue/routing";
 import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
@@ -110,12 +110,14 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
   if (parsed.ok) {
     const { envelope } = parsed;
     const { tenantId, event } = envelope;
-    // The last delivery of a folder create, a send or a copy for Sent can die before it
+    // The last delivery of a folder change, a send or a copy for Sent can die before it
     // writes its outcome, and nothing after the dead letter would settle the folder or the
     // mail. One store being down must not keep the other from its write.
     const results = await Promise.allSettled([
       event.type === "MAILBOX_CREATE" &&
         tenantMail(env, tenantId).failFolderCreate(event.accountId, event.mailboxId),
+      (event.type === "MAILBOX_RENAME" || event.type === "MAILBOX_DELETE") &&
+        settleDeadFolderChange(env, envelope, event),
       event.type === "SEND_MESSAGE" &&
         tenantMail(env, tenantId).settleDeadSend(
           tenantId,

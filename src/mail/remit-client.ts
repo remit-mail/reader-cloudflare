@@ -9,6 +9,7 @@ import type { SpamPipeline } from "@remit/data-ports";
 import type { ConnectionPool, ImapWorkerQueueName } from "@remit/imap-worker/process";
 import type { StorageService } from "@remit/storage-service";
 import { apiConfig } from "../api/config";
+import { MAX_MAIL_TEXT_BYTES } from "../api/host-limits";
 import { tenantSecrets } from "../crypto/envelope";
 import type { MailEnv } from "../env";
 import { classificationDefaultStore } from "../operator-settings";
@@ -37,6 +38,7 @@ export const clientDeps = (
   classificationDefault: classificationDefaultStore(env, tenantId),
   spamPipeline,
   providers: apiConfig.providers,
+  maxMailTextBytes: MAX_MAIL_TEXT_BYTES,
 });
 
 export const mailQueues = (env: MailEnv, tenantId: string) => ({

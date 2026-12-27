@@ -2,7 +2,12 @@ import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import type { MessageItem } from "@remit/data-ports";
 import { PATHLESS_MUTATION_EVENT_SCHEMA_VERSION } from "@remit/data-ports/mutation-events";
-import { MessageMutation, MessageStatus, MessageSyncStatus } from "@remit/domain-enums";
+import {
+  MailboxSyncStatus,
+  MessageMutation,
+  MessageStatus,
+  MessageSyncStatus,
+} from "@remit/domain-enums";
 import type { ProcessContext } from "@remit/imap-worker/process";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { expect, it } from "vitest";
@@ -30,7 +35,7 @@ const mailOf = (Subject: string) => eml({ Subject, "Message-ID": `<${Subject}@re
 
 /** Someone whose synced folder lost the mails "one" and "two" to another program. */
 const personWithDepartedMail = async (tenantId: string) => {
-  const { accountConfigId, inObject } = await personWith(tenantId);
+  const { accountConfigId, inObject, api, jobs } = await personWith(tenantId);
   const server = new FakeImapServer();
   server.addFolder("INBOX");
   server.addFolder("Trash");
@@ -67,9 +72,9 @@ const personWithDepartedMail = async (tenantId: string) => {
       const family = FAMILY_OF[event.type];
       if (!isJobFamily(family)) throw new Error(`${event.type} is no mail job`);
       const job = envelopeOf({ tenantId, correlationId: "test" }, {
-        ...event,
         eventId: "event",
         timestamp: 1,
+        ...event,
       } as ReaderEvent);
       return object.run(family, job, attempt, mailContract);
     });
@@ -94,6 +99,8 @@ const personWithDepartedMail = async (tenantId: string) => {
     run,
     rows,
     inObject,
+    api,
+    jobs,
     departed: before.find(({ uid }) => uid === 1) as MessageItem,
   };
 };
@@ -131,12 +138,36 @@ it("ends a search that already waits, on its first look and its second, and keep
 
   expect(await run(search)).toMatchObject({ outcome: "Acked" });
   expect(await run(search, 3)).toMatchObject({ outcome: "Acked" });
-  // Reader always leaves a second look to the next try.
-  expect(await run({ ...search, soughtBefore: [1, 2] })).toMatchObject({ outcome: "Retried" });
-  expect(await run({ ...search, soughtBefore: [1, 2] }, 2)).toMatchObject({ outcome: "Acked" });
+  const secondLook = {
+    ...search,
+    soughtBefore: before.map(({ messageId, uid }) => ({ messageId, uid })),
+  } as const;
+  expect(await run(secondLook)).toMatchObject({ outcome: "Acked" });
+  expect(await run(secondLook, 2)).toMatchObject({ outcome: "Acked" });
 
   expect(await rows()).toEqual(before);
   expect(queued).toEqual([]);
+});
+
+it("keeps every row of a folder that has new numbers", async () => {
+  const { server, folderJob, run, rows, queued } = await personWithDepartedMail("new-numbers");
+  const before = await rows();
+  server.renumber("INBOX", 8);
+
+  // The first round sees the new numbers, and the second gives them to the rows.
+  queued.push(folderJob as unknown as ReaderEvent, folderJob as unknown as ReaderEvent);
+  for (let jobs = 0; queued.length > 0; jobs += 1) {
+    expect(jobs).toBeLessThan(20);
+    const event = queued.shift() as ReaderEvent;
+    if (event.type === "SYNC_MESSAGE_BODY") continue;
+    for (const attempt of [1, 2, 3]) if ((await run(event, attempt)).outcome === "Acked") break;
+  }
+
+  const after = await rows();
+  expect(after.map(({ messageId }) => messageId).sort()).toEqual(
+    before.map(({ messageId }) => messageId).sort(),
+  );
+  expect(after.map(({ uid }) => uid).sort()).toEqual([0, 0, 1]);
 });
 
 it("gives back a mail that a person deleted and that is gone, and keeps its row", async () => {
@@ -170,12 +201,19 @@ it("gives back a mail that a person deleted and that is gone, and keeps its row"
   expect(await run(move)).toMatchObject({ outcome: "Acked" });
   const searches = queued.filter(({ type }) => type === "PLACEMENT_MOVE_PUSH");
   expect(searches).toMatchObject([{ messageId, accountConfigId }]);
+  const settings = () =>
+    inObject(({ mail }) => mail.accountSetting.listByAccountConfig(accountConfigId));
+  expect(await settings()).toEqual([]);
+  queued.length = 0;
   for (const search of searches) expect(await run(search)).toMatchObject({ outcome: "Acked" });
 
+  // No second look follows, which would remove the row. The app reads the list again.
+  expect(queued).toEqual([]);
+  expect(await settings()).toMatchObject([{ name: `LastChangeUndoneAt#${accountId}` }]);
   expect((await rows()).find((row) => row.messageId === messageId)).toMatchObject({
     uid: 1,
     status: MessageStatus.active,
-    syncStatus: MessageSyncStatus.abandoned,
+    syncStatus: MessageSyncStatus.failed,
     abandonedMutation: MessageMutation.delete,
   });
 });
@@ -224,4 +262,78 @@ it("ends the job for the star of a departed mail on its last try, and keeps the 
   expect(await inObject(({ mail }) => mail.flagPush.find(messageId, star.flagName))).toMatchObject({
     operation: "add",
   });
+});
+
+/** The same person, with a synced folder "Plans" that another program can delete. */
+const personWithPlans = async (tenantId: string) => {
+  const person = await personWithDepartedMail(tenantId);
+  const { accountId, server, run, queued, inObject } = person;
+  const syncFolders = async () => {
+    queued.push({ type: "SYNC_MAILBOXES", accountId, explicitRequest: true } as ReaderEvent);
+    for (let jobs = 0; queued.length > 0; jobs += 1) {
+      expect(jobs).toBeLessThan(40);
+      const event = queued.shift() as ReaderEvent;
+      if (event.type === "SYNC_MESSAGE_BODY") continue;
+      expect(event).not.toHaveProperty("departedFrom");
+      expect(await run(event)).toMatchObject({ outcome: "Acked" });
+    }
+  };
+  const shown = () => inObject(({ mail }) => mail.mailbox.listAllByAccount(accountId));
+  server.addFolder("Plans");
+  for (const subject of ["four", "five"]) server.deliver("Plans", mailOf(subject));
+  await syncFolders();
+  const plans = (await shown()).find(({ fullPath }) => fullPath === "Plans")?.mailboxId ?? "";
+  const plansRows = () => inObject(({ mail }) => mail.message.listAllByMailbox(plans));
+  const before = await plansRows();
+  expect(before).toHaveLength(2);
+  const hidden = () =>
+    inObject(({ mail }) => mail.mailbox.findBySyncStatus(accountId, MailboxSyncStatus.gone));
+  return { ...person, syncFolders, shown, plans, plansRows, before, hidden };
+};
+
+it("hides a folder that another program deleted, and keeps every row of its mail", async () => {
+  const { server, syncFolders, shown, plans, plansRows, before, hidden } =
+    await personWithPlans("gone-folder");
+  server.removeFolder("Plans");
+
+  // Reader asks for its search from the second folder sync on.
+  for (let round = 0; round < 3; round += 1) await syncFolders();
+
+  expect((await shown()).map(({ mailboxId }) => mailboxId)).not.toContain(plans);
+  expect(await hidden()).toMatchObject([{ mailboxId: plans }]);
+  expect(await plansRows()).toEqual(before);
+});
+
+it("fails the rename of a folder that another program deleted, hides it, and keeps every row of its mail", async () => {
+  const {
+    accountId,
+    server,
+    run,
+    api,
+    jobs,
+    syncFolders,
+    shown,
+    plans,
+    plansRows,
+    before,
+    hidden,
+  } = await personWithPlans("gone-folder-renamed");
+  server.removeFolder("Plans");
+
+  const { status } = await api("PATCH", `/accounts/${accountId}/mailboxes/${plans}`, {
+    fullPath: "Projects",
+  });
+  expect(status).toBe(200);
+  const rename = jobs.find(({ event }) => event.type === "MAILBOX_RENAME");
+  expect(await run(rename?.event as ReaderEvent)).toMatchObject({ outcome: "Acked" });
+  expect((await shown()).find(({ mailboxId }) => mailboxId === plans)).toMatchObject({
+    syncStatus: MailboxSyncStatus.failed,
+  });
+  expect(await plansRows()).toEqual(before);
+
+  for (let round = 0; round < 3; round += 1) await syncFolders();
+
+  expect((await shown()).map(({ mailboxId }) => mailboxId)).not.toContain(plans);
+  expect(await hidden()).toMatchObject([{ mailboxId: plans }]);
+  expect(await plansRows()).toEqual(before);
 });

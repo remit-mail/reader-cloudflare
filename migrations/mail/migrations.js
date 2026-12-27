@@ -36,6 +36,7 @@ import m0034 from "./20261224134521_outbox_draft_key/migration.sql";
 import m0035 from "./20261226164705_envelope_address_by_address_id/migration.sql";
 import m0036 from "./20261226195735_outbox_claimed_at/migration.sql";
 import m0037 from "./20261226203757_outbox_may_have_arrived_at/migration.sql";
+import m0038 from "./20261227014533_outbox_by_account_status/migration.sql";
 
 export default {
   migrations: {
@@ -77,5 +78,6 @@ export default {
     "20261226164705_envelope_address_by_address_id": m0035,
     "20261226195735_outbox_claimed_at": m0036,
     "20261226203757_outbox_may_have_arrived_at": m0037,
+    "20261227014533_outbox_by_account_status": m0038,
   },
 };
