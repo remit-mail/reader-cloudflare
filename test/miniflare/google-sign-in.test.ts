@@ -104,3 +104,23 @@ it("shows no button when the stored client can't be opened", async () => {
   const otherKey = { ...on, MASTER_KEY: secretOf(btoa("k".repeat(32))) };
   expect(await clientWith(otherKey)).toBeUndefined();
 });
+
+it("keeps the stored client while the database doesn't answer", async () => {
+  await storeInDatabase();
+  let answers = true;
+  const read = googleClient(
+    {
+      ...on,
+      get DB() {
+        if (!answers) throw new Error("D1 unavailable");
+        return DB;
+      },
+    },
+    REDIRECT,
+  );
+  expect(await read()).toMatchObject(IN_DATABASE);
+  answers = false;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+  expect(await read()).toMatchObject(IN_DATABASE);
+  clock.mockRestore();
+});

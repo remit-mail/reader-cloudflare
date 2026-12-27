@@ -34,14 +34,15 @@ const get = async (path) => {
 const SECRET_ASSIGNMENT = /\b([A-Z0-9_]*(?:TOKEN|SECRET|KEY|PASSWORD)[A-Z0-9_]*\s*[=:]\s*)\S+/gi;
 const BEARER = /\b(Bearer\s+)\S+/gi;
 const TOKEN_LIKE = /[A-Za-z0-9_\-+/]{32,}={0,2}/g;
-const GIT_SHA = /^[0-9a-f]{40}$/;
+// A commit, or the bookmark of a database that the deploy prints before it migrates.
+const NO_TOKEN = /^([0-9a-f]{40}|([0-9a-f]{8}-){3}[0-9a-f]{32})$/;
 
 const redact = (line) =>
   line
     .replaceAll(token, "[redacted]")
     .replace(SECRET_ASSIGNMENT, "$1[redacted]")
     .replace(BEARER, "$1[redacted]")
-    .replace(TOKEN_LIKE, (match) => (GIT_SHA.test(match) ? match : "[redacted]"));
+    .replace(TOKEN_LIKE, (match) => (NO_TOKEN.test(match) ? match : "[redacted]"));
 
 const scripts = (await get(`/accounts/${account}/workers/scripts`)).result;
 const script = scripts.find((entry) => entry.id === WORKER);

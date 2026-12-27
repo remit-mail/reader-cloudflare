@@ -11,7 +11,7 @@ import { issueInvite } from "../src/routes/app";
 import type { MailDeps } from "../src/routes/reset";
 
 export const OPERATOR = "operator@remit.test";
-export const OTHER_OPERATOR = "second-operator@remit.test";
+const OTHER_OPERATOR = "second-operator@remit.test";
 export const ORIGIN = "http://localhost:8791";
 export const PASSWORD = "correct horse battery staple";
 const SECRET = "test-login-auth-secret-of-enough-length-0123456789";

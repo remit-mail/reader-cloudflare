@@ -1,7 +1,6 @@
-import type { PersonEmail } from "../../../src/operator-audit-contract";
 import { type AuditKind, auditStatement } from "./audit";
 import { mailerOf } from "./capture";
-import { configOf, isOperator, normalizeEmail } from "./config";
+import { configOf, normalizeEmail } from "./config";
 import type { Env } from "./env";
 import { sendInvite } from "./mail";
 import { issueInvite } from "./routes/app";
@@ -107,28 +106,4 @@ export const resetFactors = async (env: Env, email: string): Promise<PersonAnswe
     audited(env.DB, person.email, "FactorReset"),
   ]);
   return { ok: true };
-};
-
-/** The app asks this for an operator. It hides the other operators. */
-export const personEmail = async (
-  env: Env,
-  callerEmail: string,
-  userId: string,
-): Promise<PersonEmail> => {
-  const caller = await env.DB.prepare(
-    "SELECT id FROM user WHERE email = ? AND COALESCE(banned, 0) = 0",
-  )
-    .bind(normalizeEmail(callerEmail))
-    .first<{ id: string }>();
-  const person = await env.DB.prepare("SELECT id, email FROM user WHERE id = ?")
-    .bind(userId)
-    .first<Person>();
-  if (
-    caller === null ||
-    person === null ||
-    (person.id !== caller.id && isOperator(configOf(env), person.email))
-  ) {
-    return { ok: false, refusal: "not_found" };
-  }
-  return { ok: true, email: person.email };
 };

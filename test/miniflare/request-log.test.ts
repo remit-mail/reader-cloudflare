@@ -1,15 +1,11 @@
-import { listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { listDurableObjectIds, runDurableObjectAlarm } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
-import { ensureAccountConfig } from "@remit/data-ports/account-config";
-import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MCP_OPERATOR_SCOPE, MCP_SCOPES } from "@remit/mcp-server/app";
+import { MCP_SCOPES } from "@remit/mcp-server/app";
 import { afterAll, expect, it, vi } from "vitest";
 import { verifyAccessIdentity } from "../../src/access";
 import { d1Queries, openAppDb, withD1Meter } from "../../src/db/client";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
-import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
-import { TenantMail } from "../../src/mail/tenant-mail";
 import { toolCall } from "../fixtures/mcp-tool-call";
 
 const ORIGIN = "http://localhost";
@@ -53,20 +49,10 @@ const get = async (path: string, email = "reader@remit.test") => {
   return { response, lines: linesWith(response.headers.get("x-correlation-id") ?? "") };
 };
 
-// Connecting the first mailbox creates this row, which person settings need.
-const signInPerson = async () => {
-  await get("/api/config", "person@remit.test");
-  const tenantId = await tenantIdOf("person@remit.test");
-  await runInDurableObject(TENANT_MAIL.get(TENANT_MAIL.idFromName(tenantId)), async (object) => {
-    const { mail } = object as unknown as { mail: TenantRepositories };
-    await ensureAccountConfig(mail.accountConfig, deriveAccountConfigId(tenantId));
-  });
-};
-
 const callTool = async (name: string, args: Record<string, unknown>, correlationId: string) => {
   const response = await TENANT_MAIL.get(TENANT_MAIL.idFromName("operator")).mcp(
     toolCall(name, args),
-    { userId: "operator", scopes: [...MCP_SCOPES, MCP_OPERATOR_SCOPE] },
+    { userId: "operator", scopes: MCP_SCOPES },
     OPERATOR,
     true,
     correlationId,
@@ -109,25 +95,9 @@ it("records what the tenant object took on the one line the Worker leaves", asyn
   expect(recorded?.tenantD1Queries).toBeGreaterThan(0);
 });
 
-it("adds the D1 statements of the person's object to an operator's request", async () => {
-  await signInPerson();
-  const personApi = vi.spyOn(TenantMail.prototype, "personApi");
-  const { lines } = await get("/api/people/login-id-of-a-person/settings", OPERATOR);
-  const answer = await personApi.mock.results[0]?.value;
-  const inPerson = Number(answer.headers.get("x-remit-tenant-d1-queries"));
-  expect(inPerson).toBeGreaterThan(0);
-  expect(lines).toHaveLength(1);
-  expect(lines[0]?.tenantD1Queries).toBeGreaterThan(inPerson);
-});
-
 it("keeps the backend's three lines for each API call of an MCP request", async () => {
   const accessLines = ["Request received", "response", "Request completed"];
   expect(await callTool("list_calendars", {}, "mcp-own-object")).toEqual(accessLines);
-
-  await signInPerson();
-  const settings = { userId: "login-id-of-a-person" };
-  const inPersonObject = await callTool("get_tenant_settings", settings, "mcp-person-object");
-  expect(inPersonObject).toEqual(accessLines);
 });
 
 it("counts D1 statements of a metered call inside another on the outer one", async () => {

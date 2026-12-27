@@ -7,17 +7,9 @@ import {
   type ApiRegistry,
   type HandlerIdentity,
   serveApi,
-  type UserIdentity,
 } from "@remit/backend/serve";
 import { refuseQuota } from "../error-kind";
-import { CONNECTING_IP_HEADER, withPartition } from "../http";
-import type {
-  LoginOperatorService,
-  OperatorAuditEvent,
-  OperatorAuditRecord,
-} from "../operator-audit-contract";
 import type { QueueName } from "../queue/routing";
-import { mailTenantOfEmail } from "../tenant-email";
 import { apiConfig } from "./config";
 import { API_ROOT } from "./paths";
 
@@ -46,40 +38,6 @@ const servedApi = (): ReturnType<typeof serveApi<QueueName>> => {
 
 export const ANONYMOUS: HandlerIdentity = { kind: "anonymous" };
 
-const clientIpOf = (request: Request): string =>
-  request.headers.get(CONNECTING_IP_HEADER) ?? "unknown";
-
-const PERSON_SETTINGS = /^\/people\/([^/]+)\/settings(?:\/(classification-provider))?$/;
-
-const operatorAudit = (
-  request: Request,
-  identity: UserIdentity,
-  targetEmail: string,
-  outcome: OperatorAuditRecord["outcome"],
-): OperatorAuditRecord | undefined => {
-  const path = new URL(request.url).pathname.slice(API_ROOT.length);
-  let event: OperatorAuditEvent | undefined;
-  if (path === "/system/classification-default") {
-    if (request.method === "PUT") event = "ClassificationSet";
-    if (request.method === "DELETE") event = "ClassificationCleared";
-  } else {
-    const match = PERSON_SETTINGS.exec(path);
-    if (match !== null) {
-      if (request.method === "PATCH" && match[2] === undefined) event = "SettingsUpdated";
-      if (request.method === "DELETE" && match[2] !== undefined) event = "ClassificationCleared";
-    }
-  }
-  if (event === undefined) return undefined;
-  return {
-    actorEmail: identity.email,
-    targetEmail,
-    address: clientIpOf(request),
-    event,
-    outcome,
-    clientId: "api",
-  };
-};
-
 export const serveRequest = (
   request: Request,
   identity: HandlerIdentity,
@@ -105,74 +63,4 @@ export const serveRequest = (
     },
     correlationId,
   );
-};
-
-export interface OperatorCall {
-  readonly login: Pick<LoginOperatorService, "writeAudit">;
-  readonly targetEmail: string;
-}
-
-export const serveUserRequest = async (
-  request: Request,
-  identity: UserIdentity,
-  operator: boolean,
-  client: RemitClient,
-  correlationId: string,
-  call: OperatorCall,
-  partitionKey: string,
-  accessLine: AccessLine,
-  connectedApps: ConnectedApps | null,
-): Promise<Response> => {
-  const response = withPartition(
-    await serveRequest(
-      request,
-      identity,
-      operator,
-      client,
-      correlationId,
-      accessLine,
-      connectedApps,
-    ),
-    partitionKey,
-  );
-  if (!operator) return response;
-  const record = operatorAudit(
-    request,
-    identity,
-    call.targetEmail,
-    response.ok ? "Succeeded" : "Refused",
-  );
-  if (record !== undefined) await call.login.writeAudit(record);
-  return response;
-};
-
-export type PersonSettingsRoute =
-  | { readonly kind: "Own" }
-  | { readonly kind: "NotFound" }
-  | {
-      readonly kind: "Person";
-      readonly tenantId: string;
-      readonly email: string;
-      readonly request: Request;
-    };
-
-export const personSettingsRoute = async (
-  request: Request,
-  identity: UserIdentity,
-  operator: boolean,
-  db: D1Database,
-  login: Pick<LoginOperatorService, "personEmail">,
-): Promise<PersonSettingsRoute> => {
-  const url = new URL(request.url);
-  const match = PERSON_SETTINGS.exec(url.pathname.slice(API_ROOT.length));
-  if (match === null || !operator) return { kind: "Own" };
-  const userId = decodeURIComponent(match[1] ?? "");
-  const person = await login.personEmail(identity.email, userId);
-  if (!person.ok) return { kind: "NotFound" };
-  const { email } = person;
-  const tenantId = await mailTenantOfEmail(db, email);
-  if (tenantId === undefined) return { kind: "NotFound" };
-  const rest = match[2] === undefined ? "" : `/${match[2]}`;
-  url.pathname = `${API_ROOT}/people/${encodeURIComponent(tenantId)}/settings${rest}`;
-  return { kind: "Person", tenantId, email, request: new Request(url, request) };
 };

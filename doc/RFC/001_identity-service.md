@@ -100,7 +100,7 @@ Removing the login identity provider or its policy from the reader application s
 
 Its database, secrets and session cookie belong to the login app alone. Reader has no binding to the login database. The login domain has no Access application in front of it, because the login app is the identity provider. An infrastructure check fails the plan when any Access application names the login domain.
 
-Operators are the addresses in the `operator_emails` field of the deployment config. The deployment config stays out of git. They get the first invites of a new server and may set the classifier for everybody. An operator signs in like everyone else, and a second factor is a choice for them too.
+Operators are the addresses in the `operator_emails` field of the deployment config. The deployment config stays out of git. They get the first invites of a new server. An operator signs in like everyone else, and a second factor is a choice for them too.
 
 Operator actions go through a command that calls the login app over a remote service binding of Cloudflare. The login app has no route for them, so a login session, an operator's included, gives no way to act on another person. Whoever may deploy the Workers may run the command.
 

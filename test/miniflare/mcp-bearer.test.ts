@@ -3,7 +3,7 @@ import { env as testEnv } from "cloudflare:workers";
 import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { deviceLogin, MCP_OPERATOR_SCOPE, MCP_SCOPES } from "@remit/mcp-server/app";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { verifyAccessIdentity } from "../../src/access";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
@@ -15,7 +15,6 @@ import { OperatorSettings } from "../../src/operator-settings";
 import { tenantOfFeedToken } from "../../src/tenant-directory";
 import { enrolTenant, tenantOfEmail } from "../../src/tenant-email";
 import { toolCall } from "../fixtures/mcp-tool-call";
-import { login } from "../fixtures/operator-worker";
 import { press } from "../fixtures/sign-in";
 
 const ORIGIN = "http://localhost";
@@ -40,7 +39,6 @@ const workerEnv = (): Env =>
     LOGIN_OPERATOR: {
       isDisabled: async (email: string) => email !== OWNER,
       isOperator: async () => false,
-      writeAudit: async () => undefined,
     },
   }) as unknown as Env;
 
@@ -234,7 +232,7 @@ describe("MCP tools that call the API", () => {
     const { tenantId, accountConfigId } = verified.tenant;
     await runInDurableObject(TENANT_MAIL.get(TENANT_MAIL.idFromName(tenantId)), async (object) => {
       const { mail } = object as unknown as { mail: TenantRepositories };
-      // Connecting the first mailbox creates this row, which person settings need.
+      // Connecting the first mailbox creates this row, which calendars need.
       await ensureAccountConfig(mail.accountConfig, accountConfigId);
     });
 
@@ -254,32 +252,11 @@ describe("MCP tools that call the API", () => {
     expect((await callTool("list_calendars")).items).toContainEqual(
       expect.objectContaining({ calendarId, displayName: "Work" }),
     );
-    expect(await callTool("get_classification_default")).toMatchObject({ source: "Config" });
-    expect(
-      await callTool("get_tenant_settings", { userId: "login-id-of-the-owner" }),
-    ).toHaveProperty("classification");
-  });
-
-  it("record an operator's write under the address Cloudflare gave", async () => {
-    const { TENANT_MAIL } = testEnv as unknown as Env;
-    const writeAudit = vi.spyOn(login, "writeAudit");
-    await TENANT_MAIL.get(TENANT_MAIL.idFromName("operator")).mcp(
-      toolCall(
-        "clear_classification_default",
-        {},
-        {
-          "cf-connecting-ip": "192.0.2.1",
-          "x-remit-client-ip": "198.51.100.1",
-        },
-      ),
-      { userId: "operator", scopes: [MCP_OPERATOR_SCOPE] },
-      "operator@remit.test",
-      true,
-      "operator-write",
+    // This server has no list of people. Somebody who is no operator reads that they may not ask.
+    const audit = await json(
+      await worker.fetch(toolCall("list_audit", {}, { authorization: `Bearer ${bearer}` }), env),
     );
-    expect(writeAudit.mock.calls).toEqual([
-      [expect.objectContaining({ event: "ClassificationCleared", address: "192.0.2.1" })],
-    ]);
+    expect(JSON.stringify(audit)).toContain("People management is not configured");
   });
 });
 

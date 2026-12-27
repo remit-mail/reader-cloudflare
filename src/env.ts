@@ -1,6 +1,6 @@
 import type { LoginMailReader } from "./login-mail";
+import type { LoginOperatorService } from "./login-operator-contract";
 import type { TenantMail } from "./mail/tenant-mail";
-import type { LoginOperatorService } from "./operator-audit-contract";
 import type { CalendarJobEvent, QueueEnvelope } from "./queue/routing";
 import type { TenantSync } from "./sync/tenant-sync";
 
@@ -26,10 +26,6 @@ export interface MailEnv {
   readonly GOOGLE_OAUTH_SERVICES?: string;
   readonly GOOGLE_OAUTH_CLIENT_ID?: SecretsStoreSecret;
   readonly GOOGLE_OAUTH_CLIENT_SECRET?: SecretsStoreSecret;
-  readonly CLASSIFICATION_DEFAULT_PRESET?: string;
-  readonly CLASSIFICATION_DEFAULT_MODEL?: string;
-  readonly CLASSIFICATION_DEFAULT_BASE_URL?: string;
-  readonly CLASSIFICATION_DEFAULT_API_KEY?: SecretsStoreSecret;
   readonly SPAM_PIPELINE?: string;
 }
 

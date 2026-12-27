@@ -50,18 +50,17 @@ import migrations from "../../migrations/mail/migrations";
 import { apiConfig, COMMAND_LINE_ORIGIN, commandLineConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { API_ROOT } from "../api/paths";
-import { ANONYMOUS, personSettingsRoute, serveRequest, serveUserRequest } from "../api/serve";
+import { ANONYMOUS, serveRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
 import { mailContract } from "../commit";
 import { bootstrapTenant } from "../crypto/envelope";
-import { d1Queries, openAppDb, openAppStore, tally, withD1Meter } from "../db/client";
+import { d1Queries, openAppDb, openAppStore, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
 import type { Env } from "../env";
 import { OtherReleaseError } from "../error-kind";
-import { CONNECTING_IP_HEADER, tenantWorkOf, withTenantWork } from "../http";
+import { withPartition, withTenantWork } from "../http";
 import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
-import { classificationDefaultStore } from "../operator-settings";
 import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { waitingFlagChanges } from "../waiting-flag-changes";
@@ -227,102 +226,21 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<Response> {
     return withLogContext({ correlationId, tenantId: identity.sub }, () =>
       served(async () => {
-        const route = await personSettingsRoute(
-          request,
-          identity,
-          operator,
-          this.env.DB,
-          this.env.LOGIN_OPERATOR,
-        );
-        if (route.kind === "NotFound") {
-          return Response.json({ code: "not_found", message: "Person not found" }, { status: 404 });
-        }
-        if (route.kind === "Own") {
-          return this.serveTenant(
+        await this.bootstrap(mailTenantId);
+        const { client } = await this.compose(mailTenantId);
+        return withPartition(
+          await serveRequest(
             request,
             identity,
             operator,
-            mailTenantId,
+            client,
             correlationId,
-            identity.email,
             accessLine,
             connectedApps,
-          );
-        }
-        if (route.tenantId === mailTenantId) {
-          return this.serveTenant(
-            route.request,
-            identity,
-            operator,
-            mailTenantId,
-            correlationId,
-            route.email,
-            accessLine,
-            connectedApps,
-          );
-        }
-        const person = this.env.TENANT_MAIL.get(this.env.TENANT_MAIL.idFromName(route.tenantId));
-        const response = await person.personApi(
-          route.request,
-          identity,
-          operator,
-          route.tenantId,
-          correlationId,
-          route.email,
-          accessLine,
+          ),
+          deriveAccountConfigId(mailTenantId),
         );
-        tally(tenantWorkOf(response)?.tenantD1Queries ?? 0);
-        return response;
       }),
-    );
-  }
-
-  async personApi(
-    request: Request,
-    identity: UserIdentity,
-    operator: boolean,
-    mailTenantId: string,
-    correlationId: string,
-    personEmail: string,
-    accessLine: AccessLine,
-  ): Promise<Response> {
-    return withLogContext({ correlationId, tenantId: identity.sub }, () =>
-      served(() =>
-        this.serveTenant(
-          request,
-          identity,
-          operator,
-          mailTenantId,
-          correlationId,
-          personEmail,
-          accessLine,
-          null,
-        ),
-      ),
-    );
-  }
-
-  private async serveTenant(
-    request: Request,
-    identity: UserIdentity,
-    operator: boolean,
-    mailTenantId: string,
-    correlationId: string,
-    targetEmail: string,
-    accessLine: AccessLine,
-    connectedApps: ConnectedApps | null,
-  ): Promise<Response> {
-    await this.bootstrap(mailTenantId);
-    return serveUserRequest(
-      request,
-      identity,
-      operator,
-      this.clientFor((await this.compose(mailTenantId)).client, identity.email),
-      correlationId,
-      { login: this.env.LOGIN_OPERATOR, targetEmail },
-      deriveAccountConfigId(mailTenantId),
-      accessLine,
-      connectedApps,
     );
   }
 
@@ -341,13 +259,7 @@ export class TenantMail extends DurableObject<Env> {
         return createMcpHandler(
           principal,
           mcpDeps({ ...client, outboxAttachment: this.linkedAttachments }, (userId, granted) =>
-            this.apiClient(
-              userId,
-              email,
-              granted,
-              correlationId,
-              request.headers.get(CONNECTING_IP_HEADER),
-            ),
+            this.apiClient(userId, email, granted, correlationId),
           ),
           operator,
         )(request);
@@ -670,19 +582,11 @@ export class TenantMail extends DurableObject<Env> {
     return this.composed;
   }
 
-  private clientFor(client: RemitClient, operatorEmail: string): RemitClient {
-    return {
-      ...client,
-      classificationDefault: classificationDefaultStore(this.env, operatorEmail),
-    };
-  }
-
   private apiClient(
     userId: string,
     email: string,
     operator: boolean,
     correlationId: string,
-    connectingIp: string | null,
   ): ReturnType<typeof createClient> {
     const identity: UserIdentity = {
       kind: "user",
@@ -692,7 +596,6 @@ export class TenantMail extends DurableObject<Env> {
     };
     return createClient({
       baseUrl: `${this.env.PUBLIC_ORIGIN}${API_ROOT}`,
-      headers: { [CONNECTING_IP_HEADER]: connectingIp },
       fetch: (request, init) =>
         this.serveApi(
           request instanceof Request ? request : new Request(request, init),
