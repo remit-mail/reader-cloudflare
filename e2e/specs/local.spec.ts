@@ -984,7 +984,7 @@ test.describe("reader on a local Worker", () => {
     ]);
     expect((await fetch(shared.exportUrl)).status).toBe(404);
     expect(d1RowsIn("filter")).toBe(0);
-    expect(d1RowsIn("account_config")).toBe(0);
+    expect(d1RowsIn("account_config")).toBe(others.length);
     expect(tenantsIn("tenant_key")).toEqual(others);
     expect(tenantsIn("tenant_account_config")).toEqual(others);
 
