@@ -15,7 +15,6 @@ const MASTER_KEY_BYTES = 32;
 const DATA_KEY_BYTES = 32;
 const IV_BYTES = 12;
 const AES_GCM = "AES-GCM";
-const GCM_TAG_BYTES = 16;
 
 type TenantKeyRow = typeof tenantKeys.$inferSelect;
 
@@ -163,6 +162,3 @@ export const openSecret = async (
   );
   return new TextDecoder().decode(plaintext);
 };
-
-export const sealsEmptyKey = (secret: SealedSecret): boolean =>
-  secret.sealed.byteLength <= GCM_TAG_BYTES;

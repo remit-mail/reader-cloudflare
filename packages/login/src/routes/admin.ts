@@ -4,15 +4,12 @@ import type {
   MailRestore,
   OperatorSettingsService,
   RemovedMailboxCount,
-  UnlistedFolder,
-  UnlistedMailCount,
 } from "../../../../src/operator-settings-contract";
 import {
   type AdminUser,
   adminPage,
   auditPage,
   type Loaded,
-  tenantClassificationForm,
   toResponse,
   type UserState,
 } from "../admin-page";
@@ -125,9 +122,8 @@ const loaded = <View>(read: Promise<View>): Promise<Loaded<View>> =>
 export const renderAdmin = async (context: AdminContext, request: Request): Promise<Response> => {
   const session = await operatorSession(context, request);
   if (session === null) return notFound();
-  const [users, classification, googleClient, tenantEmailList] = await Promise.all([
+  const [users, googleClient, tenantEmailList] = await Promise.all([
     listUsers(context.db, Date.now()),
-    loaded(context.settings.readClassification()),
     loaded(context.settings.readGoogleClient()),
     context.settings.listTenantEmails(),
   ]);
@@ -139,40 +135,11 @@ export const renderAdmin = async (context: AdminContext, request: Request): Prom
       ? [email]
       : [],
   );
-  const tenants = users.flatMap(({ userId, email }) =>
-    userId === null || !tenantEmails.has(normalizeEmail(email)) || isOperator(context.config, email)
-      ? []
-      : [{ userId, email }],
-  );
   return toResponse(
-    adminPage(
-      session.operator.email,
-      users,
-      classification,
-      googleClient,
-      tenants,
-      restorable,
-      (email) => isOperator(context.config, email),
+    adminPage(session.operator.email, users, googleClient, restorable, (email) =>
+      isOperator(context.config, email),
     ),
   );
-};
-
-export const renderTenantClassification = async (
-  context: AdminContext,
-  request: Request,
-): Promise<Response> => {
-  const session = await operatorSession(context, request);
-  if (session === null) return notFound();
-  const userId = new URL(request.url).searchParams.get("userId");
-  if (userId === null || userId.length > 320) return notFound();
-  const user = await context.db
-    .prepare("SELECT email FROM user WHERE id = ?")
-    .bind(userId)
-    .first<{ email: string }>();
-  if (user === null || isOperator(context.config, user.email)) return notFound();
-  if (!(await context.settings.hasTenant(user.email))) return notFound();
-  const tenant = await context.settings.readTenantClassification(user.email);
-  return toResponse(tenantClassificationForm({ ok: true, userId, ...tenant }));
 };
 
 export const renderAudit = async (context: AdminContext, request: Request): Promise<Response> => {
@@ -194,16 +161,6 @@ const actionBody = z.object({
   targetEmail: z.string().max(320),
   assertion: z.unknown().optional(),
   totpCode: z.string().max(12).optional(),
-  classification: z
-    .object({
-      presetId: z.enum(["Jev", "Jina", "Mistral", "Gemini", "OpenAiCompatible", "Local"]),
-      model: z.string().max(200),
-      baseUrl: z.string().max(2048),
-      apiKey: z.string().max(4096),
-      dailyLimit: z.number(),
-      enabled: z.boolean(),
-    })
-    .optional(),
   googleClient: z
     .object({
       clientId: z.string().max(4096),
@@ -218,10 +175,7 @@ const actionBody = z.object({
   bookmark: z.string().max(100).optional(),
 });
 
-type ActionInput = Pick<
-  z.infer<typeof actionBody>,
-  "classification" | "googleClient" | "time" | "bookmark"
->;
+type ActionInput = Pick<z.infer<typeof actionBody>, "googleClient" | "time" | "bookmark">;
 
 type TargetCheck = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
@@ -264,14 +218,9 @@ const AUDIT_EVENT: Readonly<Record<AdminAction, AuditEntry["event"]>> = {
   RotateKeys: "KeysRotated",
   RevokeKeys: "KeysRevoked",
   RevokeInvite: "InviteRevoked",
-  SetClassification: "ClassificationSet",
-  ClearClassification: "ClassificationCleared",
-  SetTenantClassification: "ClassificationSet",
-  ClearTenantClassification: "ClassificationCleared",
   FindMailPoints: "MailPointsFound",
   RestoreMail: "MailRestored",
   CountRemovedMailboxes: "RemovedMailboxesCounted",
-  CountUnlistedMails: "UnlistedMailsCounted",
   SetGoogleClient: "GoogleClientSet",
   ClearGoogleClient: "GoogleClientCleared",
 };
@@ -410,56 +359,13 @@ export const countMessage = ({
   ].join("\n");
 };
 
-const folderLine = ({ mailbox, role, onServer, listed, syncing }: UnlistedFolder) =>
-  `Mailbox ${mailbox}, ${role}: the mail server shows ${onServer}, Remit lists ${listed}, ${
-    listed > onServer ? `${listed - onServer} more` : `${onServer - listed} fewer`
-  }.${syncing ? " This folder is still syncing, so it is not in a total." : ""}`;
-
-export const unlistedMessage = ({
-  mailboxes,
-  unreachable,
-  folders,
-  allMail,
-  labelFolders,
-}: UnlistedMailCount): string => {
-  const unlisted = folders
-    .filter(({ syncing, onServer, listed }) => !syncing && onServer > listed)
-    .reduce((total, { onServer, listed }) => total + onServer - listed, 0);
-  const notShown = [...folders, ...allMail]
-    .filter(({ syncing, onServer, listed }) => !syncing && listed > onServer)
-    .reduce((total, { onServer, listed }) => total + listed - onServer, 0);
-  return [
-    unlisted === 0
-      ? "No folder has more mails on the mail server than Remit lists, leaving out folders that are still syncing and those where that is normal."
-      : `Mails on the mail server that Remit doesn't list: at least ${unlisted}.`,
-    notShown === 0
-      ? "No folder has more mails in Remit than the mail server shows, leaving out folders that are still syncing."
-      : `Mails that Remit lists and the mail server doesn't show: at least ${notShown}. They are gone from that folder, or the server shows only a part of it. This count can't tell which.`,
-    "A mail can be missing without showing here, because an old entry of a mail that is gone can hide it.",
-    "A move or a sync that is still running shifts a number for a moment, so count again after some minutes.",
-    "A mail that Remit could not read is counted too.",
-    `Mailboxes counted: ${mailboxes}.`,
-    ...(unreachable > 0 ? [`Mailboxes that could not be counted: ${unreachable}.`] : []),
-    ...folders.map(folderLine),
-    ...allMail.map(
-      (folder) =>
-        `${folderLine(folder)} Fewer is normal here. In all its folders but Junk and Trash, Remit lists ${folder.listedInLabels}, and the server keeps each of those in All Mail too. If that is far more than ${folder.onServer}, the server shows only a part of All Mail, or many of those mails are gone.`,
-    ),
-    ...(labelFolders > 0
-      ? [
-          `Other folders at Gmail and the like where Remit lists fewer, which is normal: ${labelFolders}. Remit lists a mail with several labels once, so there only Junk and Trash can show a missing mail.`,
-        ]
-      : []),
-  ].join("\n");
-};
-
 const runAction = async (
   context: AdminContext,
   operator: Operator,
   action: AdminAction,
   targetEmail: string,
   entry: AuditEntry,
-  { classification, googleClient, time, bookmark }: ActionInput,
+  { googleClient, time, bookmark }: ActionInput,
 ): Promise<Outcome> => {
   const { db } = context;
   const now = Date.now();
@@ -488,11 +394,6 @@ const runAction = async (
     await audited.run();
     return { ok: true, message: countMessage(count) };
   }
-  if (action === "CountUnlistedMails") {
-    const count = await context.settings.countUnlistedMails();
-    await audited.run();
-    return { ok: true, message: unlistedMessage(count) };
-  }
   if (action === "SetGoogleClient") {
     const written =
       googleClient === undefined
@@ -509,48 +410,6 @@ const runAction = async (
     await context.settings.clearGoogleClient();
     await audited.run();
     return { ok: true };
-  }
-  if (action === "ClearTenantClassification") {
-    const target = await userIdOf(db, targetEmail);
-    if (target === null || !(await context.settings.hasTenant(targetEmail)))
-      return { ok: false, status: 404, message: `${targetEmail} has no account.` };
-    await context.settings.clearTenantClassification(targetEmail);
-    await audited.run();
-    return { ok: true, message: `Cleared the classifier settings of ${targetEmail}.` };
-  }
-  if (action === "SetTenantClassification") {
-    if (classification === undefined) {
-      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
-      return { ok: false, status: 400, message: "Send the classifier settings to save." };
-    }
-    const target = await userIdOf(db, targetEmail);
-    if (target === null || !(await context.settings.hasTenant(targetEmail)))
-      return { ok: false, status: 404, message: `${targetEmail} has no account.` };
-    const written = await context.settings.writeTenantClassification(targetEmail, classification);
-    if (!written.ok) {
-      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
-      return { ok: false, status: 400, message: written.message };
-    }
-    await audited.run();
-    return { ok: true, message: `Saved the classifier settings of ${targetEmail}.` };
-  }
-  if (action === "ClearClassification") {
-    await context.settings.clearClassification();
-    await audited.run();
-    return { ok: true, message: "Cleared the classifier override." };
-  }
-  if (action === "SetClassification") {
-    if (classification === undefined) {
-      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
-      return { ok: false, status: 400, message: "Send the classifier settings to save." };
-    }
-    const written = await context.settings.writeClassification(classification, operator.email);
-    if (!written.ok) {
-      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
-      return { ok: false, status: 400, message: written.message };
-    }
-    await audited.run();
-    return { ok: true, message: "Saved the classifier default." };
   }
   if (action === "Invite") {
     const invited = await context.people.invitePerson({

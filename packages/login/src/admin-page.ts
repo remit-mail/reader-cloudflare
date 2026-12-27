@@ -1,6 +1,4 @@
-import type { UserSettingsResponse } from "@remit/api-openapi-types";
 import {
-  type ClassificationView,
   GOOGLE_CLIENT_ID_PATTERN,
   type GoogleClientView,
 } from "../../../src/operator-settings-contract";
@@ -121,8 +119,6 @@ export type Loaded<View> =
   | { readonly ok: true; readonly view: View }
   | { readonly ok: false; readonly message: string };
 
-const DEFAULT_DAILY_LIMIT = 500;
-
 const loadFailure = (heading: string, name: string, message: string): Html => {
   const report = `${ISSUES_URL}?${new URLSearchParams({ title: `remit admin ${name} did not load`, body: message }).toString()}`;
   return html`<section class="card">
@@ -131,40 +127,6 @@ const loadFailure = (heading: string, name: string, message: string): Html => {
       <p>The ${name} did not load: ${message}</p>
       <a href="${report}" target="_blank" rel="noreferrer">Report an issue</a>
     </div>
-  </section>`;
-};
-
-const classificationSection = (operatorEmail: string, view: ClassificationView): Html => {
-  const configured = view.state === "Configured" ? view : null;
-  const summary = configured
-    ? `Version ${configured.version}, set by ${configured.updatedBy} at ${when(configured.updatedAt)}. This overrides the deployment classifier default.`
-    : "No operator override is set. The deployment classifier default is in use.";
-  return html`<section class="card">
-    <h2>Classifier default</h2>
-    <p class="muted">${summary}</p>
-    <form method="post" action="/app/admin/action" class="admin-action classification" data-action="SetClassification" data-target="${operatorEmail}">
-      <label for="classification-preset">Preset</label>
-      <select id="classification-preset" name="presetId" required>
-        ${view.presets.map(
-          (preset) =>
-            html`<option value="${preset.presetId}" ${configured?.presetId === preset.presetId && html`selected`}>${preset.label}</option>`,
-        )}
-      </select>
-      <label for="classification-model">Model</label>
-      <input id="classification-model" name="model" type="text" autocomplete="off" value="${configured?.model ?? ""}" placeholder="the preset model" />
-      <label for="classification-base-url">Base URL</label>
-      <input id="classification-base-url" name="baseUrl" type="url" autocomplete="off" value="${configured?.baseUrl ?? ""}" placeholder="the preset base URL" />
-      <label for="classification-api-key">API key</label>
-      <input id="classification-api-key" name="apiKey" type="password" autocomplete="off" placeholder="${configured?.hasKey ? "unchanged" : ""}" />
-      <label for="classification-daily-limit">Daily limit per account</label>
-      <input id="classification-daily-limit" name="dailyLimit" type="number" min="1" step="1" required value="${configured?.dailyLimit ?? DEFAULT_DAILY_LIMIT}" />
-      <label><input name="enabled" type="checkbox" ${(configured === null || configured.enabled) && html`checked`} /> Classify mail with it</label>
-      <button type="submit" class="button primary">Save classifier</button>
-    </form>
-    ${
-      configured &&
-      actionForm("ClearClassification", operatorEmail, "Use deployment classifier default", true)
-    }
   </section>`;
 };
 
@@ -190,48 +152,6 @@ const googleClientSection = (operatorEmail: string, view: GoogleClientView): Htm
     </form>
     ${configured && actionForm("ClearGoogleClient", operatorEmail, "Remove Google client", true)}
   </section>`;
-};
-
-export interface TenantClassificationRead {
-  readonly ok: true;
-  readonly userId: string;
-  readonly email: string;
-  readonly settings: UserSettingsResponse;
-}
-
-export interface AdminTenant {
-  readonly userId: string;
-  readonly email: string;
-}
-
-export const tenantClassificationForm = (tenant: TenantClassificationRead): Html => {
-  const { classification } = tenant.settings;
-  const configured = classification.state === "Configured" ? classification : null;
-  const selected = classification.state === "NotConfigured" ? null : classification.presetId;
-  const hasKey = configured !== null && configured.sources.apiKey !== "Default";
-  return html`<form method="post" action="/app/admin/action" class="admin-action classification" data-action="SetTenantClassification" data-target="${tenant.email}">
-      <label for="tenant-${tenant.userId}-preset">Preset</label>
-      <select id="tenant-${tenant.userId}-preset" name="presetId" required>
-        ${tenant.settings.classificationPresets.map(
-          (preset) =>
-            html`<option value="${preset.presetId}" ${selected === preset.presetId && html`selected`}>${preset.label}</option>`,
-        )}
-      </select>
-      <label for="tenant-${tenant.userId}-model">Model</label>
-      <input id="tenant-${tenant.userId}-model" name="model" type="text" autocomplete="off" value="${configured?.model ?? ""}" placeholder="the preset model" />
-      <label for="tenant-${tenant.userId}-base-url">Base URL</label>
-      <input id="tenant-${tenant.userId}-base-url" name="baseUrl" type="url" autocomplete="off" value="${configured?.baseUrl ?? ""}" placeholder="the preset base URL" />
-      <label for="tenant-${tenant.userId}-api-key">API key</label>
-      <input id="tenant-${tenant.userId}-api-key" name="apiKey" type="password" autocomplete="off" placeholder="${hasKey ? "unchanged" : ""}" />
-      <label for="tenant-${tenant.userId}-daily-limit">Daily limit per account</label>
-      <input id="tenant-${tenant.userId}-daily-limit" name="dailyLimit" type="number" min="1" step="1" required value="${configured?.dailyLimit ?? DEFAULT_DAILY_LIMIT}" />
-      <label><input name="enabled" type="checkbox" ${configured?.enabled && html`checked`} /> Classify mail with it</label>
-      <button type="submit" class="button primary">Save classifier</button>
-    </form>
-    ${
-      classification.state !== "NotConfigured" &&
-      actionForm("ClearTenantClassification", tenant.email, "Clear this person's classifier", true)
-    }`;
 };
 
 const personSelect = (
@@ -264,9 +184,7 @@ const restoreSection = (people: readonly string[]): Html => html`<section class=
 export const adminPage = (
   operatorEmail: string,
   users: readonly AdminUser[],
-  classification: Loaded<ClassificationView>,
   googleClient: Loaded<GoogleClientView>,
-  tenants: readonly AdminTenant[],
   restorable: readonly string[],
   isOperator: (email: string) => boolean,
 ): Html =>
@@ -298,37 +216,11 @@ export const adminPage = (
       <p><a href="/admin/audit?days=7">Audit log</a></p>
     </section>
     ${
-      classification.ok
-        ? classificationSection(operatorEmail, classification.view)
-        : loadFailure("Classifier default", "classifier default", classification.message)
-    }
-    ${
       googleClient.ok
         ? googleClientSection(operatorEmail, googleClient.view)
         : loadFailure("Google client", "Google client", googleClient.message)
     }
-    <section class="card">
-      <h2>Tenant classifiers</h2>
-      <p class="muted">Settings and keys saved for people who have opened remit.</p>
-      ${
-        tenants.length === 0
-          ? html`<p class="muted">No tenant exists yet.</p>`
-          : tenants.map(
-              (
-                tenant,
-              ) => html`<details class="tenant-classification" data-settings-path="/app/admin/tenant-classification?userId=${tenant.userId}">
-                <summary>${tenant.email}</summary>
-                <div class="tenant-classification-settings"><p class="muted">Open to load classifier settings.</p></div>
-              </details>`,
-            )
-      }
-    </section>
     ${restoreSection(restorable)}
-    <section class="card">
-      <h2>Mails that are not listed</h2>
-      <p class="muted">Counts, for each folder, the mails that the mail server shows and those that Remit lists, and shows where they differ. It changes nothing.</p>
-      ${actionForm("CountUnlistedMails", operatorEmail, "Count unlisted mails")}
-    </section>
     <section class="card">
       <h2>Removed mailboxes</h2>
       <p class="muted">Counts what the clean-up of mailboxes that were removed earlier would delete, and how much of it belongs to a mailbox that still exists. It deletes nothing.</p>

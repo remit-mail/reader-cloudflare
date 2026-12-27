@@ -3,11 +3,8 @@ import { createOTP } from "@better-auth/utils/otp";
 import { hashPassword, makeSignature, symmetricEncrypt } from "better-auth/crypto";
 import { vi } from "vitest";
 import type {
-  ClassificationInput,
-  ClassificationView,
   GoogleClientInput,
   OperatorSettingsService,
-  TenantClassification,
 } from "../../../src/operator-settings-contract";
 import { createAuth } from "../src/auth";
 import { mailerOf } from "../src/capture";
@@ -30,55 +27,16 @@ export interface SentMail {
 
 export const sent: SentMail[] = [];
 
-export interface ClassificationWriteCall {
-  readonly input: ClassificationInput;
-  readonly operatorEmail: string;
-}
-
-export const classificationWrites: ClassificationWriteCall[] = [];
-export const classificationClears: string[] = [];
-export const tenantClassificationWrites: Array<{
-  readonly email: string;
-  readonly input: ClassificationInput;
-}> = [];
 export const UNFINISHED = "a bookmark whose restore does not finish";
 export const CUT_OFF = "a bookmark whose restore is cut off";
 export const NO_POINTS = "a time without a point on either side, Z";
 export const mailRestores: Array<{ readonly email: string; readonly bookmark: string }> = [];
 export const mailTenants: string[] = [];
-export const tenantClassificationClears: string[] = [];
 export const googleClients: GoogleClientInput[] = [];
-export const tenantClassifications: TenantClassification[] = [];
-
-const NO_CLASSIFIER: ClassificationView = { state: "None", presets: [] };
 
 const operatorSettings: OperatorSettingsService = {
-  readClassification: async () => NO_CLASSIFIER,
-  writeClassification: async (input, operatorEmail) => {
-    classificationWrites.push({ input, operatorEmail });
-    return { ok: true };
-  },
-  clearClassification: async () => {
-    classificationClears.push("cleared");
-  },
-  listTenantEmails: async () => [
-    ...tenantClassifications.map(({ email }) => email),
-    ...mailTenants,
-  ],
-  hasTenant: async (email) =>
-    mailTenants.includes(email) || tenantClassifications.some((tenant) => tenant.email === email),
-  readTenantClassification: async (email) => {
-    const tenant = tenantClassifications.find((candidate) => candidate.email === email);
-    if (tenant === undefined) throw new Error(`tenant ${email} was not found`);
-    return tenant;
-  },
-  writeTenantClassification: async (email, input) => {
-    tenantClassificationWrites.push({ email, input });
-    return { ok: true };
-  },
-  clearTenantClassification: async (email) => {
-    tenantClassificationClears.push(email);
-  },
+  listTenantEmails: async () => mailTenants,
+  hasTenant: async (email) => mailTenants.includes(email),
   revokePersonCredentials: async () => {},
   readGoogleClient: async () => {
     const [stored] = googleClients;
@@ -131,26 +89,6 @@ const operatorSettings: OperatorSettingsService = {
     steps: [{ step: "app: empty accounts", touched: 4, existing: 0, unknown: 0 }],
     unfinished: 0,
     mailsWithoutFolder: 0,
-  }),
-  countUnlistedMails: async () => ({
-    mailboxes: 2,
-    unreachable: 0,
-    folders: [
-      { mailbox: 1, role: "Junk", onServer: 40, listed: 37, syncing: false },
-      { mailbox: 2, role: "Other", onServer: 900, listed: 100, syncing: true },
-      { mailbox: 2, role: "Archive", onServer: 10, listed: 25, syncing: false },
-    ],
-    allMail: [
-      {
-        mailbox: 2,
-        role: "All",
-        onServer: 100,
-        listed: 60,
-        syncing: false,
-        listedInLabels: 185,
-      },
-    ],
-    labelFolders: 0,
   }),
 };
 

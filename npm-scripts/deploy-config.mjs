@@ -23,6 +23,11 @@ const lowerEmail = z
   .email()
   .refine((email) => email === email.toLowerCase(), "a lower case e-mail address");
 
+// The setting of a stage switches its Google sign-in on and says what the client offers there.
+const googleServices = z
+  .union([z.tuple([z.literal("Calendar")]), z.tuple([z.literal("Calendar"), z.literal("Mail")])])
+  .optional();
+
 const HOSTNAME_FIELDS = [
   "app_hostname",
   "dev_app_hostname",
@@ -43,6 +48,8 @@ export const deployConfigSchema = z
     email_sender: lowerEmail,
     dev_email_sender: lowerEmail,
     operator_emails: z.array(lowerEmail).min(1),
+    google_services: googleServices,
+    dev_google_services: googleServices,
   })
   .strict()
   .superRefine((config, context) => {
@@ -197,7 +204,15 @@ export const readDeploySecrets = async (token, accountId) => {
 };
 
 export const stageConfig = (
-  { dev_app_hostname, dev_login_hostname, dev_email_sender, msoauth, classification, ...shared },
+  {
+    dev_app_hostname,
+    dev_login_hostname,
+    dev_email_sender,
+    dev_google_services,
+    msoauth,
+    classification,
+    ...shared
+  },
   stage,
 ) =>
   stage === PROD
@@ -207,10 +222,15 @@ export const stageConfig = (
         app_hostname: dev_app_hostname,
         login_hostname: dev_login_hostname,
         email_sender: dev_email_sender,
+        google_services: dev_google_services,
       };
 
 export const tofuVars = (config, stage) => {
-  const { operator_emails: _operators, ...infra } = stageConfig(config, stage);
+  const {
+    operator_emails: _operators,
+    google_services: _services,
+    ...infra
+  } = stageConfig(config, stage);
   return {
     TF_VAR_project: PROJECT,
     TF_VAR_stage: stage,
@@ -230,6 +250,8 @@ export const configLiterals = ({
   dev_email_sender,
   msoauth,
   classification,
+  google_services: _services,
+  dev_google_services: _devServices,
   ...rest
 }) => {
   const emails = [alert_email, ...operator_emails, email_sender, dev_email_sender];

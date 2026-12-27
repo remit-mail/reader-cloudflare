@@ -1,18 +1,24 @@
 import { randomBytes } from "node:crypto";
 import { cfApi } from "./cf-api.mjs";
 
-export const ensureStoreSecret = async ({ token, accountId, storeId, name, comment }) => {
-  const path = `/accounts/${accountId}/secrets_store/stores/${storeId}/secrets`;
+const secretsPath = ({ accountId, storeId }) =>
+  `/accounts/${accountId}/secrets_store/stores/${storeId}/secrets`;
+
+export const hasStoreSecret = async (store, name) => {
   const listed = await cfApi(
-    token,
+    store.token,
     "GET",
-    `${path}?search=${encodeURIComponent(name)}&per_page=100`,
+    `${secretsPath(store)}?search=${encodeURIComponent(name)}&per_page=100`,
   );
-  if (listed.some((secret) => secret.name === name)) {
+  return listed.some((secret) => secret.name === name);
+};
+
+export const ensureStoreSecret = async (store, { name, comment }) => {
+  if (await hasStoreSecret(store, name)) {
     console.log(`store-secret: ${name} exists; its value stays where it is`);
     return;
   }
-  await cfApi(token, "POST", path, [
+  await cfApi(store.token, "POST", secretsPath(store), [
     {
       name,
       value: randomBytes(32).toString("base64"),

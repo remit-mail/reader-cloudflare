@@ -1,17 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import type { AccountPurgeContext } from "@remit/account-worker/process";
 import { createClient } from "@remit/api-http-client/client/index.js";
-import type { UpdateUserSettingsInput, UserSettingsResponse } from "@remit/api-openapi-types";
 import type { RemitClient } from "@remit/backend/client";
 import { createRemitClient } from "@remit/backend/create-remit-client";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
-import {
-  clearClassificationProviderFor,
-  readUserSettings,
-  type UserSettingsOutcome,
-  updateUserSettingsFor,
-  userSettingsDepsOf,
-} from "@remit/backend/user-settings-operations";
 import {
   APPENDED_UID_BY_SERVER,
   isSentCopyFiled,
@@ -72,7 +64,6 @@ import { classificationDefaultStore } from "../operator-settings";
 import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { MAIL_QUERY } from "../removed-mailboxes/count";
-import { type MailboxFolders, unlistedIn } from "../unlisted-mails";
 import { waitingFlagChanges } from "../waiting-flag-changes";
 import { purgeContext } from "./account-purge";
 import { runFanoutJob } from "./fanout-jobs";
@@ -309,34 +300,6 @@ export class TenantMail extends DurableObject<Env> {
     );
   }
 
-  async readUserSettings(tenantId: string): Promise<UserSettingsResponse> {
-    await this.bootstrap(tenantId);
-    const { client } = await this.compose(tenantId);
-    return readUserSettings(userSettingsDepsOf(client), deriveAccountConfigId(tenantId));
-  }
-
-  async updateUserSettings(
-    tenantId: string,
-    input: UpdateUserSettingsInput,
-  ): Promise<UserSettingsOutcome> {
-    await this.bootstrap(tenantId);
-    const { client } = await this.compose(tenantId);
-    return updateUserSettingsFor(
-      userSettingsDepsOf(client),
-      deriveAccountConfigId(tenantId),
-      input,
-    );
-  }
-
-  async clearClassificationProvider(tenantId: string): Promise<UserSettingsResponse> {
-    await this.bootstrap(tenantId);
-    const { client } = await this.compose(tenantId);
-    return clearClassificationProviderFor(
-      userSettingsDepsOf(client),
-      deriveAccountConfigId(tenantId),
-    );
-  }
-
   async mcp(
     request: Request,
     principal: McpPrincipal,
@@ -554,11 +517,6 @@ export class TenantMail extends DurableObject<Env> {
   /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
   countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
     return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
-  }
-
-  /** The folders of one mailbox where Remit and the mail server differ. It changes nothing. */
-  unlistedMails(accountId: string): MailboxFolders {
-    return unlistedIn(this.ctx.storage.sql, accountId);
   }
 
   /** How many read and star changes wait here for the mail server. It changes nothing. */

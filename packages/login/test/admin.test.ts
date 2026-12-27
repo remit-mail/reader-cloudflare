@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootstrapOperators } from "../src/bootstrap";
 import { mailerOf } from "../src/capture";
 import { configOf } from "../src/config";
-import { countMessage, unlistedMessage } from "../src/routes/admin";
+import { countMessage } from "../src/routes/admin";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
@@ -10,8 +10,6 @@ import {
   addPasskeyRow,
   CUT_OFF,
   call,
-  classificationClears,
-  classificationWrites,
   createUser,
   fromAddress,
   googleClients,
@@ -25,9 +23,6 @@ import {
   type SignedIn,
   settle,
   signIn,
-  tenantClassificationClears,
-  tenantClassifications,
-  tenantClassificationWrites,
   testEnv,
   totpCode,
   UNFINISHED,
@@ -339,169 +334,6 @@ describe("admin step-up", () => {
     ).toBe(3);
   });
 
-  it("sets and clears the classifier default only on the operator's step-up and audits it", async () => {
-    expect((await challenge(operator, "SetClassification", alice)).status).toBe(403);
-    const settings = {
-      presetId: "Mistral",
-      model: "",
-      baseUrl: "",
-      apiKey: "a-classifier-key",
-      dailyLimit: 200,
-      enabled: true,
-    };
-    const writes = classificationWrites.length;
-    const id = await openTotpChallenge(operator, "SetClassification", OPERATOR);
-    const saved = await call("/app/admin/action", {
-      cookie: operator.cookie,
-      body: {
-        adminChallengeId: id,
-        action: "SetClassification",
-        targetEmail: OPERATOR,
-        totpCode: await totpCode(step),
-        classification: settings,
-      },
-    });
-    expect(saved.status).toBe(200);
-    expect(classificationWrites.slice(writes)).toEqual([
-      { input: settings, operatorEmail: OPERATOR },
-    ]);
-
-    expect(
-      await count(
-        "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND event = 'ClassificationSet' AND outcome = ? AND at >= ?",
-        OPERATOR,
-        "Succeeded",
-        step * STEP_MS,
-      ),
-    ).toBe(1);
-    expect(
-      await count(
-        "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND event = 'ClassificationSet' AND outcome = ? AND at >= ?",
-        OPERATOR,
-        "Refused",
-        step * STEP_MS,
-      ),
-    ).toBe(1);
-
-    expect((await challenge(operator, "ClearClassification", alice)).status).toBe(403);
-    vi.setSystemTime((step + 1) * STEP_MS + 10_000);
-    const clears = classificationClears.length;
-    const clearId = await openTotpChallenge(operator, "ClearClassification", OPERATOR);
-    const cleared = await act(
-      operator,
-      clearId,
-      "ClearClassification",
-      OPERATOR,
-      await totpCode(step + 1),
-    );
-    expect(cleared.status).toBe(200);
-    expect(classificationClears).toHaveLength(clears + 1);
-    expect(
-      await count(
-        "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND event = 'ClassificationCleared' AND outcome = ? AND at >= ?",
-        OPERATOR,
-        "Succeeded",
-        (step + 1) * STEP_MS,
-      ),
-    ).toBe(1);
-  });
-
-  it("sets and clears a tenant classifier only on the operator's step-up and audits it", async () => {
-    const target = await testEnv.DB.prepare("SELECT id FROM user WHERE email = ?")
-      .bind(alice)
-      .first<{ id: string }>();
-    expect(target).not.toBeNull();
-    if (target === null) return;
-    tenantClassifications.push({
-      email: alice,
-      settings: {
-        defaultInvitationSenderChosen: false,
-        classificationPresets: [
-          {
-            presetId: "Mistral",
-            label: "Mistral",
-            group: "Hosted",
-            adapterShape: "ChatJsonSchema",
-            defaultBaseUrl: "https://api.eu.mistral.ai/v1",
-            defaultModel: "ministral-8b-latest",
-            needsKey: true,
-            price: { state: "NoPrice" },
-          },
-        ],
-        classification: { state: "NotConfigured" },
-        spam: {
-          thresholds: { state: "Unset" },
-          spamPlacement: "MoveToSpam",
-          phishingPlacement: "MoveToSpam",
-        },
-      },
-    });
-    try {
-      const page = await (await call("/admin", { cookie: operator.cookie })).text();
-      expect(page).toContain(`/app/admin/tenant-classification?userId=${target.id}`);
-      expect(page).not.toContain(`data-action="SetTenantClassification" data-target="${alice}"`);
-      const settingsPage = await (
-        await call(`/app/admin/tenant-classification?userId=${target.id}`, {
-          cookie: operator.cookie,
-        })
-      ).text();
-      expect(settingsPage).toContain(
-        `data-action="SetTenantClassification" data-target="${alice}"`,
-      );
-
-      const settings = {
-        presetId: "Mistral",
-        model: "",
-        baseUrl: "",
-        apiKey: "a-tenant-classifier-key",
-        dailyLimit: 200,
-        enabled: true,
-      } as const;
-      const writes = tenantClassificationWrites.length;
-      const id = await openTotpChallenge(operator, "SetTenantClassification", alice);
-      const saved = await call("/app/admin/action", {
-        cookie: operator.cookie,
-        body: {
-          adminChallengeId: id,
-          action: "SetTenantClassification",
-          targetEmail: alice,
-          totpCode: await totpCode(step),
-          classification: settings,
-        },
-      });
-      expect(saved.status).toBe(200);
-      expect(tenantClassificationWrites.slice(writes)).toEqual([
-        {
-          email: alice,
-          input: settings,
-        },
-      ]);
-      expect(
-        await count(
-          "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND email = ? AND event = 'ClassificationSet' AND outcome = 'Succeeded' AND at >= ?",
-          OPERATOR,
-          alice,
-          step * STEP_MS,
-        ),
-      ).toBe(1);
-
-      vi.setSystemTime((step + 1) * STEP_MS + 10_000);
-      const clears = tenantClassificationClears.length;
-      const clearId = await openTotpChallenge(operator, "ClearTenantClassification", alice);
-      const cleared = await act(
-        operator,
-        clearId,
-        "ClearTenantClassification",
-        alice,
-        await totpCode(step + 1),
-      );
-      expect(cleared.status).toBe(200);
-      expect(tenantClassificationClears.slice(clears)).toEqual([alice]);
-    } finally {
-      tenantClassifications.splice(0);
-    }
-  });
-
   it("finds the points of a person or of the operator, only on a fresh proof", async () => {
     mailTenants.push(alice, OPERATOR);
     try {
@@ -620,40 +452,6 @@ describe("admin step-up", () => {
     expect(message).toContain("Stop here");
     expect(message).toContain("People: 3, counted: 2, missing: 1.");
     expect(message).toContain("app: empty accounts: 4");
-  });
-
-  it("counts unlisted mails on its own proof, and keeps a folder that still syncs out of the total", async () => {
-    const id = await openTotpChallenge(operator, "CountUnlistedMails", OPERATOR);
-    const counted = await act(operator, id, "CountUnlistedMails", OPERATOR, await totpCode(step));
-    expect(counted.status).toBe(200);
-    const { message } = (await counted.json()) as { message: string };
-    expect(message).toContain("that Remit doesn't list: at least 3.");
-    expect(message).toContain("the mail server doesn't show: at least 15.");
-    expect(message).toContain(
-      "Mailbox 1, Junk: the mail server shows 40, Remit lists 37, 3 fewer.\n",
-    );
-    expect(message).toContain("Remit lists 100, 800 fewer. This folder is still syncing");
-    expect(message).toContain(
-      "Mailbox 2, Archive: the mail server shows 10, Remit lists 25, 15 more.\n",
-    );
-    expect(message).toContain(
-      "Mailbox 2, All: the mail server shows 100, Remit lists 60, 40 fewer.",
-    );
-    expect(message).toContain("but Junk and Trash, Remit lists 185,");
-  });
-
-  it("leaves a folder that still syncs and All Mail out where it says that no folder differs", () => {
-    const allMail = { mailbox: 1, role: "All", onServer: 9, listed: 5, syncing: false } as const;
-    const message = unlistedMessage({
-      mailboxes: 1,
-      unreachable: 0,
-      folders: [{ mailbox: 1, role: "Sent", onServer: 1, listed: 2, syncing: true }],
-      allMail: [{ ...allMail, listedInLabels: 8 }],
-      labelFolders: 0,
-    });
-    expect(message).toMatch(
-      /^No folder .* still syncing and those where that is normal\.\nNo folder .* still syncing\.\n/,
-    );
   });
 
   it("takes the Google client only on a fresh proof, and never shows or logs its secret", async () => {
@@ -803,6 +601,20 @@ describe("admin step-up", () => {
       expect(body).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     }
   });
+
+  it.each(["UnlistedMailsCounted", "ClassificationSet", "ClassificationCleared"])(
+    "still opens with an audit line of an action that is gone: %s",
+    async (event) => {
+      await testEnv.DB.prepare(
+        "INSERT INTO audit_event (audit_event_id, at, actor, email, address, event, outcome, client_id) VALUES (?, ?, ?, ?, '', ?, 'Succeeded', 'none')",
+      )
+        .bind(crypto.randomUUID(), Date.now(), OPERATOR, OPERATOR, event)
+        .run();
+      expect((await call("/admin", { cookie: operator.cookie })).status).toBe(200);
+      const audit = await call("/admin/audit?days=7", { cookie: operator.cookie });
+      expect(await audit.text()).toContain(event);
+    },
+  );
 
   it("refuses requests that carry Access credentials", async () => {
     const answer = await call("/admin", {
