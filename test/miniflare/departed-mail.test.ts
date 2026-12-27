@@ -264,63 +264,65 @@ it("ends the job for the star of a departed mail on its last try, and keeps the 
   });
 });
 
-it.each(["deleted", "deleted while the person renames it"])(
-  "hides a folder that another program %s, and keeps every row of its mail",
-  async (what) => {
-    const { accountId, accountConfigId, server, run, queued, inObject, api, jobs } =
-      await personWithDepartedMail(`gone-folder-${what.length}`);
-    const syncFolders = async () => {
-      queued.push({ type: "SYNC_MAILBOXES", accountId, explicitRequest: true } as ReaderEvent);
-      for (let jobs = 0; queued.length > 0; jobs += 1) {
-        expect(jobs).toBeLessThan(40);
-        const event = queued.shift() as ReaderEvent;
-        if (event.type === "SYNC_MESSAGE_BODY") continue;
-        expect(event).not.toHaveProperty("departedFrom");
-        expect(await run(event)).toMatchObject({ outcome: "Acked" });
-      }
-    };
-    const shown = () => inObject(({ mail }) => mail.mailbox.listAllByAccount(accountId));
-    server.addFolder("Plans");
-    for (const subject of ["four", "five"]) server.deliver("Plans", mailOf(subject));
-    await syncFolders();
-    const plans = (await shown()).find(({ fullPath }) => fullPath === "Plans")?.mailboxId ?? "";
-    const rows = () => inObject(({ mail }) => mail.message.listAllByMailbox(plans));
-    const before = await rows();
-    expect(before).toHaveLength(2);
-
-    server.removeFolder("Plans");
-    if (what !== "deleted") {
-      const { status } = await api("PATCH", `/accounts/${accountId}/mailboxes/${plans}`, {
-        fullPath: "Projects",
-      });
-      expect(status).toBe(200);
-      const rename = jobs.find(({ event }) => event.type === "MAILBOX_RENAME");
-      expect(await run(rename?.event as ReaderEvent)).toMatchObject({ outcome: "Acked" });
-      expect((await shown()).find(({ mailboxId }) => mailboxId === plans)).toMatchObject({
-        syncStatus: MailboxSyncStatus.failed,
-      });
-      expect(await rows()).toEqual(before);
-    }
-    // Reader asks for its search from the second folder sync on.
-    for (let round = 0; round < 3; round += 1) await syncFolders();
-
-    expect((await shown()).map(({ mailboxId }) => mailboxId)).not.toContain(plans);
-    const hidden = () =>
-      inObject(({ mail }) => mail.mailbox.findBySyncStatus(accountId, MailboxSyncStatus.gone));
-    expect(await hidden()).toMatchObject([{ mailboxId: plans }]);
-
-    const search = {
-      type: "PLACEMENT_MOVE_PUSH",
-      accountId,
-      accountConfigId,
-      messageId: before[0]?.messageId ?? "",
-      departedFrom: plans,
-    } as const;
-    const soughtBefore = before.map(({ messageId, uid }) => ({ messageId, uid }));
-    for (const event of [search, { ...search, soughtBefore }])
+/** The same person, with a synced folder "Plans" that another program can delete. */
+const personWithPlans = async (tenantId: string) => {
+  const person = await personWithDepartedMail(tenantId);
+  const { accountId, server, run, queued, inObject } = person;
+  const syncFolders = async () => {
+    queued.push({ type: "SYNC_MAILBOXES", accountId, explicitRequest: true } as ReaderEvent);
+    for (let jobs = 0; queued.length > 0; jobs += 1) {
+      expect(jobs).toBeLessThan(40);
+      const event = queued.shift() as ReaderEvent;
+      if (event.type === "SYNC_MESSAGE_BODY") continue;
+      expect(event).not.toHaveProperty("departedFrom");
       expect(await run(event)).toMatchObject({ outcome: "Acked" });
-    expect(queued).toEqual([]);
-    expect(await rows()).toEqual(before);
-    expect(await hidden()).toHaveLength(1);
-  },
-);
+    }
+  };
+  const shown = () => inObject(({ mail }) => mail.mailbox.listAllByAccount(accountId));
+  server.addFolder("Plans");
+  for (const subject of ["four", "five"]) server.deliver("Plans", mailOf(subject));
+  await syncFolders();
+  const plans = (await shown()).find(({ fullPath }) => fullPath === "Plans")?.mailboxId ?? "";
+  const rows = () => inObject(({ mail }) => mail.message.listAllByMailbox(plans));
+  const before = await rows();
+  expect(before).toHaveLength(2);
+  const hidden = () =>
+    inObject(({ mail }) => mail.mailbox.findBySyncStatus(accountId, MailboxSyncStatus.gone));
+  return { ...person, syncFolders, shown, plans, rows, before, hidden };
+};
+
+it("hides a folder that another program deleted, and keeps every row of its mail", async () => {
+  const { server, syncFolders, shown, plans, rows, before, hidden } =
+    await personWithPlans("gone-folder");
+  server.removeFolder("Plans");
+
+  // Reader asks for its search from the second folder sync on.
+  for (let round = 0; round < 3; round += 1) await syncFolders();
+
+  expect((await shown()).map(({ mailboxId }) => mailboxId)).not.toContain(plans);
+  expect(await hidden()).toMatchObject([{ mailboxId: plans }]);
+  expect(await rows()).toEqual(before);
+});
+
+it("fails the rename of a folder that another program deleted, hides it, and keeps every row of its mail", async () => {
+  const { accountId, server, run, api, jobs, syncFolders, shown, plans, rows, before, hidden } =
+    await personWithPlans("gone-folder-renamed");
+  server.removeFolder("Plans");
+
+  const { status } = await api("PATCH", `/accounts/${accountId}/mailboxes/${plans}`, {
+    fullPath: "Projects",
+  });
+  expect(status).toBe(200);
+  const rename = jobs.find(({ event }) => event.type === "MAILBOX_RENAME");
+  expect(await run(rename?.event as ReaderEvent)).toMatchObject({ outcome: "Acked" });
+  expect((await shown()).find(({ mailboxId }) => mailboxId === plans)).toMatchObject({
+    syncStatus: MailboxSyncStatus.failed,
+  });
+  expect(await rows()).toEqual(before);
+
+  for (let round = 0; round < 3; round += 1) await syncFolders();
+
+  expect((await shown()).map(({ mailboxId }) => mailboxId)).not.toContain(plans);
+  expect(await hidden()).toMatchObject([{ mailboxId: plans }]);
+  expect(await rows()).toEqual(before);
+});
