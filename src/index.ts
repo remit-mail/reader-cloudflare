@@ -26,6 +26,7 @@ import { errorKindOf, messageOf } from "./error-kind";
 import {
   apiError,
   dropTenantWork,
+  notFound,
   quotaExceeded,
   rateLimited,
   refusedApiBody,
@@ -58,6 +59,7 @@ import {
   callbackTenant,
   feedNotFound,
   feedRateLimited,
+  isProviderPath,
   loggedPath,
   oauthRefused,
   reportedTenant,
@@ -308,6 +310,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     if (reported.state === "Nothing") return new Response(null, { status: 204 });
     return servePublic(request, env, reported.tenantId);
   }
+  if (isProviderPath(url.pathname)) return notFound("sign-in provider");
   // Access bypasses /signout and every path under it; only the exact path answers.
   if (url.pathname.startsWith("/signout/")) return new Response(null, { status: 404 });
   if (url.pathname === "/signout") {
