@@ -42,15 +42,15 @@ const ANSWER = {
 };
 const CONFIG = {
   account_id: "0".repeat(32),
-  zone_name: "example.com",
-  app_hostname: "mail.example.com",
-  dev_app_hostname: "dev.example.com",
-  alert_email: "ops@example.com",
-  login_hostname: "login.example.com",
-  dev_login_hostname: "login-dev.example.com",
-  email_sender: "remit@send.example.com",
-  dev_email_sender: "remit@send-dev.example.com",
-  operator_emails: ["ops@example.com"],
+  zone_name: "example.test",
+  app_hostname: "mail.example.test",
+  dev_app_hostname: "dev.example.test",
+  alert_email: "ops@example.test",
+  login_hostname: "login.example.test",
+  dev_login_hostname: "login-dev.example.test",
+  email_sender: "remit@send.example.test",
+  dev_email_sender: "remit@send-dev.example.test",
+  operator_emails: ["ops@example.test"],
 };
 
 // Stands in for the released commit: strict, like the real schema.
@@ -77,7 +77,7 @@ const answer = (name) => {
 };
 globalThis.fetch = async (input, init) => {
   const { hostname } = new URL(input);
-  if (hostname === "mail.example.com")
+  if (hostname === "mail.example.test")
     return new Response("{}", { headers: { "x-remit-build": "a".repeat(40) } });
   if (hostname === "api.cloudflare.com") return answer("bucket");
   if (hostname !== "openrouter.ai") throw new Error("no stand-in for " + hostname);
