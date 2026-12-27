@@ -283,16 +283,16 @@ const personWithPlans = async (tenantId: string) => {
   for (const subject of ["four", "five"]) server.deliver("Plans", mailOf(subject));
   await syncFolders();
   const plans = (await shown()).find(({ fullPath }) => fullPath === "Plans")?.mailboxId ?? "";
-  const rows = () => inObject(({ mail }) => mail.message.listAllByMailbox(plans));
-  const before = await rows();
+  const plansRows = () => inObject(({ mail }) => mail.message.listAllByMailbox(plans));
+  const before = await plansRows();
   expect(before).toHaveLength(2);
   const hidden = () =>
     inObject(({ mail }) => mail.mailbox.findBySyncStatus(accountId, MailboxSyncStatus.gone));
-  return { ...person, syncFolders, shown, plans, rows, before, hidden };
+  return { ...person, syncFolders, shown, plans, plansRows, before, hidden };
 };
 
 it("hides a folder that another program deleted, and keeps every row of its mail", async () => {
-  const { server, syncFolders, shown, plans, rows, before, hidden } =
+  const { server, syncFolders, shown, plans, plansRows, before, hidden } =
     await personWithPlans("gone-folder");
   server.removeFolder("Plans");
 
@@ -301,12 +301,23 @@ it("hides a folder that another program deleted, and keeps every row of its mail
 
   expect((await shown()).map(({ mailboxId }) => mailboxId)).not.toContain(plans);
   expect(await hidden()).toMatchObject([{ mailboxId: plans }]);
-  expect(await rows()).toEqual(before);
+  expect(await plansRows()).toEqual(before);
 });
 
 it("fails the rename of a folder that another program deleted, hides it, and keeps every row of its mail", async () => {
-  const { accountId, server, run, api, jobs, syncFolders, shown, plans, rows, before, hidden } =
-    await personWithPlans("gone-folder-renamed");
+  const {
+    accountId,
+    server,
+    run,
+    api,
+    jobs,
+    syncFolders,
+    shown,
+    plans,
+    plansRows,
+    before,
+    hidden,
+  } = await personWithPlans("gone-folder-renamed");
   server.removeFolder("Plans");
 
   const { status } = await api("PATCH", `/accounts/${accountId}/mailboxes/${plans}`, {
@@ -318,11 +329,11 @@ it("fails the rename of a folder that another program deleted, hides it, and kee
   expect((await shown()).find(({ mailboxId }) => mailboxId === plans)).toMatchObject({
     syncStatus: MailboxSyncStatus.failed,
   });
-  expect(await rows()).toEqual(before);
+  expect(await plansRows()).toEqual(before);
 
   for (let round = 0; round < 3; round += 1) await syncFolders();
 
   expect((await shown()).map(({ mailboxId }) => mailboxId)).not.toContain(plans);
   expect(await hidden()).toMatchObject([{ mailboxId: plans }]);
-  expect(await rows()).toEqual(before);
+  expect(await plansRows()).toEqual(before);
 });
