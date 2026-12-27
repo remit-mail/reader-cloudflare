@@ -132,6 +132,7 @@ export class DefaultTenant extends DurableObject<TestEnv> {
       },
       deriveAccountConfigId(route.kind === "Person" ? route.tenantId : identity.sub),
       "Host",
+      null,
     );
     const answered = new Response(response.body, response);
     answered.headers.set("x-account-config-read", accountConfigIds.join(","));
