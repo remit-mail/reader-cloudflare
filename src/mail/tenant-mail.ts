@@ -91,7 +91,7 @@ import { schedulerTick } from "./scheduler-tick";
 import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
 
 const NEVER_FILED =
-  "Sent, but not filed: storing a copy in the Sent folder never completed. The message was delivered.";
+  "This message was sent, but remit couldn't store a copy in Sent. You don't need to send it again.";
 
 interface Composed {
   readonly tenantId: string;

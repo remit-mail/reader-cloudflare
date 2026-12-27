@@ -284,7 +284,7 @@ it("shows a mail that went out when its copy for Sent is given up, and never sen
   expect(await mail.draft(id)).toMatchObject({
     status: "unfiled",
     sentAt: expect.any(Number),
-    lastError: expect.stringContaining("The message was delivered"),
+    lastError: expect.stringContaining("This message was sent"),
     attachments: [{ filename: PLAN.name }],
   });
   for (const job of mail.sends()) expect(await mail.deliver(job, 2)).toBe("Acked");
