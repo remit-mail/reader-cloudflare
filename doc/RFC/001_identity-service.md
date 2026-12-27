@@ -33,7 +33,7 @@ An operator sends an invite. The person opens the link, confirms with a button a
 
 Sessions feel long. The login session lasts weeks, and Access renews its own short session from it in the background. Signing out, a reset or an operator action ends the login session at once, and Access follows within 15 minutes.
 
-Operators are named in the deployment config. A plain admin page in the login app lets them invite, disable, enable, reset factors and end every session of a person. Each action asks an operator who set up a second factor for a fresh passkey or authenticator check.
+The login app has no page for operators. One command, run by somebody who may deploy the Workers, invites, disables or enables a person, or resets their second factor.
 
 Agent credentials reach neither the login database, nor its secrets, nor its logs.
 
@@ -63,7 +63,7 @@ flowchart LR
 - **FR-4 Recover.** An emailed link resets a forgotten password, signs out every other device and never skips the second factor. A dead link mails a fresh one on request. A backup code or an operator reset recovers a lost phone. (BR-2)
 - **FR-5 Long sessions.** The login session rolls for 90 days. Access renews its 15-minute session from it without a prompt. (BR-2)
 - **FR-6 Security page.** A person manages factors and password on the login site. Reader's settings link to it. (BR-2)
-- **FR-7 Operator actions.** An operator invites, disables, enables, resets factors and signs a person out everywhere. Each action is bound to that operator's session, that action and that person. It needs a fresh second-factor check when the operator has a second factor. (BR-1, BR-3)
+- **FR-7 Operator actions.** An operator invites, disables, enables and resets factors with a command. Disabling a person and resetting their factors also sign them out everywhere. No address on the internet takes these actions. (BR-1, BR-3)
 - **FR-8 Self-host kill switch.** One command turns sign-in off on self-host and revokes every session. Turning it on again keeps all data. (BR-3)
 - **FR-9 Self-host People page.** A signed-in user lists every account, and signs out, resets, disables or enables another. Each needs the caller's password. Shell commands enable and reset an account. (BR-1, BR-3)
 
@@ -88,7 +88,7 @@ flowchart LR
 
 **What happens at cutover?** The login app reaches dev first, then prod beside the PIN. The PIN goes once every current user has signed in through it. When a person's identity changes, we wipe their mail store and resync it.
 
-**Can an agent invite someone?** Every admin action takes an operator's login session, plus a second-factor check made for that action when the operator has a second factor. Agents hold neither.
+**Can an agent invite someone?** The command needs a Cloudflare token that may deploy Workers. The token that agents hold only reads.
 
 **Why has self-host no admin role?** Self-host trusts every account it holds. The People page opens only after self sign-up closes. Each action needs the caller's password, and the shell undoes any of them.
 
@@ -100,17 +100,11 @@ Removing the login identity provider or its policy from the reader application s
 
 Its database, secrets and session cookie belong to the login app alone. Reader has no binding to the login database. The login domain has no Access application in front of it, because the login app is the identity provider. An infrastructure check fails the plan when any Access application names the login domain.
 
-Operators are the addresses in the `operator_emails` field of the deployment config. The deployment config stays out of git. An operator signs in like everyone else, and a second factor is a choice for them too. Each admin action runs these steps:
+Operators are the addresses in the `operator_emails` field of the deployment config. The deployment config stays out of git. They get the first invites of a new server and may set the classifier for everybody. An operator signs in like everyone else, and a second factor is a choice for them too.
 
-1. The page asks the login app for a challenge for one action and one target.
-2. A challenge is recorded, bound to the operator, the session, the action and its target. It lives 2 minutes.
-3. An operator answers with a user-verified passkey assertion, or an authenticator code when they hold no passkey. An operator who holds neither answers with no proof, and the audit record says so. The login app looks up what they hold when the action runs, so a factor added after the challenge is asked for. Backup codes never unlock an admin action.
-4. Consuming the challenge comes before checking the proof. A challenge works once, for its own action and target only. An authenticator time step works once.
-5. A failed proof counts toward backoff and is audited.
+Operator actions go through a command that calls the login app over a remote service binding of Cloudflare. The login app has no route for them, so a login session, an operator's included, gives no way to act on another person. Whoever may deploy the Workers may run the command.
 
-To anyone who is not an operator, every admin path answers the same 404 as an unknown path. No operator can disable, enable, reset the factors of, or sign out everywhere any operator account, their own included; an operator leaves only through the deployment config. Inviting an operator address is allowed, since it acts on no account and is how later operators join.
-
-The first operator is invited by a scheduled job. While no operator has an account, the job sends each operator email an ordinary 7-day invite. It stops once any operator has an account. Later operators are invited from the admin page.
+The first operator is invited by a scheduled job. While no operator has an account, the job sends each operator email an ordinary 7-day invite. It stops once any operator has an account. Later operators are invited with the command.
 
 Agents hold a read-biased debug token and the agent service token. This change drops D1 read and Workers tail from the debug token, because Cloudflare scopes both to the whole account and a tail event carries the request's cookies. Invocation logs are off on the login app, and it writes application logs from a field allowlist that holds no body, cookie, header, token or code. That service token works only through Access, and no Access application covers the login domain. On top of that, the login app refuses, with 403, any request that carries an Access service-token header, an Access JWT or an Access cookie.
 
@@ -124,31 +118,30 @@ Assets, in order of value:
 
 1. The signing keys. A forged ID token is any user to Access, and so every tenant.
 2. The auth secret. It decrypts the signing keys, authenticator secrets and backup codes, and signs session cookies.
-3. Operator accounts. An operator invites anyone and disables or resets any account that is not an operator's.
+3. A Cloudflare token that may deploy the Workers. Whoever holds it can run the operator command and change all code.
 4. Credentials: password hashes, authenticator secrets, backup codes and passkey public keys.
 5. Sessions: login sessions and Access sessions.
 6. The OIDC client secret.
 7. Invite tokens and reset links in transit.
 8. Audit records, which hold emails and network addresses.
 
-| Threat                                           | Mitigation                                                                                                                                                                               | Residual                                                   |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Someone creates an account without an invite     | Open sign-up is off. The only path that creates a user sits behind a grant that only the invite POST issues                                                                              | None known                                                 |
-| A mail scanner or link preview redeems an invite | The token sits in the URL fragment, which never reaches a server. Only the Continue POST redeems it                                                                                      | None                                                       |
-| Password guessing                                | Backoff per account and per IP after 5 failures, up to 2 minutes per account and 15 minutes per IP. Passkey sign-in is exempt, so a stranger cannot lock a passkey user out              | One network can try slowly                                 |
-| Account enumeration through reset                | The reset and fresh-link requests answer before any lookup, with one status and body for every email and token                                                                           | None known                                                 |
-| A reset link bypasses the second factor          | A link sets a password only. No session exists until the passkey or app step passes, and the session it makes is not confirmed for factor changes                                        | None                                                       |
-| A reset link leaks from a log or a Referer       | The token sits in the URL fragment, which the page strips on load. It works once, for 1 hour, and the database holds only its hash                                                       | Anyone who reads the inbox within the hour                 |
-| A dead link mails someone a working one          | A fresh link goes only to the address the old one went to. A revoked invite, a disabled account and an unknown token get nothing                                                         | None known                                                 |
-| A stolen Access cookie                           | It lives 15 minutes and cannot renew once the login session ends                                                                                                                         | Up to 15 minutes of access                                 |
-| An authorization code redeemed after sign-out    | The token endpoint refuses a code whose login session is gone or whose user is disabled                                                                                                  | None known                                                 |
-| Cross-site POST                                  | Exact `Origin` check, SameSite cookies, no framing                                                                                                                                       | None known                                                 |
-| An open redirect at sign-in                      | One registered client with one exact redirect URI per stage. A mismatch shows an error and redirects nowhere                                                                             | None                                                       |
-| An agent reaches identity data                   | No database or tail read, invocation logs off, Access headers refused on the login domain                                                                                                | The infrastructure state holds the OIDC client secret      |
-| An operator's step-up is replayed                | A challenge is single-use, bound to action, target and session, and lives 2 minutes                                                                                                      | An authenticator-only operator is as strong as their phone |
-| Someone takes the first operator's invite        | The bootstrap invite goes only to operator addresses, and stops once any operator has an account                                                                                         | The first person to read that inbox                        |
-| Session tokens read from the database            | The cookie carries the token plus an HMAC with the auth secret, so a database read alone cannot present a session                                                                        | Tokens sit in plain text in the login database             |
-| Dev and prod share one Zero Trust organization   | Every Access application lists its allowed identity providers. A check keeps each stage's login provider off the other stage. Each stage has its own database, cookie and passkey domain | The organization session is one setting for both           |
+| Threat                                           | Mitigation                                                                                                                                                                               | Residual                                              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Someone creates an account without an invite     | Open sign-up is off. The only path that creates a user sits behind a grant that only the invite POST issues                                                                              | None known                                            |
+| A mail scanner or link preview redeems an invite | The token sits in the URL fragment, which never reaches a server. Only the Continue POST redeems it                                                                                      | None                                                  |
+| Password guessing                                | Backoff per account and per IP after 5 failures, up to 2 minutes per account and 15 minutes per IP. Passkey sign-in is exempt, so a stranger cannot lock a passkey user out              | One network can try slowly                            |
+| Account enumeration through reset                | The reset and fresh-link requests answer before any lookup, with one status and body for every email and token                                                                           | None known                                            |
+| A reset link bypasses the second factor          | A link sets a password only. No session exists until the passkey or app step passes, and the session it makes is not confirmed for factor changes                                        | None                                                  |
+| A reset link leaks from a log or a Referer       | The token sits in the URL fragment, which the page strips on load. It works once, for 1 hour, and the database holds only its hash                                                       | Anyone who reads the inbox within the hour            |
+| A dead link mails someone a working one          | A fresh link goes only to the address the old one went to. A revoked invite, a disabled account and an unknown token get nothing                                                         | None known                                            |
+| A stolen Access cookie                           | It lives 15 minutes and cannot renew once the login session ends                                                                                                                         | Up to 15 minutes of access                            |
+| An authorization code redeemed after sign-out    | The token endpoint refuses a code whose login session is gone or whose user is disabled                                                                                                  | None known                                            |
+| Cross-site POST                                  | Exact `Origin` check, SameSite cookies, no framing                                                                                                                                       | None known                                            |
+| An open redirect at sign-in                      | One registered client with one exact redirect URI per stage. A mismatch shows an error and redirects nowhere                                                                             | None                                                  |
+| An agent reaches identity data                   | No database or tail read, invocation logs off, Access headers refused on the login domain                                                                                                | The infrastructure state holds the OIDC client secret |
+| Someone takes the first operator's invite        | The bootstrap invite goes only to operator addresses, and stops once any operator has an account                                                                                         | The first person to read that inbox                   |
+| Session tokens read from the database            | The cookie carries the token plus an HMAC with the auth secret, so a database read alone cannot present a session                                                                        | Tokens sit in plain text in the login database        |
+| Dev and prod share one Zero Trust organization   | Every Access application lists its allowed identity providers. A check keeps each stage's login provider off the other stage. Each stage has its own database, cookie and passkey domain | The organization session is one setting for both      |
 
 ## Appendix: The OIDC flow
 
@@ -179,7 +172,7 @@ The login app registers one client per stage, seeded by the deploy, with the Acc
 
 Access reads the email claim from the login app's ID token and asserts its own subject for that identity, not the login app's. Reader derives the tenant from the Access subject, so a person whose Access subject changes at cutover gets a new tenant.
 
-The signing keys rotate every 90 days and the old public key stays published for 2 days. An operator can rotate them from the admin page. On a suspected compromise the same action removes every old key and every session, so every device fails renewal within 15 minutes.
+The signing keys rotate every 90 days and the old public key stays published for 2 days.
 
 ## Appendix: Session mechanics
 
@@ -191,7 +184,6 @@ The signing keys rotate every 90 days and the old public key stays published for
 | Authorization code                         | 10 minutes                                                                       |
 | ID and access token                        | 15 minutes, no refresh token                                                     |
 | Reauthentication window for factor changes | 5 minutes, per session. Setting the invite password opens it; a reset does not   |
-| Operator challenge                         | 2 minutes, one action                                                            |
 | Invite                                     | 7 days, single use                                                               |
 | Reset link                                 | 1 hour, single use, replaced by a newer link                                     |
 
@@ -203,13 +195,12 @@ When the Access session lapses, Access redirects to the login app. A live login 
 | Sign out everywhere, by the user | This device at once, others within 15 minutes                                   |
 | Password reset                   | Every other device within 15 minutes                                            |
 | Password change                  | Every other device within 15 minutes                                            |
-| Operator: sign out everywhere    | Every device within 15 minutes                                                  |
 | Operator: reset factors          | Removes the app, backup codes and passkeys, then every device within 15 minutes |
 | Operator: disable                | Every device within 15 minutes, and sign-in says the account is disabled        |
 
 An operator action runs in one database batch: disable the user, delete the sessions, then delete the issued tokens.
 
-Adding or removing a factor, changing the password, regenerating backup codes and signing out everywhere each need the password or a passkey from the last 5 minutes, on the same session. Setting the invite password counts as that check for the session it creates, so onboarding asks for the password once; a reset never counts, and no window satisfies an operator step-up. After a confirm, the change the person picked runs without a second press. Each change sends the account a notice by email.
+Adding or removing a factor, changing the password, regenerating backup codes and signing out everywhere each need the password or a passkey from the last 5 minutes, on the same session. Setting the invite password counts as that check for the session it creates, so onboarding asks for the password once; a reset never counts. After a confirm, the change the person picked runs without a second press. Each change sends the account a notice by email.
 
 While prod allows both the PIN and the login app, Access shows its chooser at each renewal. Once the PIN is gone, Access sends a visitor straight to the login app.
 
@@ -250,7 +241,7 @@ Every action, kill switch change and refusal writes an audit record with time, a
 | Identity provider | The service that signs a person in and tells Access who they are             |
 | OIDC              | OpenID Connect, the protocol Access uses to ask an identity provider         |
 | Login app         | The Worker on its own domain that is reader's identity provider              |
-| Operator          | A person named in the deployment config who runs the admin page              |
+| Operator          | A person named in the deployment config, or who runs the command             |
 | Step-up           | A fresh proof of identity for one sensitive action                           |
 | Second factor     | A passkey, or an authenticator app with backup codes                         |
 | Kill switch       | One control that stops every sign-in at once                                 |

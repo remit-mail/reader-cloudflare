@@ -9,6 +9,7 @@ import {
 import { createClient } from "@remit/api-http-client/client/index.js";
 import { strFromU8, unzipSync } from "fflate";
 import { z } from "zod";
+import { runOperator } from "../../npm-scripts/run-operator";
 import { ApiClient, waitFor } from "../.reader/packages/e2e/src/api.js";
 import {
   buildClassificationFixtures,
@@ -37,7 +38,6 @@ import {
   waitForAcceptedMessage,
 } from "../.reader/packages/e2e/src/smtp-sink.js";
 import { d1Store, devTenantId, loginStore, rowsIn } from "./local-store.js";
-import { signInLoginOperator } from "./login-operator";
 import { plainTextUrlOf, tenantRequest } from "./tenant";
 
 const DEV_IDENTITY = "e2e@remit.test";
@@ -163,10 +163,7 @@ test("an operator mutation is audited with the connecting address, not a client-
   ).toEqual([{ address: "192.0.2.10" }]);
 });
 
-test("an operator disables a hosted person on the login admin page", async ({ playwright }) => {
-  test.setTimeout(180_000);
-  const operator = await signInLoginOperator(playwright.request);
-
+test("disabling a person stops their calendar feed", async () => {
   const personClient = clientFor(PERSON);
   const calendar = await calendarOperationsCreateCalendar({
     client: personClient,
@@ -188,9 +185,8 @@ test("an operator disables a hosted person on the login admin page", async ({ pl
   const feedUrl = `${process.env.E2E_BASE_URL}/api/feeds/calendar/${feed.data.feedToken}.ics`;
   expect((await fetch(feedUrl)).status).toBe(200);
 
-  expect(await operator.disable(PERSON)).toBe(`Disabled ${PERSON}.`);
+  runOperator("e2e", "disable", PERSON);
   expect((await fetch(feedUrl)).status).toBe(404);
-  expect(await operator.adminPage()).toContain(`data-action="Enable" data-target="${PERSON}"`);
 });
 
 interface Shared {

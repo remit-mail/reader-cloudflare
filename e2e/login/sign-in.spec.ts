@@ -1,5 +1,6 @@
 import type { Server } from "node:http";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { runOperator } from "../../npm-scripts/run-operator";
 import { Authenticator } from "../authenticator";
 import {
   type Authorization,
@@ -199,14 +200,6 @@ test("skip for now opens remit", async ({ page }) => {
   const auth = authorization();
   await page.goto(auth.url);
   await completeAuthorization(page, auth, NEWCOMER);
-
-  // This newcomer is an operator too. A dialog that asks for a code would leave the banner empty.
-  await page.goto(`${BASE_URL}/admin`);
-  await page.locator("#invite-email").fill("friend@remit.test");
-  await page.getByRole("button", { name: "Invite", exact: true }).click();
-  await expect(page.locator("#banner")).toContainText("Invited friend@remit.test.");
-  await page.goto(`${BASE_URL}/admin/audit`);
-  await expect(page.getByRole("cell", { name: "AdminNoSecondFactor" })).toBeVisible();
 });
 
 const requestResetLink = async (page: Page, email: string): Promise<string> => {
@@ -282,39 +275,11 @@ test("a reset link on an app account lands on the second step", async ({ page })
 
 const REVOKED = "revoked@remit.test";
 
-const confirmWithApp = (page: Page): void => {
-  page.once("dialog", async (dialog) => {
-    await dialog.accept(await authenticator.currentStepCode());
-  });
-};
-
-test("an operator revokes an invite and its fresh link sends nothing", async ({
-  page,
-  request,
-}) => {
-  test.setTimeout(300_000);
-  await page.context().clearCookies();
-  await signIn(page, OPERATOR, RESET_PASSWORD);
-  await expect(page.getByRole("heading", { name: "Enter your app code" })).toBeVisible();
-  await page.locator("#code").fill(await authenticator.code());
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.waitForURL((url) => !url.href.startsWith(BASE_URL));
-
-  await page.goto(`${BASE_URL}/admin`);
+test("a revoked invite is dead and its fresh link sends nothing", async ({ request }) => {
   const seen = sentMails().length;
-  await page.locator("#invite-email").fill(REVOKED);
-  confirmWithApp(page);
-  await page.getByRole("button", { name: "Invite", exact: true }).click();
-  await expect(page.locator("#banner")).toContainText(`Invited ${REVOKED}.`, {
-    timeout: 70_000,
-  });
+  runOperator("e2e", "invite", REVOKED);
   const token = new URL(await waitForInvite(request, seen, REVOKED)).hash.slice(1);
-
-  confirmWithApp(page);
-  await page.locator(`form[data-action="RevokeInvite"][data-target="${REVOKED}"] button`).click();
-  await expect(page.locator("#banner")).toContainText(`Revoked the invite of ${REVOKED}.`, {
-    timeout: 70_000,
-  });
+  runOperator("e2e", "revoke-invite", REVOKED);
 
   const before = sentMails().length;
   expect((await post(request, "/app/link/fresh", { token })).status()).toBe(202);
