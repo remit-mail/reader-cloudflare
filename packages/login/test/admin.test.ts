@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootstrapOperators } from "../src/bootstrap";
 import { mailerOf } from "../src/capture";
 import { configOf } from "../src/config";
-import { countMessage } from "../src/routes/admin";
+import { countMessage, unlistedMessage } from "../src/routes/admin";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
@@ -558,8 +558,32 @@ describe("admin step-up", () => {
     expect(counted.status).toBe(200);
     const { message } = (await counted.json()) as { message: string };
     expect(message).toContain("that Remit doesn't list: at least 3.");
-    expect(message).toContain("Mailbox 1, Junk: 3 not listed, of 40 on the mail server.");
-    expect(message).toContain("Mailbox 2, Other: 800 not listed");
+    expect(message).toContain("the mail server doesn't show: at least 15.");
+    expect(message).toContain(
+      "Mailbox 1, Junk: the mail server shows 40, Remit lists 37, 3 fewer.\n",
+    );
+    expect(message).toContain("Remit lists 100, 800 fewer. This folder is still syncing");
+    expect(message).toContain(
+      "Mailbox 2, Archive: the mail server shows 10, Remit lists 25, 15 more.\n",
+    );
+    expect(message).toContain(
+      "Mailbox 2, All: the mail server shows 100, Remit lists 60, 40 fewer.",
+    );
+    expect(message).toContain("but Junk and Trash, Remit lists 185,");
+  });
+
+  it("leaves a folder that still syncs and All Mail out where it says that no folder differs", () => {
+    const allMail = { mailbox: 1, role: "All", onServer: 9, listed: 5, syncing: false } as const;
+    const message = unlistedMessage({
+      mailboxes: 1,
+      unreachable: 0,
+      folders: [{ mailbox: 1, role: "Sent", onServer: 1, listed: 2, syncing: true }],
+      allMail: [{ ...allMail, listedInLabels: 8 }],
+      labelFolders: 0,
+    });
+    expect(message).toMatch(
+      /^No folder .* still syncing and those where that is normal\.\nNo folder .* still syncing\.\n/,
+    );
   });
 
   it("takes the Google client only on a fresh proof, and never shows or logs its secret", async () => {

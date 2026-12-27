@@ -110,18 +110,24 @@ export interface UnlistedFolder {
   /** Mails the server said the folder has, at its last sync. */
   readonly onServer: number;
   readonly listed: number;
-  readonly unlisted: number;
   /** Its mails are still being read, so a difference is normal. */
   readonly syncing: boolean;
+}
+
+export interface AllMailFolder extends UnlistedFolder {
+  /** Mails Remit lists in all label folders together. The server keeps each in All Mail too. */
+  readonly listedInLabels: number;
 }
 
 export interface UnlistedMailCount {
   readonly mailboxes: number;
   /** Mailboxes of people whose mail database can't be found. */
   readonly unreachable: number;
-  /** The folders where Remit lists fewer mails than the server holds. */
+  /** The folders where the two numbers differ and that is not normal. */
   readonly folders: readonly UnlistedFolder[];
-  /** Such folders where the difference is normal, because the folders are labels. */
+  /** Each All Mail folder of a server whose folders are labels, whatever its numbers. */
+  readonly allMail: readonly AllMailFolder[];
+  /** Other folders that list fewer mails, which is normal because the folders are labels. */
   readonly labelFolders: number;
 }
 
