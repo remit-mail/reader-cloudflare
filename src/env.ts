@@ -23,6 +23,8 @@ export interface MailEnv {
   readonly MSOAUTH_CLIENT_SECRET?: SecretsStoreSecret;
   readonly MSOAUTH_OVERRIDES?: string;
   readonly CLASSIFICATION_DEFAULT_PRESET?: string;
+  readonly CLASSIFICATION_DEFAULT_MODEL?: string;
+  readonly CLASSIFICATION_DEFAULT_BASE_URL?: string;
   readonly CLASSIFICATION_DEFAULT_API_KEY?: SecretsStoreSecret;
   readonly SPAM_PIPELINE?: string;
 }
