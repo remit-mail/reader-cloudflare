@@ -1,4 +1,4 @@
-import { and, eq, ne, notExists, sql } from "drizzle-orm";
+import { and, eq, ne, notExists, or, sql } from "drizzle-orm";
 import type { Tenant, VerifiedIdentity } from "./access";
 import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
@@ -95,12 +95,17 @@ export const mailTenantOfEmail = async (
   return row?.tenantId;
 };
 
-export const mailTenantEmails = async (binding: D1Database): Promise<readonly string[]> => {
-  const rows = await openAppDb(binding)
-    .selectDistinct({ email: tenantEmails.email })
-    .from(tenantEmails)
-    .innerJoin(tenantKeys, eq(tenantKeys.tenantId, tenantEmails.tenantId));
-  return rows.map((row) => row.email);
+/** `person` is an email address or a tenant id, because the agent token on dev has no address. */
+export const mailTenantOfPerson = async (
+  binding: D1Database,
+  person: string,
+): Promise<string | undefined> => {
+  const [row] = await openAppDb(binding)
+    .selectDistinct({ tenantId: tenantKeys.tenantId })
+    .from(tenantKeys)
+    .leftJoin(tenantEmails, eq(tenantEmails.tenantId, tenantKeys.tenantId))
+    .where(or(eq(tenantKeys.tenantId, person), eq(tenantEmails.email, normalizedEmail(person))));
+  return row?.tenantId;
 };
 
 export const isTenantDisabled = async (

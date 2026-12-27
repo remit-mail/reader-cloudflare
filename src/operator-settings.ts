@@ -14,19 +14,13 @@ import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { classificationDefaults } from "./db/schema";
 import type { Env, MailEnv } from "./env";
-import { clearGoogleClient, readGoogleClient, writeGoogleClient } from "./google-client";
 import { findMailPoints, restoreMail } from "./mail-restore";
 import type {
-  GoogleClientInput,
-  GoogleClientView,
-  GoogleClientWrite,
   MailPointsAnswer,
   MailRestore,
   OperatorSettingsService,
-  RemovedMailboxCount,
 } from "./operator-settings-contract";
-import { countRemovedMailboxes } from "./removed-mailboxes/count";
-import { mailTenantEmails, mailTenantOfEmail, tenantOfEmail } from "./tenant-email";
+import { mailTenantOfPerson, tenantOfEmail } from "./tenant-email";
 
 const DEPLOYMENT = "Deployment";
 const CLASSIFICATION = "classification_default";
@@ -70,11 +64,7 @@ export const classificationDefaultOf = async (
 
 const refused = (message: string): ClassificationWrite => ({ ok: false, message });
 
-const mailTenantOf = async (env: Env, email: string): Promise<string> => {
-  const tenantId = await mailTenantOfEmail(env.DB, email);
-  if (tenantId === undefined) throw new Error(`${email} has no mail tenant`);
-  return tenantId;
-};
+const noMail = (person: string) => ({ ok: false, message: `${person} has no mail.` }) as const;
 
 export const writeClassification = async (
   env: MailEnv,
@@ -148,14 +138,6 @@ export const classificationDefaultStore = (
 };
 
 export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorSettingsService {
-  listTenantEmails(): Promise<readonly string[]> {
-    return mailTenantEmails(this.env.DB);
-  }
-
-  async hasTenant(email: string): Promise<boolean> {
-    return (await mailTenantOfEmail(this.env.DB, email)) !== undefined;
-  }
-
   async revokePersonCredentials(email: string, disabled: boolean): Promise<void> {
     const tenantId = await tenantOfEmail(this.env.DB, email);
     if (tenantId === undefined) return;
@@ -163,27 +145,15 @@ export class OperatorSettings extends WorkerEntrypoint<Env> implements OperatorS
     await db.batch(personCredentialDeletes(db, tenantId, { disabled }));
   }
 
-  async mailPoints(email: string, time: string): Promise<MailPointsAnswer> {
-    return findMailPoints(this.env, await mailTenantOf(this.env, email), time);
+  async mailPoints(person: string, time: string): Promise<MailPointsAnswer> {
+    const tenantId = await mailTenantOfPerson(this.env.DB, person);
+    if (tenantId === undefined) return noMail(person);
+    return findMailPoints(this.env, tenantId, time);
   }
 
-  async restoreMail(email: string, bookmark: string): Promise<MailRestore> {
-    return restoreMail(this.env, await mailTenantOf(this.env, email), bookmark);
-  }
-
-  countRemovedMailboxes(): Promise<RemovedMailboxCount> {
-    return countRemovedMailboxes(this.env);
-  }
-
-  readGoogleClient(): Promise<GoogleClientView> {
-    return readGoogleClient(this.env);
-  }
-
-  writeGoogleClient(input: GoogleClientInput, operatorEmail: string): Promise<GoogleClientWrite> {
-    return writeGoogleClient(this.env, input, operatorEmail);
-  }
-
-  clearGoogleClient(): Promise<void> {
-    return clearGoogleClient(this.env);
+  async restoreMail(person: string, bookmark: string): Promise<MailRestore> {
+    const tenantId = await mailTenantOfPerson(this.env.DB, person);
+    if (tenantId === undefined) return { ...noMail(person), armed: false };
+    return restoreMail(this.env, tenantId, bookmark);
   }
 }

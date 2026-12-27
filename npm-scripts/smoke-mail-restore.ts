@@ -7,17 +7,15 @@ import {
   outboxOperationsCreateOutboxMessage,
   outboxOperationsListOutboxMessages,
 } from "@remit/api-http-client";
-import { MAIL_POINTS_PATH, MAIL_RESTORE_PATH } from "../src/api/paths.ts";
-import type { MailPoints, MailRestore } from "../src/operator-settings-contract.ts";
 import { accessHeaders, must, succeeds, type Target } from "./dev-api.ts";
+import { runOperator } from "./run-operator.ts";
+import { DEV } from "./stages.mjs";
 
 const STEP = "put mail back";
 // Not the prefix that smoke:dev cleans up by: a mail on "Queued" can't be deleted.
 const SUBJECT = "Restore smoke";
 const FILE = "the file of draft B\n";
 const MINUTE_MS = 60_000;
-
-type Restored = Extract<MailRestore, { ok: true }>;
 
 const fail = (what: string): never => {
   console.error(`${STEP}: ${what}`);
@@ -30,21 +28,14 @@ const inOutbox = async (): Promise<ReadonlyMap<string, string>> => {
 };
 
 /**
- * A real restore of the agent's own mail database, and its undo. It goes back to an
- * exact bookmark: a time can be two minutes off, and that is no fault.
+ * A real restore of the agent's own mail database, and its undo, with the command that
+ * people run. It goes back to an exact bookmark: a time can be two minutes off, and that
+ * is no fault.
  */
 export const checkMailRestore = async (target: Target, accountId: string): Promise<void> => {
-  const post = async <T>(path: string, body: unknown): Promise<T> => {
-    const response = await fetch(new URL(path, target.appUrl), {
-      method: "POST",
-      headers: { ...accessHeaders(target), "content-type": "application/json" },
-      redirect: "manual",
-      body: JSON.stringify(body),
-    });
-    const text = await response.text();
-    if (response.status !== 200) return fail(`POST ${path} answered ${response.status} ${text}`);
-    return JSON.parse(text) as T;
-  };
+  // The agent token has no email address, and its tenant id is its client id.
+  const restoreTo = (bookmark: string): { undoBookmark: string } =>
+    runOperator(DEV, "restore-mail", target.clientId, bookmark);
   const write = async (what: string): Promise<string> => {
     const { outboxMessageId } = await must(
       `create ${what}`,
@@ -80,7 +71,7 @@ export const checkMailRestore = async (target: Target, accountId: string): Promi
   // The Worker refuses a time that is later than its own clock, and this machine's may run ahead.
   // The restore goes to `now`, the exact bookmark of this call, whatever time is asked.
   const time = new Date(Date.now() - MINUTE_MS).toISOString();
-  const points = await post<MailPoints>(MAIL_POINTS_PATH, { time });
+  const points = runOperator<{ now: string }>(DEV, "mail-points", target.clientId, time);
   console.log(`${STEP}: points ${JSON.stringify(points)}`);
 
   await succeeds(
@@ -108,11 +99,11 @@ export const checkMailRestore = async (target: Target, accountId: string): Promi
     }),
   );
 
-  const back = await post<Restored>(MAIL_RESTORE_PATH, { bookmark: points.now });
+  const back = restoreTo(points.now);
   console.log(`${STEP}: ${JSON.stringify(back)}`);
   await expectOutbox("after the restore", { [draftA]: "draft", [waiting]: "unfiled" }, draftB);
 
-  await post<Restored>(MAIL_RESTORE_PATH, { bookmark: back.undoBookmark });
+  restoreTo(back.undoBookmark);
   await expectOutbox("after the undo", { [draftB]: "draft", [waiting]: "unfiled" }, draftA);
   const { attachments } = await must(
     "read draft B",

@@ -8,7 +8,7 @@ type SecretKey = Parameters<typeof symmetricDecrypt>[0]["key"];
 const BASE32_PREFIX = "base32:";
 const PERIOD_MS = 30_000;
 
-export const currentTotpStep = (now: number): number => Math.floor(now / PERIOD_MS);
+const currentTotpStep = (now: number): number => Math.floor(now / PERIOD_MS);
 
 const decryptSecret = async (key: SecretKey, data: string): Promise<string | Uint8Array> => {
   const secret = await symmetricDecrypt({ key, data });
@@ -16,7 +16,7 @@ const decryptSecret = async (key: SecretKey, data: string): Promise<string | Uin
   return base32.decode(secret.slice(BASE32_PREFIX.length).toUpperCase());
 };
 
-export const totpMatchesStep = async (
+const totpMatchesStep = async (
   key: SecretKey,
   encryptedSecret: string,
   code: string,

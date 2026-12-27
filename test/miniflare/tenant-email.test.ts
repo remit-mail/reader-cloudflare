@@ -49,9 +49,16 @@ describe("tenant email join", () => {
       .run();
 
     const settings = operatorSettings();
-    expect(await settings.hasTenant(email.toLowerCase())).toBe(true);
-    expect(await settings.listTenantEmails()).toContain(email.toLowerCase());
-    expect(await settings.hasTenant(`stranger-${crypto.randomUUID()}@remit.test`)).toBe(false);
+    for (const person of [email, tenantId]) {
+      expect(await settings.mailPoints(person, "yesterday")).toMatchObject({
+        message: expect.stringContaining("Give a time"),
+      });
+    }
+    expect(await settings.restoreMail("stranger@remit.test", "bookmark")).toEqual({
+      ok: false,
+      armed: false,
+      message: "stranger@remit.test has no mail.",
+    });
   });
 
   it("reads an unchanged email with one statement and writes nothing", async () => {

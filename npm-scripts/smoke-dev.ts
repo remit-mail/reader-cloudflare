@@ -28,11 +28,11 @@ import {
 } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
+import { checkInvitation } from "./smoke-invitation.ts";
 import { checkJobs } from "./smoke-jobs.ts";
 import { checkLargeMail } from "./smoke-large-mail.ts";
 import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
-import { checkRemovedMailboxCount } from "./smoke-removed-mailboxes.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
@@ -90,6 +90,12 @@ check(
   agentOnLogin.status === 403,
   `GET /sign-in with the agent service token answered ${agentOnLogin.status}`,
 );
+
+for (const path of ["/admin", "/admin/audit", "/admin.js", "/app/admin/action"]) {
+  const { status } = await fetch(new URL(path, loginUrl), { redirect: "manual" });
+  check(`login has no ${path}`, status === 404, `GET ${path} answered ${status}`);
+}
+await checkInvitation(target, loginUrl);
 
 const anonymous = await fetch(new URL("/api/config", target.appUrl), { redirect: "manual" });
 check(
@@ -381,6 +387,5 @@ await succeeds(
 
 await checkMailRestore(target, accountOf(ACCOUNT.email));
 await checkCalendarRefresh(target.appUrl);
-await checkRemovedMailboxCount(target);
 
 console.log(`smoke:dev passed in ${Date.now() - started}ms`);

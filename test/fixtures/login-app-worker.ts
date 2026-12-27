@@ -5,20 +5,8 @@ import type { OperatorSettingsService } from "../../src/operator-settings-contra
 // where nobody has opened the app yet.
 export class OperatorSettings
   extends WorkerEntrypoint
-  implements
-    Pick<
-      OperatorSettingsService,
-      "readGoogleClient" | "listTenantEmails" | "revokePersonCredentials"
-    >
+  implements Pick<OperatorSettingsService, "revokePersonCredentials">
 {
-  async readGoogleClient() {
-    return { state: "None" as const };
-  }
-
-  async listTenantEmails() {
-    return [];
-  }
-
   async revokePersonCredentials() {}
 }
 

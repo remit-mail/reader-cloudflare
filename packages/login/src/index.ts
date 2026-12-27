@@ -14,14 +14,15 @@ import { configOf, isOperator, type LoginConfig, normalizeEmail } from "./config
 import type { Env } from "./env";
 import { json, notFound, text } from "./http";
 import { log } from "./log";
-import { peopleAdmin, personEmail } from "./people-admin";
 import {
-  type AdminContext,
-  openAdminChallenge,
-  renderAdmin,
-  renderAudit,
-  runAdminAction,
-} from "./routes/admin";
+  disablePerson,
+  enablePerson,
+  invitePerson,
+  type PersonAnswer,
+  personEmail,
+  resetFactors,
+  revokeInvite,
+} from "./people";
 import { accessLogoutUrl, lookupInvite, redeemInvite } from "./routes/app";
 import { lookupResetLink, type MailDeps, requestFreshLink, requestReset } from "./routes/reset";
 
@@ -37,7 +38,7 @@ const SPA_PAGES: ReadonlySet<string> = new Set([
   "/security",
 ]);
 
-const STATIC_FILES: ReadonlySet<string> = new Set(["/login.css", "/admin.js", "/favicon.svg"]);
+const STATIC_FILES: ReadonlySet<string> = new Set(["/login.css", "/favicon.svg"]);
 
 const ACCESS_HEADERS = [
   "cf-access-client-id",
@@ -142,13 +143,6 @@ const serveApp = async (
   request: Request,
   path: string,
 ): Promise<Response> => {
-  const admin: AdminContext = {
-    auth,
-    config,
-    db: env.DB,
-    people: peopleAdmin(env),
-    settings: env.OPERATOR_SETTINGS,
-  };
   if (request.method === "GET" && path === "/app/config") {
     return Response.json({ readerOrigin: config.readerOrigin, passkeys: true });
   }
@@ -190,10 +184,6 @@ const serveApp = async (
       return answered(auth.api.regenerateBackupCodes({ headers, asResponse: true }));
     case "/app/sign-out-everywhere":
       return answered(auth.api.appSignOutEverywhere({ headers, asResponse: true }));
-    case "/app/admin/challenge":
-      return openAdminChallenge(admin, request, await readJson(request));
-    case "/app/admin/action":
-      return runAdminAction(admin, request, await readJson(request));
     default:
       return notFound();
   }
@@ -222,16 +212,7 @@ const route = async (request: Request, env: Env): Promise<Response> => {
   }
   const auth = await createAuth(env, waitUntil);
   if (path.startsWith(`${API_BASE_PATH}/`)) return serveAuth(auth, env, config, request, url);
-  const admin: AdminContext = {
-    auth,
-    config,
-    db: env.DB,
-    people: peopleAdmin(env),
-    settings: env.OPERATOR_SETTINGS,
-  };
   if (request.method === "GET" && path === "/sign-out") return signOut(auth, config, request);
-  if (request.method === "GET" && path === "/admin") return renderAdmin(admin, request);
-  if (request.method === "GET" && path === "/admin/audit") return renderAudit(admin, request);
   if (path.startsWith("/app/")) return serveApp(auth, env, config, request, path);
   return notFound();
 };
@@ -276,10 +257,28 @@ export class LoginOperator extends WorkerEntrypoint<Env> implements LoginOperato
       email: normalizeEmail(targetEmail),
     });
   }
-}
 
-// TODO: Remove PeopleAdmin in the follow-up release once dev and prod app Workers run without PEOPLE_DIRECTORY.
-export { PeopleAdmin } from "./people-admin-rpc";
+  // The rest is for `npm run operator`. Neither Worker calls it.
+  invitePerson(email: string): Promise<PersonAnswer> {
+    return invitePerson(this.env, email);
+  }
+
+  revokeInvite(email: string): Promise<PersonAnswer> {
+    return revokeInvite(this.env, email);
+  }
+
+  disablePerson(email: string): Promise<PersonAnswer> {
+    return disablePerson(this.env, email);
+  }
+
+  enablePerson(email: string): Promise<PersonAnswer> {
+    return enablePerson(this.env, email);
+  }
+
+  resetFactors(email: string): Promise<PersonAnswer> {
+    return resetFactors(this.env, email);
+  }
+}
 
 export default {
   async fetch(request, env): Promise<Response> {

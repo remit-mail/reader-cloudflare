@@ -101,6 +101,8 @@ const main = async () => {
   const env = {
     ...process.env,
     WRANGLER_SEND_METRICS: "false",
+    // The Workers and the operator command find each other through this run's own registry.
+    WRANGLER_REGISTRY_PATH: join(stateDir, "registry"),
     E2E_LOGIN_BASE_URL: loginOrigin,
     E2E_LOGIN_CALLBACK_PORT: String(callbackPort),
     E2E_LOGIN_REDIRECT_URI: `${callbackOrigin}/cdn-cgi/access/callback`,

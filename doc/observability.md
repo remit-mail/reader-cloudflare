@@ -72,26 +72,22 @@ A try of a job in the Workflow `<project>-calendar-jobs` is logged as `queue.con
 
 The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` on the invocation.
 
-## Actions on the admin page
+## Actions of the operator command
 
-An action on `/admin` that succeeded leaves two lines in the audit log there, with the same actor and email. The first says how the operator confirmed it: `AdminStepUp` with a passkey or a code, or `AdminNoSecondFactor` by an operator who set up neither. The second is the action itself, such as `Disabled`. A first line alone means that the action was refused or did not finish. `Refused` on any of these lines means that nothing was changed.
+`npm run operator` leaves one line in `audit_event` of the login database for each invitation, revoked invitation, disabled or enabled person and reset of a second factor, with `command` as the actor. A call that was refused changed nothing and leaves no line; the command prints why and ends with exit code 1.
 
 ## Restore of one person's mail
 
 Before a restore, ask the person to stop sending, and to stop scripts that use the `remit` command line and assistants that send mail, until they have looked in Sent. A draft that was sent since comes back as an ordinary draft, and a script that sends all drafts would send it again.
 
-**Put mail back** on `/admin` puts one person's mail database back to a point of the last 30 days. Finding the points and going back to one are two actions. Each asks an operator who set up a second factor for a fresh passkey or code, and leaves a line in the audit log there: `MailPointsFound`, and `MailRestored`, which is written before the restore starts, so that one that breaks off is there too. A second line, `Refused`, means that the bookmark was not valid and nothing happened. The log lines have the event `mail.restore`:
+`npm run operator -- <stage> restore-mail <email> <bookmark>` puts one person's mail database back to a point of the last 30 days, and `mail-points <email> <time>` finds the bookmarks around a time first. Both leave no line in the audit log. The log lines have the event `mail.restore`:
 
-- `mail restore armed` holds `bookmark`, `undoBookmark` and the `tenantId`. It is written before the restart, so the way back is in the log even when the page never got its answer.
+- `mail restore armed` holds `bookmark`, `undoBookmark` and the `tenantId`. It is written before the restart, so the way back is in the log even when the command never got its answer.
 - `mail restore checked` holds `putBack`, `stoppedMails`, `newestChange` and `migrationsRunAgain`. With `putBack` false the mail was not put back yet, and it can still go back by itself.
 - `mail restore check failed` comes instead of it when the check itself failed. The mail may be back already, so ask the person to look before you start again. It holds `undoBookmark` and the reason.
 - `send from before a restore dropped` is one queue job that was not sent, because its mail may have gone out already.
 
 Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a few days only, and the undo works for 30 days, so write the bookmark down.
-
-## Count of removed mailboxes
-
-**Count** on `/admin` counts what the clean-up of earlier removed mailboxes would delete. It asks an operator who set up a second factor for a fresh passkey or code, and leaves a line in the audit log there. Its log line `removed mailboxes counted` (event `removed-mailboxes.counted`) holds numbers only: `expected`, `counted` and `missing` people, `unfinished`, `mailsWithoutFolder` (stored mails whose folder is gone, which this clean-up leaves), and for each step `touched`, `existing` and `unknown`. `missing` people have a `tenant_key` and no `tenant_account_config`. Find it with `npm run logs -- 30 "removed mailboxes counted"`. A database that cannot be read fails the whole count: the page says that the login site answered 500, and there is no log line and no audit line. The call that failed is in `npm run logs -- 10` with `outcome` `exception`.
 
 ## Count of waiting read and star changes
 
