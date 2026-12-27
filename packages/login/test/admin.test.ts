@@ -6,6 +6,8 @@ import { countMessage, unlistedMessage } from "../src/routes/admin";
 import { issueInvite } from "../src/routes/app";
 import { requestFreshLink } from "../src/routes/reset";
 import {
+  addAuthenticatorApp,
+  addPasskeyRow,
   CUT_OFF,
   call,
   classificationClears,
@@ -121,17 +123,85 @@ describe("admin step-up", () => {
     }
   });
 
-  it("shows an operator without a factor only the enroll page and refuses actions", async () => {
+  const operatorWithoutFactor = async (): Promise<SignedIn> => {
     await testEnv.DB.prepare("DELETE FROM user WHERE email = ?").bind(OPERATOR).run();
-    const bare = await signIn((await createUser(OPERATOR)).id);
-    const page = await call("/admin", { cookie: bare.cookie });
-    expect(page.status).toBe(200);
-    expect(await page.text()).toContain("Add a second factor");
-    const opened = await call("/app/admin/challenge", {
-      cookie: bare.cookie,
-      body: { action: "Disable", targetEmail: alice },
+    return signIn((await createUser(OPERATOR)).id);
+  };
+
+  const openWithoutFactor = async (bare: SignedIn, action: string, targetEmail: string) => {
+    const opened = await challenge(bare, action, targetEmail);
+    expect(opened.status).toBe(200);
+    const body = (await opened.json()) as { adminChallengeId: string; method: string };
+    expect(body.method).toBe("None");
+    return body.adminChallengeId;
+  };
+
+  const actWithoutProof = (
+    signedIn: SignedIn,
+    adminChallengeId: string,
+    action: string,
+    targetEmail: string,
+  ) =>
+    call("/app/admin/action", {
+      cookie: signedIn.cookie,
+      body: { adminChallengeId, action, targetEmail, method: "None" },
     });
-    expect(opened.status).toBe(403);
+
+  const confirmations = (event: string, outcome: string) =>
+    count(
+      "SELECT COUNT(*) AS count FROM audit_event WHERE actor = ? AND email = ? AND event = ? AND outcome = ?",
+      OPERATOR,
+      alice,
+      event,
+      outcome,
+    );
+
+  it("lets an operator without a second factor act, and says so in the audit log", async () => {
+    const bare = await operatorWithoutFactor();
+    expect(await (await call("/admin", { cookie: bare.cookie })).text()).toContain(alice);
+    expect((await call("/admin/audit", { cookie: bare.cookie })).status).toBe(200);
+
+    const id = await openWithoutFactor(bare, "Disable", alice);
+    expect((await actWithoutProof(bare, id, "Disable", bob)).status).toBe(403);
+    expect((await actWithoutProof(await signIn(bare.userId), id, "Disable", alice)).status).toBe(
+      403,
+    );
+    expect(await isBanned(alice)).toBe(false);
+    expect((await actWithoutProof(bare, id, "Disable", alice)).status).toBe(200);
+    expect(await isBanned(alice)).toBe(true);
+    expect((await actWithoutProof(bare, id, "Disable", alice)).status).toBe(403);
+
+    expect(await confirmations("AdminNoSecondFactor", "Succeeded")).toBe(1);
+    expect(await confirmations("AdminStepUp", "Succeeded")).toBe(0);
+    expect(await confirmations("Disabled", "Succeeded")).toBe(1);
+    expect((await challenge(bare, "Disable", OTHER_OPERATOR)).status).toBe(403);
+  });
+
+  it("refuses an operator with a second factor who sends none", async () => {
+    const asked = await call("/app/admin/challenge", {
+      cookie: operator.cookie,
+      body: { action: "Disable", targetEmail: alice, method: "None" },
+    });
+    const { adminChallengeId, method } = (await asked.json()) as Record<string, string>;
+    expect(method).toBe("Totp");
+    const answer = await actWithoutProof(operator, String(adminChallengeId), "Disable", alice);
+    expect(answer.status).toBe(403);
+    expect(await isBanned(alice)).toBe(false);
+    expect(await confirmations("AdminStepUp", "Refused")).toBe(1);
+  });
+
+  it.each([
+    { factor: "passkey", add: (userId: string) => addPasskeyRow(userId, crypto.randomUUID()) },
+    { factor: "authenticator app", add: addAuthenticatorApp },
+  ])("asks for a $factor that was added after the action was started", async ({ add }) => {
+    const bare = await operatorWithoutFactor();
+    const id = await openWithoutFactor(bare, "Disable", alice);
+    await add(bare.userId);
+    expect((await actWithoutProof(bare, id, "Disable", alice)).status).toBe(403);
+    expect(await isBanned(alice)).toBe(false);
+    expect(await confirmations("AdminNoSecondFactor", "Refused")).toBe(1);
+    const next = (await (await challenge(bare, "Disable", alice)).json()) as { method: string };
+    expect(next.method).not.toBe("None");
   });
 
   it("runs a challenge only for its own action and target", async () => {
