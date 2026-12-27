@@ -10,6 +10,7 @@ import { type MicrosoftOverrides, microsoftProvider } from "@remit/provider-micr
 import { z } from "zod";
 import { commit } from "../commit";
 import { googleClient } from "../google-sign-in";
+import { readOr } from "../unreadable-client";
 import { CALENDAR_FEED_MAX_BYTES, TEXT_MEMORY_BYTES } from "./host-limits";
 import { oauthCallbackPath } from "./paths";
 
@@ -57,7 +58,7 @@ const microsoft = async () => {
   }
   const client = await readableClient("microsoft", async () => ({
     clientId,
-    clientSecret: await clientSecret.get(),
+    clientSecret: await readOr("the Secrets Store can't be read", () => clientSecret.get()),
     redirectUri: `${env.PUBLIC_ORIGIN}${oauthCallbackPath("microsoft")}`,
     services: Object.values(AccountService),
   }));
