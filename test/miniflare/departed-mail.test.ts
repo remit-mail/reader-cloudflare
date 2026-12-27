@@ -206,7 +206,7 @@ it("gives back a mail that a person deleted and that is gone, and keeps its row"
   expect((await rows()).find((row) => row.messageId === messageId)).toMatchObject({
     uid: 1,
     status: MessageStatus.active,
-    syncStatus: MessageSyncStatus.abandoned,
+    syncStatus: MessageSyncStatus.failed,
     abandonedMutation: MessageMutation.delete,
   });
 });
