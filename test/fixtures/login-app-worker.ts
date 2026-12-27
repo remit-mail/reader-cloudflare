@@ -8,13 +8,9 @@ export class OperatorSettings
   implements
     Pick<
       OperatorSettingsService,
-      "readClassification" | "readGoogleClient" | "listTenantEmails" | "revokePersonCredentials"
+      "readGoogleClient" | "listTenantEmails" | "revokePersonCredentials"
     >
 {
-  async readClassification() {
-    return { state: "None" as const, presets: [] };
-  }
-
   async readGoogleClient() {
     return { state: "None" as const };
   }
