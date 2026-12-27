@@ -15,6 +15,7 @@ remit reader on Cloudflare Workers. Three TypeScript Workers in `src/`: the app 
 - The Worker logs one JSON object per line through `log` in `src/log.ts`. Workers Observability is on in `wrangler.jsonc`.
 - `npm run commit` writes the gitignored `src/commit.ts` from `WORKERS_CI_COMMIT_SHA`, else `git rev-parse HEAD`. `npm run build` runs it first, and `wrangler.jsonc` uses `npm run build` as the build command, so `dev` and `deploy` ship fresh assets; `typecheck` runs it too. `GET /api/config` carries it as `buildCommit`, so a deploy matches a commit. `tagged` in `src/index.ts` puts the same commit in the `X-Remit-Build` header of every Worker response, and an open tab that reads another build there moves to the new release. The web build writes the same commit and the build time into `config.js`; put neither in a script, or every script gets a new name on each release.
 - Never build out-of-band administrative features. `npm run operator` is the only exception: it holds what must stay for the person who runs the server, and it is no escape hatch for a feature that is missing. The app and the login Worker have no page for operators.
+- A new feature is built and works on the self-hosted version first, and then moves to the hosted one. It is done when both have it.
 
 ## No job code in the tenant object
 
