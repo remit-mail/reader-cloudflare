@@ -14,6 +14,8 @@ interface Folder {
   readonly mails: readonly string[];
   readonly specialUse?: string;
   readonly isSyncing?: boolean;
+  /** The mail server no longer has it. */
+  readonly isGone?: boolean;
 }
 
 const mailboxWith = async (tenantId: string, folders: readonly Folder[], isRemoved = false) => {
@@ -25,14 +27,22 @@ const mailboxWith = async (tenantId: string, folders: readonly Folder[], isRemov
     .run();
   await inObject(async ({ mail }, { storage: { sql } }) => {
     const accountId = await accountIn(mail, accountConfigId);
-    for (const { path, onServer, mails, specialUse, isSyncing = false } of folders) {
+    for (const {
+      path,
+      onServer,
+      mails,
+      specialUse,
+      isSyncing = false,
+      isGone = false,
+    } of folders) {
       const mailboxId = await folderIn(mail, accountId, path);
       sql.exec(
         `UPDATE mailbox SET message_count = ?, special_use = ?, last_message_sync_at = 2,
-           initial_sync_completed_at = ? WHERE mailbox_id = ?`,
+           initial_sync_completed_at = ?, sync_status = ? WHERE mailbox_id = ?`,
         onServer,
         specialUse === undefined ? null : JSON.stringify([specialUse]),
         isSyncing ? 1 : 2,
+        isGone ? "gone" : "synced",
         mailboxId,
       );
       for (const [at, status] of mails.entries()) {
@@ -58,6 +68,7 @@ it("shows the folders where Remit and the server differ, by role and never by na
     { path: "Family secrets", onServer: 1, mails: [] },
     { path: "Sent", onServer: 9, mails: ["active"], isSyncing: true },
     { path: "Drafts", onServer: 0, mails: ["active"] },
+    { path: "Old plans", onServer: 3, mails: ["active"], isGone: true },
   ]);
   await mailboxWith("unlisted-plain", [{ path: "INBOX", onServer: 5, mails: [] }], true);
   await mailboxWith("unlisted-labels", [

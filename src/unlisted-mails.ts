@@ -25,14 +25,15 @@ interface FolderRow extends Record<string, SqlStorageValue> {
   readonly syncing: number;
 }
 
-// One SELECT, so that no sync changes a folder between the two numbers.
+// One SELECT, so that no sync changes a folder between the two numbers. Reader keeps the row of
+// a folder that the mail server no longer has as `gone` while its mail still has rows.
 const FOLDERS = `SELECT mailbox_id, full_path, hierarchy_delimiter, special_use, sync_status,
     message_count AS on_server,
     (SELECT count(*) FROM message
       WHERE message.mailbox_id = mailbox.mailbox_id AND message.status = 'active') AS listed,
     cursor_state <> 'normal' OR coalesce(initial_sync_completed_at, 0) = 0
       OR initial_sync_completed_at < last_message_sync_at AS syncing
-  FROM mailbox WHERE account_id = ?`;
+  FROM mailbox WHERE account_id = ? AND sync_status <> 'gone'`;
 
 export interface MailboxFolders {
   readonly folders: readonly Omit<UnlistedFolder, "mailbox">[];
