@@ -29,6 +29,9 @@ const SHAPES = [
   ["a UUID (D1 database id)", /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g],
   ["an Access team domain", /\b[a-z0-9-]+\.cloudflareaccess\.com\b/g],
   ["an e-mail address", /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g],
+  // A real one starts with the number of its project, so a made-up one in a test passes.
+  ["a Google client ID", /\b\d+(-[0-9a-z]+)?\.apps\.googleusercontent\.com\b/g],
+  ["a Google client secret", /\bGOCSPX-[\w-]+/g],
 ];
 
 const isAllowed = (value) => {
@@ -52,7 +55,7 @@ export const scanRepo = (literals) => {
       const where = `${file}:${index + 1}`;
       for (const [what, pattern] of SHAPES) {
         for (const [value] of line.matchAll(pattern)) {
-          if (!isAllowed(value)) hits.push(`${where}: ${what}: ${value}`);
+          if (!isAllowed(value)) hits.push(`${where}: ${what}`);
         }
       }
       for (const literal of literals) {

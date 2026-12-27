@@ -1,0 +1,56 @@
+import { readableClient } from "@remit/backend/providers-from-env";
+import type { SignInClient } from "@remit/mail-oauth-service";
+import { eq } from "drizzle-orm";
+import { lastKnownSnapshot } from "./classification-default";
+import { openSecret } from "./crypto/envelope";
+import { openAppDb } from "./db/client";
+import { signInClients } from "./db/schema";
+import type { MailEnv } from "./env";
+
+type Client = Pick<SignInClient, "clientId" | "clientSecret">;
+
+const CLIENT_ID = /^[0-9a-z-]+\.apps\.googleusercontent\.com$/;
+
+const clientInStore = async (
+  id: SecretsStoreSecret,
+  secret: SecretsStoreSecret,
+): Promise<Client> => {
+  const [clientId, clientSecret] = await Promise.all([id.get(), secret.get()]);
+  // Never says the value: it can be the secret, pasted in the wrong field, and this goes to the log.
+  if (!CLIENT_ID.test(clientId.trim())) {
+    throw new Error("GOOGLE_OAUTH_CLIENT_ID is not a Google client ID");
+  }
+  return { clientId: clientId.trim(), clientSecret: clientSecret.trim() };
+};
+
+const clientInDatabase = async (env: MailEnv): Promise<Client | undefined> => {
+  const [row] = await openAppDb(env.DB)
+    .select()
+    .from(signInClients)
+    .where(eq(signInClients.provider, "google"));
+  if (row === undefined) return undefined;
+  const clientSecret = await openSecret(env, "sign_in_client:google", {
+    sealed: row.clientSecretSealed,
+    iv: row.iv,
+    keyVersion: row.keyVersion,
+  });
+  return { clientId: row.clientId, clientSecret };
+};
+
+/** The operator's client at Google. None on a stage whose deploy config doesn't switch it on. */
+export const googleClient = (
+  env: MailEnv,
+  redirectUri: string,
+): (() => Promise<SignInClient | undefined>) => {
+  const stored = lastKnownSnapshot(() => clientInDatabase(env));
+  return async () => {
+    const { GOOGLE_OAUTH_CLIENT_ID: id, GOOGLE_OAUTH_CLIENT_SECRET: secret } = env;
+    if (env.GOOGLE_OAUTH_SERVICES === undefined) return undefined;
+    const services = env.GOOGLE_OAUTH_SERVICES.split(",") as unknown as SignInClient["services"];
+    return readableClient("google", async () => {
+      const client = id && secret ? await clientInStore(id, secret) : await stored.get();
+      if (client === undefined) throw new Error("this deployment has no Google client");
+      return { ...client, redirectUri, services };
+    });
+  };
+};

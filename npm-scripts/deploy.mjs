@@ -8,6 +8,7 @@ import {
   configLiterals,
   parseDeployConfig,
   readDeploySecrets,
+  stageConfig,
   tofuVars,
 } from "./deploy-config.mjs";
 import { PROJECT } from "./env.mjs";
@@ -17,9 +18,10 @@ import { releaseWorkers } from "./release.mjs";
 import { repairFilterFromDomain } from "./repair-filter-from-domain.mjs";
 import { grantRunner } from "./runner-grant.mjs";
 import { DEV, PAUSED_FAMILIES, PROD } from "./stages.mjs";
-import { ensureStoreSecret } from "./store-secret.mjs";
+import { ensureStoreSecret, hasStoreSecret } from "./store-secret.mjs";
 import { BUILDER_SECRETS_BUCKET, requireEnv, tofuEnv, tofuInit, tofuRunner } from "./tofu.mjs";
 import {
+  GOOGLE_CLIENT_SECRETS,
   JOBS_WRANGLER_DEPLOY_CONFIG,
   LOGIN_WRANGLER_DEPLOY_CONFIG,
   loginAuthSecretName,
@@ -166,14 +168,25 @@ const deployStage = async (stage) => {
     ]),
   );
 
+  const store = {
+    token: objects.CLOUDFLARE_TOFU_TOKEN,
+    accountId,
+    storeId: outputs.secrets_store_id,
+  };
   for (const name of [loginAuthSecretName(stage), mcpAuthSecretName(stage)]) {
-    await ensureStoreSecret({
-      token: objects.CLOUDFLARE_TOFU_TOKEN,
-      accountId,
-      storeId: outputs.secrets_store_id,
+    await ensureStoreSecret(store, {
       name,
       comment: `better-auth secret of ${PROJECT}; delete it and deploy to rotate`,
     });
+  }
+  if (stageConfig(config, stage).google_services) {
+    const found = await Promise.all(
+      GOOGLE_CLIENT_SECRETS.map((name) => hasStoreSecret(store, name)),
+    );
+    outputs.google_client_in_store = found.every(Boolean);
+    console.log(
+      `deploy: Google is on; ${GOOGLE_CLIENT_SECRETS.join(" and ")} are ${outputs.google_client_in_store ? "in" : "not both in"} the Secrets Store`,
+    );
   }
 
   const rendered = writeWranglerDeploy(outputs, config, stage);
