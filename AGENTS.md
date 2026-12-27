@@ -61,7 +61,7 @@ Mail jobs are the jobs on the sync, body and mutation queues. The sync Worker `<
 
 The setting `mailJobs` in `npm-scripts/stages.mjs` says whether a stage works on real mailboxes. It is `SyncWorker` on prod. On dev it is `None`: nothing consumes the four queues, no mail is sent and the scheduler does not tick.
 
-- **`limits.subrequests` of the sync Worker is the one of the jobs Worker**, 1,000,000. It has nothing to do with the count of unlisted mails that came in the same pull request, so it stays when that count is taken out.
+- **`limits.subrequests` of the sync Worker is 1,000,000, like that of the jobs Worker**, because its calls to the mail port, D1, R2 and the queues count too.
 - **A mail job that is broken is repaired in the sync Worker**, with a fix or with a revert of the change that broke it, like any other release.
 - **To take the mail jobs back into the app Worker, merge one pull request that reverts #417 and sets `mailJobs` of prod to `AppWorker`.** It needs both: after the revert alone the jobs stay in the sync Worker, and the render refuses the setting alone. This release changes the `mailContract`, so it pauses the queues as described below. It moves the three queues, and waiting jobs stay in them. Sending does not move. To go forward again, revert that pull request.
 - **The tenant object refuses every mail job, and that refusal has to stay.** During the release that goes back, an object can run its old code for up to 300 s while the new app Worker already hands it mail jobs. The refusal (`otherRelease`) makes such a job wait 300 s. With any other error, a body job uses up its four tries at once and ends as a dead letter.

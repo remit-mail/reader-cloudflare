@@ -170,8 +170,15 @@ it("gives back a mail that a person deleted and that is gone, and keeps its row"
   expect(await run(move)).toMatchObject({ outcome: "Acked" });
   const searches = queued.filter(({ type }) => type === "PLACEMENT_MOVE_PUSH");
   expect(searches).toMatchObject([{ messageId, accountConfigId }]);
+  const settings = () =>
+    inObject(({ mail }) => mail.accountSetting.listByAccountConfig(accountConfigId));
+  expect(await settings()).toEqual([]);
+  queued.length = 0;
   for (const search of searches) expect(await run(search)).toMatchObject({ outcome: "Acked" });
 
+  // No second look follows, which would remove the row. The app reads the list again.
+  expect(queued).toEqual([]);
+  expect(await settings()).toMatchObject([{ name: `LastChangeUndoneAt#${accountId}` }]);
   expect((await rows()).find((row) => row.messageId === messageId)).toMatchObject({
     uid: 1,
     status: MessageStatus.active,

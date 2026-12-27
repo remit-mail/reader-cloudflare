@@ -4,7 +4,6 @@ import { expect, test } from "@playwright/test";
 import {
   buildBodyPartKey,
   buildMessageBodyKey,
-  buildParsedBodyKey,
   MATERIALIZED_SENTINEL_PART_PATH,
 } from "@remit/storage-service";
 import { waitFor } from "../.reader/packages/e2e/src/api.js";
@@ -65,7 +64,6 @@ const storedPartOf = (url: string): StoredPart => {
     key,
     messageKeys: [
       buildMessageBodyKey(accountConfigId, accountId, messageId),
-      buildParsedBodyKey(accountConfigId, accountId, messageId),
       buildBodyPartKey(accountConfigId, accountId, messageId, MATERIALIZED_SENTINEL_PART_PATH),
     ],
   };
