@@ -1,4 +1,3 @@
-import type { PersonEmail } from "../../../src/operator-audit-contract";
 import { audit, auditStatement } from "./audit";
 import { mailerOf } from "./capture";
 import { configOf, isOperator, normalizeEmail } from "./config";
@@ -47,16 +46,6 @@ const target = async (
     return refused("not_found");
   }
   return { ok: true, caller, row };
-};
-
-export const personEmail = async (
-  env: Env,
-  callerEmail: string,
-  userId: string,
-): Promise<PersonEmail> => {
-  const found = await target(env, callerEmail, userId);
-  if (!found.ok) return { ok: false, refusal: "not_found" };
-  return { ok: true, email: found.row.email };
 };
 
 const personAuditStatement = (

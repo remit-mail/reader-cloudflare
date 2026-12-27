@@ -8,9 +8,15 @@ import { STAGES, stageSuffix } from "./stages.mjs";
 const LOCAL = "e2e";
 const TARGETS = [...Object.keys(STAGES), LOCAL];
 
+const LOGIN = { worker: "-login", entrypoint: "LoginOperator" };
 const APP = { worker: "", entrypoint: "OperatorSettings" };
 
 const VERBS = {
+  invite: { ...LOGIN, method: "invitePerson", takes: ["email"] },
+  "revoke-invite": { ...LOGIN, method: "revokeInvite", takes: ["email"] },
+  disable: { ...LOGIN, method: "disablePerson", takes: ["email"] },
+  enable: { ...LOGIN, method: "enablePerson", takes: ["email"] },
+  "reset-factors": { ...LOGIN, method: "resetFactors", takes: ["email"] },
   "mail-points": { ...APP, method: "mailPoints", takes: ["email", "time"] },
 };
 

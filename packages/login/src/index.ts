@@ -14,7 +14,16 @@ import { configOf, isOperator, type LoginConfig, normalizeEmail } from "./config
 import type { Env } from "./env";
 import { json, notFound, text } from "./http";
 import { log } from "./log";
-import { peopleAdmin, personEmail } from "./people-admin";
+import {
+  disablePerson,
+  enablePerson,
+  invitePerson,
+  type PersonAnswer,
+  personEmail,
+  resetFactors,
+  revokeInvite,
+} from "./people";
+import { peopleAdmin } from "./people-admin";
 import {
   type AdminContext,
   openAdminChallenge,
@@ -276,10 +285,28 @@ export class LoginOperator extends WorkerEntrypoint<Env> implements LoginOperato
       email: normalizeEmail(targetEmail),
     });
   }
-}
 
-// TODO: Remove PeopleAdmin in the follow-up release once dev and prod app Workers run without PEOPLE_DIRECTORY.
-export { PeopleAdmin } from "./people-admin-rpc";
+  // The rest is for `npm run operator`. Neither Worker calls it.
+  invitePerson(email: string): Promise<PersonAnswer> {
+    return invitePerson(this.env, email);
+  }
+
+  revokeInvite(email: string): Promise<PersonAnswer> {
+    return revokeInvite(this.env, email);
+  }
+
+  disablePerson(email: string): Promise<PersonAnswer> {
+    return disablePerson(this.env, email);
+  }
+
+  enablePerson(email: string): Promise<PersonAnswer> {
+    return enablePerson(this.env, email);
+  }
+
+  resetFactors(email: string): Promise<PersonAnswer> {
+    return resetFactors(this.env, email);
+  }
+}
 
 export default {
   async fetch(request, env): Promise<Response> {
