@@ -56,8 +56,18 @@ export const workerWith = (
 const send = workerWith();
 let signIns = 0;
 
+/** What the app sends for a person who is signed in to it. */
+export const inApp = (email: string, method: string, path: string): Promise<Response> =>
+  send(
+    new Request(`${ORIGIN}/api${path}`, {
+      method,
+      headers: { "x-dev-identity": email, origin: ORIGIN },
+    }),
+  );
+
 export interface SignIn {
   readonly token: string;
+  readonly clientId: string;
   /** Takes the app off the person's connected apps. */
   disconnect(): Promise<void>;
 }
@@ -121,9 +131,10 @@ export const signIn = async (
   });
   return {
     token,
+    clientId: client_id,
     disconnect: async () => {
-      const gone = await browse(`${ORIGIN}/apps`, new URLSearchParams({ client_id }));
-      expect(gone.status, await gone.text()).toBe(200);
+      const gone = await inApp(email, "DELETE", `/connected-apps/${client_id}`);
+      expect(gone.status, await gone.text()).toBe(204);
     },
   };
 };

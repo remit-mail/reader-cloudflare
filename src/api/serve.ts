@@ -1,3 +1,4 @@
+import type { ConnectedApps } from "@remit/auth-service/connected-apps";
 import type { RemitClient } from "@remit/backend/client";
 import { handlers, publicHandlers } from "@remit/backend/handlers";
 import {
@@ -86,6 +87,7 @@ export const serveRequest = (
   client: RemitClient,
   correlationId: string,
   accessLine: AccessLine,
+  connectedApps: ConnectedApps | null,
   config: ApiConfig = apiConfig,
 ): Promise<Response> => {
   const url = new URL(request.url);
@@ -99,6 +101,7 @@ export const serveRequest = (
       identity: async () => identity,
       operator: async () => operator,
       peopleDirectory: async () => null,
+      connectedApps: async () => connectedApps,
     },
     correlationId,
   );
@@ -118,9 +121,18 @@ export const serveUserRequest = async (
   call: OperatorCall,
   partitionKey: string,
   accessLine: AccessLine,
+  connectedApps: ConnectedApps | null,
 ): Promise<Response> => {
   const response = withPartition(
-    await serveRequest(request, identity, operator, client, correlationId, accessLine),
+    await serveRequest(
+      request,
+      identity,
+      operator,
+      client,
+      correlationId,
+      accessLine,
+      connectedApps,
+    ),
     partitionKey,
   );
   if (!operator) return response;

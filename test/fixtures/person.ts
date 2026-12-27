@@ -80,6 +80,7 @@ export const personWith = async (
   await bindQueues();
 
   return {
+    tenantId,
     accountConfigId,
     jobs,
     jobsEnv,
