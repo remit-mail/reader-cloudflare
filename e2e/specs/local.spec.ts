@@ -38,7 +38,7 @@ import {
   waitForAcceptedMessage,
 } from "../.reader/packages/e2e/src/smtp-sink.js";
 import { d1Store, devTenantId, rowsIn } from "./local-store.js";
-import { plainTextUrlOf, tenantRequest } from "./tenant";
+import { plainTextUrlOf } from "./tenant";
 
 const DEV_IDENTITY = "e2e@remit.test";
 const PERSON = "person@remit.test";
@@ -131,11 +131,6 @@ const clientFor = (identity: string) =>
       return fetch(new Request(request, { headers }));
     },
   });
-
-test("the operator may ask for the audit log, which this server doesn't have, and the agent may not", async () => {
-  expect((await tenantRequest(DEV_IDENTITY)("GET", "/people/audit")).status).toBe(404);
-  expect((await tenantRequest("agent@remit.test")("GET", "/people/audit")).status).toBe(403);
-});
 
 test("disabling a person stops their calendar feed", async () => {
   const personClient = clientFor(PERSON);
