@@ -7,7 +7,7 @@ type AuditRow = typeof auditEvents.$inferSelect;
 export type AuditKind = AuditRow["event"];
 export type AuditOutcome = AuditRow["outcome"];
 
-export interface AuditEntry {
+interface AuditEntry {
   readonly actor: string;
   readonly email: string;
   readonly address: string;
@@ -41,35 +41,6 @@ export const auditStatement = (
 
 export const audit = async (db: D1Database, entry: AuditEntry): Promise<void> => {
   await auditStatement(db, entry, Date.now()).run();
-};
-
-export const auditRows = async (db: D1Database, days: number): Promise<readonly AuditRow[]> => {
-  const since = Date.now() - days * 24 * 60 * 60_000;
-  const rows = await db
-    .prepare(
-      "SELECT audit_event_id, at, actor, email, address, event, outcome, client_id FROM audit_event WHERE at >= ? ORDER BY at DESC LIMIT 1000",
-    )
-    .bind(since)
-    .all<{
-      audit_event_id: string;
-      at: number;
-      actor: string;
-      email: string;
-      address: string;
-      event: AuditKind;
-      outcome: AuditOutcome;
-      client_id: string;
-    }>();
-  return rows.results.map((row) => ({
-    auditEventId: row.audit_event_id,
-    at: row.at,
-    actor: row.actor,
-    email: row.email,
-    address: row.address,
-    event: row.event,
-    outcome: row.outcome,
-    clientId: row.client_id,
-  }));
 };
 
 const DAY_MS = 24 * 60 * 60_000;

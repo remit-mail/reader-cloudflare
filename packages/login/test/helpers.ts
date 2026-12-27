@@ -2,10 +2,6 @@ import { env as baseEnv, waitUntil } from "cloudflare:workers";
 import { createOTP } from "@better-auth/utils/otp";
 import { hashPassword, makeSignature, symmetricEncrypt } from "better-auth/crypto";
 import { vi } from "vitest";
-import type {
-  GoogleClientInput,
-  OperatorSettingsService,
-} from "../../../src/operator-settings-contract";
 import { createAuth } from "../src/auth";
 import { mailerOf } from "../src/capture";
 import { configOf } from "../src/config";
@@ -27,77 +23,12 @@ export interface SentMail {
 
 export const sent: SentMail[] = [];
 
-export const UNFINISHED = "a bookmark whose restore does not finish";
-export const CUT_OFF = "a bookmark whose restore is cut off";
-export const NO_POINTS = "a time without a point on either side, Z";
-export const mailRestores: Array<{ readonly email: string; readonly bookmark: string }> = [];
-export const mailTenants: string[] = [];
-export const googleClients: GoogleClientInput[] = [];
-
-const operatorSettings: OperatorSettingsService = {
-  listTenantEmails: async () => mailTenants,
-  hasTenant: async (email) => mailTenants.includes(email),
-  revokePersonCredentials: async () => {},
-  readGoogleClient: async () => {
-    const [stored] = googleClients;
-    if (stored === undefined) return { state: "None" };
-    const { clientId, services } = stored;
-    return {
-      state: "Configured",
-      clientId,
-      services,
-      updatedAt: Date.UTC(2026, 11, 23, 17, 40),
-      updatedBy: OPERATOR,
-    };
-  },
-  writeGoogleClient: async (input) => {
-    if (input.clientSecret === "") return { ok: false, message: "Enter the client secret." };
-    googleClients.splice(0, 1, input);
-    return { ok: true };
-  },
-  clearGoogleClient: async () => {
-    googleClients.splice(0);
-  },
-  mailPoints: async (_email, time) => {
-    if (!time.endsWith("Z")) return { ok: false, message: "Give a time in UTC." };
-    if (time === NO_POINTS) return { ok: true, now: "now" };
-    return {
-      ok: true,
-      now: "now",
-      before: { bookmark: "before", at: Date.UTC(2026, 0, 31, 14, 0, 40) },
-      after: { bookmark: "after", at: Date.UTC(2026, 0, 31, 14, 2, 40) },
-    };
-  },
-  restoreMail: async (email, bookmark) => {
-    mailRestores.push({ email, bookmark });
-    if (bookmark === "") return { ok: false, armed: false, message: "Give a bookmark." };
-    if (bookmark === UNFINISHED) return { ok: false, armed: true, message: "It can still happen." };
-    if (bookmark === CUT_OFF) throw new Error("the call was cut off");
-    return {
-      ok: true,
-      bookmark,
-      undoBookmark: "undo-bookmark",
-      stoppedMails: 2,
-      newestChange: Date.UTC(2026, 0, 31, 14, 0, 12),
-      migrationsRunAgain: ["a_migration"],
-    };
-  },
-  countRemovedMailboxes: async () => ({
-    expected: 3,
-    counted: 2,
-    missing: 1,
-    steps: [{ step: "app: empty accounts", touched: 4, existing: 0, unknown: 0 }],
-    unfinished: 0,
-    mailsWithoutFolder: 0,
-  }),
-};
-
 export const testEnv: Env = {
   ...(baseEnv as Env),
   LOGIN_ORIGIN: ORIGIN,
   OPERATOR_EMAILS: `${OPERATOR},${OTHER_OPERATOR}`,
   LOGIN_AUTH_SECRET: { get: async () => SECRET } as SecretsStoreSecret,
-  OPERATOR_SETTINGS: operatorSettings,
+  OPERATOR_SETTINGS: { revokePersonCredentials: async () => {} },
   EMAIL: {
     send: async (message: { to?: unknown; text?: unknown }) => {
       sent.push({ to: message.to, text: String(message.text) });
@@ -154,7 +85,7 @@ export const auth = () => createAuth(testEnv, waitUntil);
 
 export const uniqueEmail = (label: string): string => `${label}-${crypto.randomUUID()}@remit.test`;
 
-export const addAuthenticatorApp = async (userId: string): Promise<void> => {
+const addAuthenticatorApp = async (userId: string): Promise<void> => {
   const context = await (await auth()).$context;
   await testEnv.DB.batch([
     testEnv.DB.prepare(

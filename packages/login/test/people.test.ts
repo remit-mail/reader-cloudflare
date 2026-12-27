@@ -22,7 +22,6 @@ const revokedCredentials: Array<readonly [email: string, disabled: boolean]> = [
 const env: Env = {
   ...testEnv,
   OPERATOR_SETTINGS: {
-    ...testEnv.OPERATOR_SETTINGS,
     revokePersonCredentials: async (email, disabled) => {
       revokedCredentials.push([email, disabled]);
     },

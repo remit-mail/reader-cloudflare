@@ -57,11 +57,6 @@ export const deadLinkKey = (address: string): AttemptKey => ({
   curve: ADDRESS_CURVE,
 });
 
-export const userKey = (userId: string): AttemptKey => ({
-  key: `user:${userId}`,
-  curve: ADDRESS_CURVE,
-});
-
 const RESERVE = `INSERT INTO auth_attempt (attempt_key, attempts, last_attempt_at, next_allowed_at, last_attempt_id)
 VALUES (?1, 1, ?2, 0, ?7)
 ON CONFLICT (attempt_key) DO UPDATE SET

@@ -39,7 +39,7 @@ const stringField = (body: unknown, name: string): string | undefined => {
 
 export const failed = (ctx: MiddlewareContext): boolean => ctx.context.returned instanceof APIError;
 
-export const reserveOrAudit = async (
+const reserveOrAudit = async (
   db: D1Database,
   keys: readonly AttemptKey[],
   actor: string,

@@ -1,4 +1,4 @@
-export const ISSUES_URL = "https://github.com/remit-mail/reader-cloudflare/issues/new";
+const ISSUES_URL = "https://github.com/remit-mail/reader-cloudflare/issues/new";
 
 import { type Refusal, refusalOf } from "./refusal";
 

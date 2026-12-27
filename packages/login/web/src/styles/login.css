@@ -4,18 +4,6 @@
   @apply mx-auto flex max-w-[26rem] flex-col gap-6 px-4 py-12;
 }
 
-.page.wide {
-  @apply max-w-5xl;
-}
-
-.brand {
-  @apply flex items-baseline gap-2 text-lg font-semibold;
-}
-
-.muted {
-  @apply text-dense font-normal text-muted-foreground;
-}
-
 .card {
   @apply flex flex-col gap-4 rounded-md border border-border bg-popover p-6 shadow-sm;
 }
@@ -24,102 +12,6 @@
   @apply text-xl font-semibold;
 }
 
-.card h2 {
-  @apply text-body font-semibold;
-}
-
 .card p {
   @apply text-dense;
-}
-
-.card a {
-  @apply text-primary underline-offset-2 hover:underline;
-}
-
-label {
-  @apply mb-1 block text-xs font-medium text-muted-foreground;
-}
-
-input {
-  @apply h-9 w-full rounded-md border border-border bg-muted px-3 text-dense text-foreground outline-none focus:border-input focus:ring-2 focus:ring-ring/30;
-}
-
-select {
-  @apply h-9 w-full rounded-md border border-border bg-muted px-3 text-dense text-foreground outline-none focus:border-input focus:ring-2 focus:ring-ring/30;
-}
-
-form.admin-action.stacked,
-#mail-points:not([hidden]) {
-  @apply grid w-full grid-cols-1 gap-2;
-}
-
-.button,
-.card a.button {
-  @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md border border-border bg-card px-3.5 text-dense font-medium text-foreground no-underline transition-colors outline-none hover:border-input hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50;
-}
-
-.button.primary,
-.card a.button.primary {
-  @apply border-primary bg-primary text-primary-foreground hover:bg-primary/90;
-}
-
-.button.danger {
-  @apply border-destructive bg-destructive text-primary-foreground hover:opacity-90;
-}
-
-.row {
-  @apply flex flex-wrap items-center gap-2;
-}
-
-.banner {
-  @apply flex flex-col gap-1 rounded-md px-3 py-2 text-dense tint;
-  --c: var(--fabric-warn);
-}
-
-.banner p {
-  @apply whitespace-pre-line wrap-break-word;
-}
-
-.banner.danger {
-  --c: var(--fabric-bad);
-}
-
-.banner.ok {
-  --c: var(--fabric-good);
-}
-
-.banner a {
-  @apply font-medium underline underline-offset-2;
-}
-
-.table-wrap {
-  @apply overflow-x-auto;
-}
-
-table {
-  @apply w-full border-collapse text-dense;
-}
-
-th {
-  @apply border-b border-border px-2 py-2 text-left text-xs font-medium text-muted-foreground;
-}
-
-td {
-  @apply border-b border-border px-2 py-2 text-left align-top;
-}
-
-td.actions {
-  @apply flex flex-wrap gap-1.5;
-}
-
-form.admin-action {
-  @apply inline-flex;
-}
-
-form.admin-action.invite {
-  @apply flex flex-wrap items-end gap-2;
-}
-
-form.admin-action.invite input {
-  @apply max-w-sm;
 }

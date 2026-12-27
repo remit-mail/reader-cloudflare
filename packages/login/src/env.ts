@@ -11,7 +11,7 @@ export interface Env {
   readonly LOGIN_OIDC_CLIENT_ID: string;
   readonly EMAIL_SENDER: string;
   readonly OPERATOR_EMAILS: string;
-  readonly OPERATOR_SETTINGS: OperatorSettingsService;
+  readonly OPERATOR_SETTINGS: Pick<OperatorSettingsService, "revokePersonCredentials">;
 }
 
 type LoginEnv = Env;
