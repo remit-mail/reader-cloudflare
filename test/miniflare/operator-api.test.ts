@@ -20,7 +20,12 @@ const statusFor = async (email: string, method: string, path: string, body?: obj
   const response = await worker.fetch(
     new Request(`${ORIGIN}/api${path}`, {
       method,
-      headers: { "x-dev-identity": email, origin: ORIGIN, "content-type": "application/json" },
+      headers: {
+        "x-dev-identity": email,
+        origin: ORIGIN,
+        "content-type": "application/json",
+        ...(body && { "content-length": String(JSON.stringify(body).length) }),
+      },
       ...(body && { body: JSON.stringify(body) }),
     }),
     env,

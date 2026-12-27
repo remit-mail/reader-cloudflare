@@ -52,7 +52,7 @@ const get = async (path: string, email = "reader@remit.test") => {
 const callTool = async (name: string, args: Record<string, unknown>, correlationId: string) => {
   const response = await TENANT_MAIL.get(TENANT_MAIL.idFromName("operator")).mcp(
     toolCall(name, args),
-    { userId: "operator", scopes: [...MCP_SCOPES, MCP_OPERATOR_SCOPE] },
+    { userId: "operator", scopes: MCP_SCOPES },
     OPERATOR,
     true,
     correlationId,
