@@ -163,7 +163,11 @@ if (!schemas.every((schema) => schema.safeParse(merged).success)) {
   stop("The deploy would refuse the merged secrets.");
 }
 
-const terminal = createInterface({ input: process.stdin, output: process.stdout });
+const terminal = createInterface({
+  input: process.stdin,
+  output: process.stdout,
+  terminal: false,
+});
 await terminal.question(
   "While the next deploy runs, the running Workers send the new key to the old provider for a few minutes, unless /admin already holds the new provider. Enter stores the key, Ctrl-C stops: ",
 );
