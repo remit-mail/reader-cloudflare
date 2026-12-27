@@ -1,7 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import type { ProcessContext } from "@remit/imap-worker/process";
-import { MailboxCursorPausedError } from "@remit/mailbox-service";
 import { mailContract } from "../commit";
 import type { SyncEnv } from "../env";
 import { OtherReleaseError } from "../error-kind";
@@ -82,19 +81,6 @@ export class TenantSync extends DurableObject<SyncEnv> {
       stop: () => ctx.abort("the mail database was put back"),
     });
     const { repositories, storage } = openRepositories(env, call, restored);
-    // Only reader's search for mail that left its folder calls this. An empty answer leaves the
-    // search out: its jobs end and every row stays. Remove this with reader's repair of the search.
-    repositories.message.listUids = async () => [];
-    // The same goes for this list.
-    repositories.message.listActivePlacements = async () => [];
-    // The search for the one mail of a move or delete doesn't need that list. It notes its start
-    // first, and this answer ends it: the row stays, and the app is told. Remove all three together.
-    const { mailboxLock } = repositories;
-    const tryAcquireLock = mailboxLock.tryAcquireLock.bind(mailboxLock);
-    mailboxLock.tryAcquireLock = async (mailboxId, eventName, ...rest) => {
-      if (eventName === "DEPARTED_MAIL_SEARCH") throw new MailboxCursorPausedError("rebuilding");
-      return tryAcquireLock(mailboxId, eventName, ...rest);
-    };
     const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
     const client = syncClient(
       clientDeps(env, tenantId, repositories, storage, transport, pool, this.spamPipeline),
