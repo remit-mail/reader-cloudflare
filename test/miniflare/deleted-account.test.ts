@@ -1,6 +1,9 @@
 import { env as testEnv } from "cloudflare:workers";
 import { expect, it, vi } from "vitest";
+import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { mailContract } from "../../src/commit";
+import { openAppStore } from "../../src/db/client";
+import { eraseTenantRows } from "../../src/db/tenant-erase";
 import type { Env } from "../../src/env";
 import { addMadeUpMails } from "../../src/made-up-mails";
 import { askObject, newMailJob } from "../../src/mail-port/mail-call";
@@ -148,4 +151,21 @@ it("empties a mail database only while its account is being deleted", async () =
   await askRemoval();
   await wipe();
   expect((await held()).mails).toEqual([]);
+});
+
+it("deletes the rows of a tenant only for the removal that marked its account", async () => {
+  const tenantId = "marked-again";
+  const { accountConfigId, askRemoval, fill, held } = await personIn(tenantId, "JobsWorker");
+  await fill("mine");
+  await askRemoval();
+  const { config, keys } = await held();
+  const deletedAt = Number(config[0]?.deleted_at);
+  expect(keys).toHaveLength(1);
+  const app = openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS);
+
+  await eraseTenantRows(app, tenantId, { accountConfigId, deletedAt: deletedAt - 1 });
+  expect((await held()).keys).toEqual(keys);
+
+  await eraseTenantRows(app, tenantId, { accountConfigId, deletedAt });
+  expect((await held()).keys).toEqual([]);
 });

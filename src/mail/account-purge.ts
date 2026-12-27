@@ -45,10 +45,10 @@ const workersDeletion = (
   cascadeDelete: (entities, log) => runDrizzleCascadeDelete(stores, entities, log),
   // D1 goes first: once the tenant rows are gone no scheduler tick or sync can
   // refill the object between its wipe and a retry.
-  eraseAccountConfig: async (accountConfigId) => {
-    const accountIds = await accountIdsOf(stores.app, accountConfigId);
-    await eraseAccountConfigAppRows(stores.app, accountConfigId, accountIds);
-    await eraseTenantRows(stores.app, tenantId);
+  eraseAccountConfig: async (removal) => {
+    const accountIds = await accountIdsOf(stores.app, removal.accountConfigId);
+    await eraseAccountConfigAppRows(stores.app, removal, accountIds);
+    await eraseTenantRows(stores.app, tenantId, removal);
     await wipeTenantObject();
   },
 });

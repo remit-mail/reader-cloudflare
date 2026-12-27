@@ -16,8 +16,10 @@ export const storesOf = (object: TenantMail): TenantStores => object as unknown 
 export const accountIn = async (
   { account }: TenantRepositories,
   accountConfigId: string,
+  id?: string,
 ): Promise<string> => {
   const { accountId } = await account.create({
+    ...(id && { accountId: id }),
     accountConfigId,
     username: "me@example.test",
     email: "me@example.test",
