@@ -1,7 +1,6 @@
 import {
   API_PATH,
   AUTH_BASE_PATH,
-  CONNECTED_APPS_PATH,
   CONSENT_PATH,
   challenge,
   createMcpPages,
@@ -36,7 +35,7 @@ const PROTECTED_RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource"
 const RESOURCE_METADATA_PATH = `${PROTECTED_RESOURCE_METADATA_PATH}${MCP_PATH}`;
 const API_METADATA_PATH = `${PROTECTED_RESOURCE_METADATA_PATH}${API_PATH}`;
 
-const PAGE_PATHS: ReadonlySet<string> = new Set([CONSENT_PATH, DEVICE_PATH, CONNECTED_APPS_PATH]);
+const PAGE_PATHS: ReadonlySet<string> = new Set([CONSENT_PATH, DEVICE_PATH]);
 
 export const isMcpPagePath = (path: string): boolean => PAGE_PATHS.has(path);
 
@@ -111,9 +110,11 @@ const serveBearer = async (request: Request, env: Env): Promise<Response> => {
 };
 
 const pages = async (request: Request, env: Env): Promise<Response> =>
-  createMcpPages({ origin: env.PUBLIC_ORIGIN, authRoutes: (await mcpAuth(env)).routes })(
-    withConnectingIp(request),
-  );
+  createMcpPages({
+    origin: env.PUBLIC_ORIGIN,
+    appUrl: env.PUBLIC_ORIGIN,
+    authRoutes: (await mcpAuth(env)).routes,
+  })(withConnectingIp(request));
 
 export const serveMcpMachine = async (request: Request, env: Env): Promise<Response> => {
   const { pathname } = new URL(request.url);

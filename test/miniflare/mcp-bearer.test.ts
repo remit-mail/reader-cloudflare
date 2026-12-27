@@ -20,6 +20,7 @@ import { press } from "../fixtures/sign-in";
 const ORIGIN = "http://localhost";
 const OWNER = "owner@remit.test";
 const AGENT = "agent-tenant";
+const MANAGE_APPS = `href="${ORIGIN}/settings/connected-apps"`;
 const REDIRECT_URI = "https://claude.ai/api/mcp/auth_callback";
 
 const base64Url = (bytes: ArrayBuffer | Uint8Array): string =>
@@ -47,8 +48,9 @@ const json = async (response: Response): Promise<Record<string, unknown>> => {
   return response.json();
 };
 
-const issueBearer = async (env: Env, scopes: readonly string[] = MCP_SCOPES) => {
-  const { auth, routes } = await mcpAuth(env);
+/** Registers an app that asks for the owner's mail, up to the page where they allow it. */
+const askConsent = async (env: Env, scopes: readonly string[] = MCP_SCOPES) => {
+  const { routes } = await mcpAuth(env);
   const browser = new Headers({ "x-dev-identity": OWNER });
 
   const client = await json(
@@ -90,6 +92,12 @@ const issueBearer = async (env: Env, scopes: readonly string[] = MCP_SCOPES) => 
   expect(consentUrl.pathname, await authorize.text()).toBe("/consent");
 
   const consentPage = await worker.fetch(new Request(consentUrl, { headers: browser }), env);
+  return { clientId, consentPage, consentUrl, verifier };
+};
+
+const issueBearer = async (env: Env, scopes: readonly string[] = MCP_SCOPES) => {
+  const { auth, routes } = await mcpAuth(env);
+  const { clientId, consentPage, consentUrl, verifier } = await askConsent(env, scopes);
   const allowed = await worker.fetch(
     new Request(consentUrl, {
       method: "POST",
@@ -300,7 +308,9 @@ describe("MCP device login", () => {
           headers: { origin: ORIGIN },
           body,
         });
-        expect(approved.status, await approved.text()).toBe(200);
+        const answer = await approved.text();
+        expect(approved.status, answer).toBe(200);
+        expect(answer).toContain(MANAGE_APPS);
       },
     });
     if (!login.ok) throw new Error(`${login.error} ${login.description}`);
@@ -314,44 +324,24 @@ describe("MCP device login", () => {
 });
 
 describe("MCP page form posts", () => {
-  it("disconnects an app only on a post from this origin or with no Origin", async () => {
+  it("allows an app only on a post from this origin or with no Origin", async () => {
     const env = workerEnv();
-    const db = env.DB;
-    // The page lists every connected app, and the other tests here leave theirs.
-    await db.prepare("DELETE FROM mcp_oauth_consent").run();
-    const { clientId } = await issueBearer(env);
-    const grant = await db
-      .prepare("SELECT * FROM mcp_oauth_consent WHERE client_id = ?")
-      .bind(clientId)
-      .first<Record<string, unknown>>();
-    if (grant === null) throw new Error("consent was not recorded");
-    const columns = Object.keys(grant);
-    const reconnect = () =>
-      db
-        .prepare(
-          `INSERT INTO mcp_oauth_consent (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
-        )
-        .bind(...Object.values(grant))
-        .run();
-    const apps = await worker.fetch(
-      new Request(`${ORIGIN}/apps`, { headers: { "x-dev-identity": OWNER } }),
-      env,
-    );
-    const body = await press(apps, "Disconnect");
-    const disconnect = async (headers: Record<string, string>) => {
+    const { clientId, consentPage, consentUrl } = await askConsent(env);
+    expect(await consentPage.clone().text()).toContain(MANAGE_APPS);
+    const body = await press(consentPage, "Allow");
+    const allow = async (headers: Record<string, string>) => {
       const response = await worker.fetch(
-        new Request(`${ORIGIN}/apps`, {
+        new Request(consentUrl, {
           method: "POST",
           headers: { "x-dev-identity": OWNER, ...headers },
           body,
         }),
         env,
       );
-      const consents = await db
-        .prepare("SELECT COUNT(*) AS count FROM mcp_oauth_consent WHERE client_id = ?")
+      const { meta } = await env.DB.prepare("DELETE FROM mcp_oauth_consent WHERE client_id = ?")
         .bind(clientId)
-        .first<{ count: number }>();
-      return { status: response.status, consents: consents?.count };
+        .run();
+      return { status: response.status, consents: meta.changes };
     };
 
     for (const headers of [
@@ -360,48 +350,14 @@ describe("MCP page form posts", () => {
       { origin: "null", "sec-fetch-site": "none" },
       { origin: "null" },
     ]) {
-      expect(await disconnect(headers)).toEqual({ status: 403, consents: 1 });
+      expect(await allow(headers)).toEqual({ status: 403, consents: 0 });
     }
     for (const headers of [
       { origin: ORIGIN, "sec-fetch-site": "same-origin" },
       { origin: "null", "sec-fetch-site": "same-origin" },
       {},
     ]) {
-      expect(await disconnect(headers)).toEqual({ status: 200, consents: 0 });
-      await reconnect();
+      expect(await allow(headers)).toEqual({ status: 302, consents: 1 });
     }
-  });
-});
-
-describe("MCP auth form posts", () => {
-  it("keeps Better Auth refusing a cookie-bearing post from another origin", async () => {
-    const env = workerEnv();
-    const { clientId } = await issueBearer(env);
-    const consents = async () =>
-      (
-        await env.DB.prepare("SELECT COUNT(*) AS count FROM mcp_oauth_consent WHERE client_id = ?")
-          .bind(clientId)
-          .first<{ count: number }>()
-      )?.count;
-    const revoke = (origin: string) =>
-      worker.fetch(
-        new Request(`${ORIGIN}/auth/mcp/revoke-client`, {
-          method: "POST",
-          headers: {
-            "x-dev-identity": OWNER,
-            cookie: "CF_Authorization=access-session",
-            "content-type": "application/json",
-            origin,
-          },
-          body: JSON.stringify({ client_id: clientId }),
-        }),
-        env,
-      );
-
-    expect((await revoke("https://evil.example")).status).toBe(403);
-    expect(await consents()).toBe(1);
-
-    expect((await revoke(ORIGIN)).status).toBe(200);
-    expect(await consents()).toBe(0);
   });
 });

@@ -128,7 +128,7 @@ test("an offline SW navigation keeps the shell CSP and starts the app", async ({
   );
 });
 
-for (const path of ["/consent", "/device", "/apps"]) {
+for (const path of ["/consent", "/device"]) {
   test(`an active SW leaves ${path} with the production server route`, async ({
     page,
     request,
