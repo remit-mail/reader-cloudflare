@@ -94,7 +94,7 @@ export const adminChallenges = sqliteTable(
       .notNull(),
     targetEmail: text("target_email").notNull(),
     challenge: text("challenge").notNull(),
-    method: text("method").$type<"Passkey" | "Totp">().notNull(),
+    method: text("method").$type<"Passkey" | "Totp" | "None">().notNull(),
     state: text("state").$type<"Open" | "Used" | "Expired">().notNull(),
     expiresAt: integer("expires_at", { mode: "number" }).notNull(),
   },
@@ -142,6 +142,7 @@ export const auditEvents = sqliteTable(
         | "SignOutEverywhere"
         | "TokenIssued"
         | "AdminStepUp"
+        | "AdminNoSecondFactor"
         | "FactorReset"
         | "Disabled"
         | "Enabled"

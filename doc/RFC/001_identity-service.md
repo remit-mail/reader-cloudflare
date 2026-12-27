@@ -33,7 +33,7 @@ An operator sends an invite. The person opens the link, confirms with a button a
 
 Sessions feel long. The login session lasts weeks, and Access renews its own short session from it in the background. Signing out, a reset or an operator action ends the login session at once, and Access follows within 15 minutes.
 
-Operators are named in the deployment config. A plain admin page in the login app lets them invite, disable, enable, reset factors and end every session of a person. Each action asks for a fresh passkey or authenticator check.
+Operators are named in the deployment config. A plain admin page in the login app lets them invite, disable, enable, reset factors and end every session of a person. Each action asks an operator who set up a second factor for a fresh passkey or authenticator check.
 
 Agent credentials reach neither the login database, nor its secrets, nor its logs.
 
@@ -63,7 +63,7 @@ flowchart LR
 - **FR-4 Recover.** An emailed link resets a forgotten password, signs out every other device and never skips the second factor. A dead link mails a fresh one on request. A backup code or an operator reset recovers a lost phone. (BR-2)
 - **FR-5 Long sessions.** The login session rolls for 90 days. Access renews its 15-minute session from it without a prompt. (BR-2)
 - **FR-6 Security page.** A person manages factors and password on the login site. Reader's settings link to it. (BR-2)
-- **FR-7 Operator actions.** An operator invites, disables, enables, resets factors and signs a person out everywhere. Each action needs a fresh second-factor check, bound to that action and that person. (BR-1, BR-3)
+- **FR-7 Operator actions.** An operator invites, disables, enables, resets factors and signs a person out everywhere. Each action is bound to that operator's session, that action and that person. It needs a fresh second-factor check when the operator has a second factor. (BR-1, BR-3)
 - **FR-8 Self-host kill switch.** One command turns sign-in off on self-host and revokes every session. Turning it on again keeps all data. (BR-3)
 - **FR-9 Self-host People page.** A signed-in user lists every account, and signs out, resets, disables or enables another. Each needs the caller's password. Shell commands enable and reset an account. (BR-1, BR-3)
 
@@ -88,7 +88,7 @@ flowchart LR
 
 **What happens at cutover?** The login app reaches dev first, then prod beside the PIN. The PIN goes once every current user has signed in through it. When a person's identity changes, we wipe their mail store and resync it.
 
-**Can an agent invite someone?** Every admin action takes an operator's login session plus a second-factor check made for that action. Agents hold neither.
+**Can an agent invite someone?** Every admin action takes an operator's login session, plus a second-factor check made for that action when the operator has a second factor. Agents hold neither.
 
 **Why has self-host no admin role?** Self-host trusts every account it holds. The People page opens only after self sign-up closes. Each action needs the caller's password, and the shell undoes any of them.
 
@@ -100,11 +100,11 @@ Removing the login identity provider or its policy from the reader application s
 
 Its database, secrets and session cookie belong to the login app alone. Reader has no binding to the login database. The login domain has no Access application in front of it, because the login app is the identity provider. An infrastructure check fails the plan when any Access application names the login domain.
 
-Operators are the addresses in the `operator_emails` field of the deployment config. The deployment config stays out of git. An operator signs in like everyone else and must hold a second factor before the admin page does anything. Each admin action runs a step-up:
+Operators are the addresses in the `operator_emails` field of the deployment config. The deployment config stays out of git. An operator signs in like everyone else, and a second factor is a choice for them too. Each admin action runs these steps:
 
 1. The page asks the login app for a challenge for one action and one target.
 2. A challenge is recorded, bound to the operator, the session, the action and its target. It lives 2 minutes.
-3. An operator answers with a user-verified passkey assertion, or an authenticator code when they hold no passkey. Backup codes never unlock an admin action.
+3. An operator answers with a user-verified passkey assertion, or an authenticator code when they hold no passkey. An operator who holds neither answers with no proof, and the audit record says so. The login app looks up what they hold when the action runs, so a factor added after the challenge is asked for. Backup codes never unlock an admin action.
 4. Consuming the challenge comes before checking the proof. A challenge works once, for its own action and target only. An authenticator time step works once.
 5. A failed proof counts toward backoff and is audited.
 
@@ -145,7 +145,7 @@ Assets, in order of value:
 | Cross-site POST                                  | Exact `Origin` check, SameSite cookies, no framing                                                                                                                                       | None known                                                 |
 | An open redirect at sign-in                      | One registered client with one exact redirect URI per stage. A mismatch shows an error and redirects nowhere                                                                             | None                                                       |
 | An agent reaches identity data                   | No database or tail read, invocation logs off, Access headers refused on the login domain                                                                                                | The infrastructure state holds the OIDC client secret      |
-| An operator's step-up is replayed                | A challenge is single-use, bound to action, target and session, and lives 2 minutes                                                                                                      | An authenticator-only operator is as strong as their phone |
+| An operator's step-up is replayed                | A challenge is single-use, bound to action, target and session, and lives 2 minutes                                                                                                      | Without a passkey, it is as strong as the phone or session |
 | Someone takes the first operator's invite        | The bootstrap invite goes only to operator addresses, and stops once any operator has an account                                                                                         | The first person to read that inbox                        |
 | Session tokens read from the database            | The cookie carries the token plus an HMAC with the auth secret, so a database read alone cannot present a session                                                                        | Tokens sit in plain text in the login database             |
 | Dev and prod share one Zero Trust organization   | Every Access application lists its allowed identity providers. A check keeps each stage's login provider off the other stage. Each stage has its own database, cookie and passkey domain | The organization session is one setting for both           |
@@ -179,7 +179,7 @@ The login app registers one client per stage, seeded by the deploy, with the Acc
 
 Access reads the email claim from the login app's ID token and asserts its own subject for that identity, not the login app's. Reader derives the tenant from the Access subject, so a person whose Access subject changes at cutover gets a new tenant.
 
-The signing keys rotate every 90 days and the old public key stays published for 2 days. An operator can rotate them from the admin page, with a step-up. On a suspected compromise the same action removes every old key and every session, so every device fails renewal within 15 minutes.
+The signing keys rotate every 90 days and the old public key stays published for 2 days. An operator can rotate them from the admin page. On a suspected compromise the same action removes every old key and every session, so every device fails renewal within 15 minutes.
 
 ## Appendix: Session mechanics
 

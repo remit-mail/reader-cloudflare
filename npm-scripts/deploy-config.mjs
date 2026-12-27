@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { parseClassificationDefault } from "@remit/backend/classification-default";
 import { z } from "zod";
+import { isHttpsUrl } from "../src/classification-key.ts";
 import { r2ObjectText } from "./cf-api.mjs";
 import { PROJECT } from "./env.mjs";
 import { PROD } from "./stages.mjs";
@@ -82,19 +84,30 @@ export const deployConfigSchema = z
     }
   });
 
+// The Workers refuse a default that reader can't use, and then the app doesn't load.
+const classificationSchema = z
+  .object({
+    preset: z.string().min(1),
+    api_key: z.string().min(1),
+    model: z.string().min(1).optional(),
+    base_url: z.string().refine(isHttpsUrl, "an https URL").optional(),
+  })
+  .strict()
+  .superRefine(({ preset, api_key, model, base_url }, context) => {
+    const parsed = parseClassificationDefault(
+      { presetId: preset, model, baseUrl: base_url, apiKey: api_key, enabled: true },
+      { presetId: "preset", baseUrl: "base_url", apiKey: "api_key", dailyLimit: "daily limit" },
+    );
+    if (!parsed.ok) context.addIssue({ code: "custom", message: parsed.message });
+  });
+
 export const deploySecretsSchema = z
   .object({
     msoauth: z
       .object({ client_id: z.string().min(1), client_secret: z.string().min(1) })
       .strict()
       .optional(),
-    classification: z
-      .object({
-        preset: z.string().min(1),
-        api_key: z.string().min(1),
-      })
-      .strict()
-      .optional(),
+    classification: classificationSchema.optional(),
   })
   .strict();
 

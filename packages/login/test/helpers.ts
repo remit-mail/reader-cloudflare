@@ -216,6 +216,21 @@ export const auth = () => createAuth(testEnv, waitUntil);
 
 export const uniqueEmail = (label: string): string => `${label}-${crypto.randomUUID()}@remit.test`;
 
+export const addAuthenticatorApp = async (userId: string): Promise<void> => {
+  const context = await (await auth()).$context;
+  await testEnv.DB.batch([
+    testEnv.DB.prepare(
+      "INSERT INTO two_factor (id, secret, backup_codes, user_id, verified) VALUES (?, ?, ?, ?, 1)",
+    ).bind(
+      crypto.randomUUID(),
+      await symmetricEncrypt({ key: context.secretConfig, data: TOTP_SECRET }),
+      "",
+      userId,
+    ),
+    testEnv.DB.prepare("UPDATE user SET two_factor_enabled = 1 WHERE id = ?").bind(userId),
+  ]);
+};
+
 export const createUser = async (
   email: string,
   options: { totp?: boolean; password?: string } = {},
@@ -233,21 +248,7 @@ export const createUser = async (
       password: await hashPassword(options.password),
     });
   }
-  if (options.totp) {
-    await testEnv.DB.prepare(
-      "INSERT INTO two_factor (id, secret, backup_codes, user_id, verified) VALUES (?, ?, ?, ?, 1)",
-    )
-      .bind(
-        crypto.randomUUID(),
-        await symmetricEncrypt({ key: context.secretConfig, data: TOTP_SECRET }),
-        "",
-        user.id,
-      )
-      .run();
-    await testEnv.DB.prepare("UPDATE user SET two_factor_enabled = 1 WHERE id = ?")
-      .bind(user.id)
-      .run();
-  }
+  if (options.totp) await addAuthenticatorApp(user.id);
   return user;
 };
 
