@@ -51,7 +51,7 @@ const mailboxWith = async (tenantId: string, folders: readonly Folder[], isRemov
   });
 };
 
-it("shows the folders that list fewer mails than the server holds, by role and never by name", async () => {
+it("shows the folders where Remit and the server differ, by role and never by name", async () => {
   await mailboxWith("unlisted-plain", [
     { path: "INBOX", onServer: 2, mails: ["active", "active"] },
     { path: "Rubbish", specialUse: "Junk", onServer: 3, mails: ["active", "deleting"] },
@@ -62,29 +62,42 @@ it("shows the folders that list fewer mails than the server holds, by role and n
   await mailboxWith("unlisted-plain", [{ path: "INBOX", onServer: 5, mails: [] }], true);
   await mailboxWith("unlisted-labels", [
     { path: "INBOX", onServer: 4, mails: ["active"] },
-    { path: "[Gmail]/All Mail", specialUse: "All", onServer: 8, mails: [] },
+    { path: "Work", onServer: 1, mails: ["active", "active", "active", "moving"] },
+    { path: "[Gmail]/All Mail", onServer: 2, mails: ["active"] },
     { path: "[Gmail]/Spam", specialUse: "Junk", onServer: 7, mails: ["active"] },
   ]);
   const line = vi.spyOn(console, "info");
 
   const count = await countUnlistedMails(env);
 
-  expect(count).toMatchObject({ mailboxes: 2, unreachable: 0, labelFolders: 2 });
+  expect(count).toMatchObject({ mailboxes: 2, unreachable: 0, labelFolders: 1 });
   const found = count.folders.map(({ mailbox: _, ...folder }) => folder);
-  expect(found).toHaveLength(4);
+  expect(found).toHaveLength(6);
   expect(found).toEqual(
     expect.arrayContaining([
-      { role: "Junk", onServer: 3, listed: 1, unlisted: 2, syncing: false },
-      { role: "Other", onServer: 1, listed: 0, unlisted: 1, syncing: false },
-      { role: "Sent", onServer: 9, listed: 1, unlisted: 8, syncing: true },
-      { role: "Junk", onServer: 7, listed: 1, unlisted: 6, syncing: false },
+      { role: "Junk", onServer: 3, listed: 1, syncing: false },
+      { role: "Other", onServer: 1, listed: 0, syncing: false },
+      { role: "Sent", onServer: 9, listed: 1, syncing: true },
+      { role: "Junk", onServer: 7, listed: 1, syncing: false },
+      { role: "Drafts", onServer: 0, listed: 1, syncing: false },
+      { role: "Other", onServer: 1, listed: 3, syncing: false },
     ]),
   );
+  expect(count.allMail).toEqual([
+    {
+      mailbox: expect.any(Number),
+      role: "All",
+      onServer: 2,
+      listed: 1,
+      syncing: false,
+      listedInLabels: 5,
+    },
+  ]);
   expect(new Set(count.folders.map(({ mailbox }) => mailbox))).toEqual(new Set([1, 2]));
 
   const logged = line.mock.calls.map(String).find((text) => text.includes("unlisted mails"));
   expect(JSON.parse(logged ?? "")).toMatchObject({ ...count });
-  expect(logged).not.toMatch(/secrets|Rubbish|Gmail|@|unlisted-(plain|labels)/);
+  expect(logged).not.toMatch(/secrets|Rubbish|Work|Gmail|@|unlisted-(plain|labels)/);
 
   await env.DB.exec("DELETE FROM tenant_account_config WHERE tenant_id = 'unlisted-labels'");
   expect(await countUnlistedMails(env)).toMatchObject({ mailboxes: 1, unreachable: 1 });

@@ -23,7 +23,9 @@
     }
   },
   "limits": {
-    "cpu_ms": 300000
+    "cpu_ms": 300000,
+    // The same as in wrangler.jobs.jsonc, which says what counts.
+    "subrequests": 1000000
   },
   "vars": {
     "PUBLIC_ORIGIN": "http://localhost:8790"
