@@ -66,10 +66,12 @@ variable "msoauth" {
 
 variable "classification" {
   type = object({
-    preset  = string
-    api_key = string
+    preset   = string
+    api_key  = string
+    model    = optional(string)
+    base_url = optional(string)
   })
-  description = "Deployment default of the mail classifier for accounts without their own key; its key goes to the Secrets Store as CLASSIFICATION_DEFAULT_API_KEY. classification in deploy.secrets.json; null leaves classification off by default."
+  description = "Deployment default of the mail classifier for accounts without their own key; its key goes to the Secrets Store as CLASSIFICATION_DEFAULT_API_KEY, the rest to plain vars. Tofu drops an attribute this type leaves out, without an error. classification in deploy.secrets.json; null leaves classification off by default."
   default     = null
   sensitive   = true
 }
