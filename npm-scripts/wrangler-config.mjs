@@ -187,7 +187,6 @@ const renderShared = (base, outputs, config, stage, consumers) => {
   }
   const workflow = only(base.workflows, "CALENDAR_JOBS", "Workflow");
   const microsoft = outputs.microsoft_oauth;
-  const classification = outputs.classification_default;
   const { google_services: googleServices } = stageConfig(config, stage);
   return {
     account_id: config.account_id,
@@ -196,11 +195,6 @@ const renderShared = (base, outputs, config, stage, consumers) => {
       PUBLIC_ORIGIN: `https://${outputs.app_hostname}`,
       ...(microsoft && { MSOAUTH_CLIENT_ID: microsoft.client_id }),
       ...(googleServices && { GOOGLE_OAUTH_SERVICES: googleServices.join(",") }),
-      ...(classification && { CLASSIFICATION_DEFAULT_PRESET: classification.preset }),
-      ...(classification?.model && { CLASSIFICATION_DEFAULT_MODEL: classification.model }),
-      ...(classification?.base_url && {
-        CLASSIFICATION_DEFAULT_BASE_URL: classification.base_url,
-      }),
     },
     d1_databases: [
       { ...database, database_name: outputs.d1_database_name, database_id: outputs.d1_database_id },
@@ -249,15 +243,6 @@ const renderShared = (base, outputs, config, stage, consumers) => {
             store_id: outputs.secrets_store_id,
             secret_name: name,
           }))
-        : []),
-      ...(classification
-        ? [
-            {
-              binding: "CLASSIFICATION_DEFAULT_API_KEY",
-              store_id: outputs.secrets_store_id,
-              secret_name: classification.secret_name,
-            },
-          ]
         : []),
     ],
   };

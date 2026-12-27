@@ -1,7 +1,6 @@
 import { readableClient } from "@remit/backend/providers-from-env";
 import type { SignInClient } from "@remit/mail-oauth-service";
 import { eq } from "drizzle-orm";
-import { lastKnownSnapshot } from "./classification-default";
 import { openSecret } from "./crypto/envelope";
 import { openAppDb } from "./db/client";
 import { signInClients } from "./db/schema";
@@ -42,18 +41,35 @@ const clientInDatabase = async (env: MailEnv): Promise<Client | undefined> => {
   return { clientId: row.clientId, clientSecret };
 };
 
+/** Reads at most once a minute, and keeps the last value when a read fails. */
+const lastKnown = <T>(read: () => Promise<T>): (() => Promise<T>) => {
+  let known: { readonly value: T } | undefined;
+  let expiresAt = 0;
+  return async () => {
+    const at = Date.now();
+    if (known !== undefined && at < expiresAt) return known.value;
+    try {
+      known = { value: await read() };
+    } catch (error) {
+      if (known === undefined) throw error;
+    }
+    expiresAt = at + 60_000;
+    return known.value;
+  };
+};
+
 /** The operator's client at Google. None on a stage whose deploy config doesn't switch it on. */
 export const googleClient = (
   env: MailEnv,
   redirectUri: string,
 ): (() => Promise<SignInClient | undefined>) => {
-  const stored = lastKnownSnapshot(() => clientInDatabase(env));
+  const stored = lastKnown(() => clientInDatabase(env));
   return async () => {
     const { GOOGLE_OAUTH_CLIENT_ID: id, GOOGLE_OAUTH_CLIENT_SECRET: secret } = env;
     if (env.GOOGLE_OAUTH_SERVICES === undefined) return undefined;
     const services = env.GOOGLE_OAUTH_SERVICES.split(",") as unknown as SignInClient["services"];
     return readableClient("google", async () => {
-      const client = id && secret ? await clientInStore(id, secret) : await stored.get();
+      const client = id && secret ? await clientInStore(id, secret) : await stored();
       if (client === undefined) throw new Error("this deployment has no Google client");
       return { ...client, redirectUri, services };
     });

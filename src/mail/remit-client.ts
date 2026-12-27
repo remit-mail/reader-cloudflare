@@ -12,7 +12,6 @@ import { apiConfig } from "../api/config";
 import { MAX_MAIL_TEXT_BYTES } from "../api/host-limits";
 import { tenantSecrets } from "../crypto/envelope";
 import type { MailEnv } from "../env";
-import { classificationDefaultStore } from "../operator-settings";
 import { queueProducer } from "../queue/producer";
 import type { EventOn } from "../queue/routing";
 import { pooledConnectionScope, type WorkersTransport } from "./imap-connect";
@@ -35,7 +34,6 @@ export const clientDeps = (
   secrets: tenantSecrets(env, tenantId),
   connectionScope: pooledConnectionScope(pool),
   mailTransports: { imap: transport, smtp: workersSmtpSocket },
-  classificationDefault: classificationDefaultStore(env, tenantId),
   spamPipeline,
   providers: apiConfig.providers,
   maxMailTextBytes: MAX_MAIL_TEXT_BYTES,

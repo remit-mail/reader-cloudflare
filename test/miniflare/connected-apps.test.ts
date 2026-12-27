@@ -105,11 +105,9 @@ describe("a connected app", () => {
     // Behind the missing tools and the refusing door, the object hands the list to neither.
     const statuses = await inObject(async (stores) => {
       const object = stores as unknown as Pick<TenantMail, "commandLineApi"> & {
-        apiClient(
-          ...args: [string, string, boolean, string, null]
-        ): ReturnType<typeof createClient>;
+        apiClient(...args: [string, string, boolean, string]): ReturnType<typeof createClient>;
       };
-      const client = object.apiClient(tenantId, me, false, "test", null);
+      const client = object.apiClient(tenantId, me, false, "test");
       const identity = { kind: "user", accountConfigId, sub: tenantId, email: me } as const;
       const answers = [(await client.get({ url: "/calendars" })).response];
       for (const [method, path] of callsOn(assistant)) {

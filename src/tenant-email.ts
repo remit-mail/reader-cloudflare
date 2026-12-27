@@ -3,7 +3,7 @@ import type { Tenant, VerifiedIdentity } from "./access";
 import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { tenantEmails, tenantKeys } from "./db/schema";
-import type { LoginOperatorService } from "./operator-audit-contract";
+import type { LoginOperatorService } from "./login-operator-contract";
 
 export const normalizedEmail = (email: string): string => email.trim().toLowerCase();
 
@@ -79,18 +79,6 @@ export const tenantOfEmail = async (
   const [row] = await openAppDb(binding)
     .select({ tenantId: tenantEmails.tenantId })
     .from(tenantEmails)
-    .where(eq(tenantEmails.email, normalizedEmail(email)));
-  return row?.tenantId;
-};
-
-export const mailTenantOfEmail = async (
-  binding: D1Database,
-  email: string,
-): Promise<string | undefined> => {
-  const [row] = await openAppDb(binding)
-    .selectDistinct({ tenantId: tenantEmails.tenantId })
-    .from(tenantEmails)
-    .innerJoin(tenantKeys, eq(tenantKeys.tenantId, tenantEmails.tenantId))
     .where(eq(tenantEmails.email, normalizedEmail(email)));
   return row?.tenantId;
 };

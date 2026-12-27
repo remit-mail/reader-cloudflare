@@ -14,9 +14,9 @@ export const withD1Meter = <T>(run: () => Promise<T>): Promise<T> =>
 
 export const d1Queries = (): number => meter.getStore()?.queries ?? 0;
 
-export const tally = (queries = 1): void => {
+const tally = (): void => {
   const store = meter.getStore();
-  if (store !== undefined) store.queries += queries;
+  if (store !== undefined) store.queries += 1;
 };
 
 const counted = (binding: D1Database): D1Database =>

@@ -1,12 +1,8 @@
 import { WorkerEntrypoint, waitUntil } from "cloudflare:workers";
 import { oauthProviderOpenIdConfigMetadata } from "@better-auth/oauth-provider";
 import { isAPIError } from "better-auth/api";
-import type {
-  LoginOperatorService,
-  OperatorAuditRecord,
-  PersonEmail,
-} from "../../../src/operator-audit-contract";
-import { audit, purgeStatements } from "./audit";
+import type { LoginOperatorService } from "../../../src/login-operator-contract";
+import { purgeStatements } from "./audit";
 import { ALLOWED_AUTH_PATHS, API_BASE_PATH, type Auth, createAuth } from "./auth";
 import { bootstrapOperators } from "./bootstrap";
 import { type CapturedMail, capturesMail, latestCapturedMail, mailerOf } from "./capture";
@@ -19,7 +15,6 @@ import {
   enablePerson,
   invitePerson,
   type PersonAnswer,
-  personEmail,
   resetFactors,
   revokeInvite,
 } from "./people";
@@ -238,24 +233,6 @@ export class LoginOperator extends WorkerEntrypoint<Env> implements LoginOperato
   async isDisabled(email: string): Promise<boolean> {
     const row = await this.banOf(email);
     return row === null || Boolean(row.banned);
-  }
-
-  personEmail(callerEmail: string, userId: string): Promise<PersonEmail> {
-    return personEmail(this.env, callerEmail, userId);
-  }
-
-  async writeAudit(record: OperatorAuditRecord): Promise<void> {
-    const [actor, target] = await Promise.all([
-      this.banOf(record.actorEmail),
-      this.banOf(record.targetEmail),
-    ]);
-    if (actor === null || target === null) throw new Error("Operator audit user does not exist");
-    const { actorEmail, targetEmail, ...entry } = record;
-    await audit(this.env.DB, {
-      ...entry,
-      actor: normalizeEmail(actorEmail),
-      email: normalizeEmail(targetEmail),
-    });
   }
 
   // The rest is for `npm run operator`. Neither Worker calls it.

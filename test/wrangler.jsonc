@@ -20,7 +20,6 @@
   "r2_buckets": [{ "binding": "MAIL", "bucket_name": "folder-sync-test" }],
   "durable_objects": {
     "bindings": [
-      { "name": "TENANTS", "class_name": "DefaultTenant" },
       { "name": "TENANT_MAIL", "class_name": "TenantMail" },
       { "name": "TENANT_SYNC", "class_name": "TenantSync" }
     ]
@@ -30,7 +29,5 @@
   ],
   // The jobs Worker calls itself.
   "services": [{ "binding": "SELF", "service": "operator-api-test" }],
-  "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["DefaultTenant", "TenantMail", "TenantSync"] }
-  ]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TenantMail", "TenantSync"] }]
 }

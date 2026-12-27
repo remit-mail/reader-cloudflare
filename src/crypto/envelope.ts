@@ -128,7 +128,7 @@ export interface SealedSecret {
   readonly keyVersion: number;
 }
 
-export type SecretPurpose = "classification_default" | "sign_in_client:google";
+export type SecretPurpose = "sign_in_client:google";
 
 const secretContext = (purpose: SecretPurpose, keyVersion: number): Uint8Array =>
   encoder.encode(`${purpose}:${keyVersion}`);
