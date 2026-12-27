@@ -174,7 +174,7 @@ describe("admin step-up", () => {
     expect(await confirmations("AdminNoSecondFactor", "Succeeded")).toBe(1);
     expect(await confirmations("AdminStepUp", "Succeeded")).toBe(0);
     expect(await confirmations("Disabled", "Succeeded")).toBe(1);
-    expect((await challenge(bare, "Disable", OTHER_OPERATOR)).status).toBe(403);
+    expect((await challenge(bare, "Disable", OPERATOR)).status).toBe(403);
   });
 
   it("refuses an operator with a second factor who sends none", async () => {
@@ -193,7 +193,7 @@ describe("admin step-up", () => {
   it.each([
     { factor: "passkey", add: (userId: string) => addPasskeyRow(userId, crypto.randomUUID()) },
     { factor: "authenticator app", add: addAuthenticatorApp },
-  ])("asks for a $factor that was added after the action was started", async ({ add }) => {
+  ])("asks for the $factor that was added after the action was started", async ({ add }) => {
     const bare = await operatorWithoutFactor();
     const id = await openWithoutFactor(bare, "Disable", alice);
     await add(bare.userId);
