@@ -1,7 +1,9 @@
 import { APPENDED_UID_BY_SERVER } from "@remit/data-ports";
+import { verifySmtpConnection } from "@remit/smtp-service";
 import { expect, inject, it, vi } from "vitest";
 import migrations from "../../migrations/mail/migrations";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
+import { workersSmtpSocket } from "../../src/mail/smtp-connect";
 import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
 import { personWith } from "../fixtures/person";
 
@@ -314,3 +316,22 @@ it.each(MOMENTS)(
     expect(mails).toBeLessThanOrEqual(1);
   },
 );
+
+it("signs in without encryption at a host that allows it, but never for an account set to STARTTLS", async () => {
+  const signIn = (startTls: boolean) =>
+    verifySmtpConnection({
+      host: "127.0.0.1",
+      port: smtpPort,
+      secure: false,
+      startTls,
+      user: "person@remit.test",
+      credentials: { kind: "password", password: "password" },
+      getSocket: workersSmtpSocket,
+    });
+
+  expect(await signIn(false)).toEqual({ success: true });
+  expect(await signIn(true)).toEqual({
+    success: false,
+    error: expect.stringContaining("doesn't offer STARTTLS"),
+  });
+});
