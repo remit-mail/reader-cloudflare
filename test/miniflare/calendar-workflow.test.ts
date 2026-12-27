@@ -118,7 +118,7 @@ const signedIn = async (email: string) => {
       }),
     summaries: async () =>
       (await list<{ summary: string }>(`/calendar-events?${WEEK}`)).map(({ summary }) => summary),
-    /** Where each change stands that Google doesn't have yet. */
+    /** Where each change stands that is on its way or was put back. */
     openChanges: async () => {
       const { results } = await env.DB.prepare(
         "SELECT state FROM calendar_change WHERE account_config_id = ?",
@@ -181,7 +181,7 @@ it("answers 500 to a change whose job can't start, and takes the same change aga
   await soon(() => expect(google.eventsOf("no-job@remit.test").size).toBe(1));
 });
 
-it("tries a change three times, stops each try after 15 minutes, and then leaves it to the person", async () => {
+it("tries a change three times, stops each try after 15 minutes, and then puts it back", async () => {
   const google = madeUpGoogle();
   const person = await signedIn("cut-off@remit.test");
   const event = newEvent(await person.read());
@@ -210,6 +210,7 @@ it("tries a change three times, stops each try after 15 minutes, and then leaves
 
   expect((await person.api("POST", "/calendar-events", event)).status).toBe(200);
   await soon(async () => expect(await person.openChanges()).toEqual(["Unconfirmed"]));
+  expect(await person.summaries()).toEqual([]);
 
   const last = beats.length;
   await scheduler.wait(100);
