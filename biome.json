@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/*.svg"],
+    "includes": ["**", "!**/*.md", "!**/*.svg"],
     "ignoreUnknown": true
   },
   "formatter": {
