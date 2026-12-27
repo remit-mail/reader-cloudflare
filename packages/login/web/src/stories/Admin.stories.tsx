@@ -1,15 +1,10 @@
-import type { UserSettingsResponse } from "@remit/api-openapi-types";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type {
-  ClassificationView,
-  GoogleClientView,
-} from "../../../../../src/operator-settings-contract";
+import type { GoogleClientView } from "../../../../../src/operator-settings-contract";
 import {
   type AdminUser,
   adminPage,
   auditPage,
   type Html,
-  tenantClassificationForm,
   toResponse,
 } from "../../../src/admin-page";
 import loginCss from "../styles/login.css?url";
@@ -65,69 +60,12 @@ const USERS: readonly AdminUser[] = [
   },
 ];
 
-const CLASSIFIER: ClassificationView = {
-  state: "Configured",
-  presets: [
-    {
-      presetId: "Mistral",
-      label: "Mistral",
-    },
-  ],
-  presetId: "Mistral",
-  model: "ministral-8b-latest",
-  baseUrl: "https://api.eu.mistral.ai/v1",
-  dailyLimit: 500,
-  enabled: true,
-  hasKey: true,
-  version: 3,
-  updatedAt: 1793990000000,
-  updatedBy: OPERATOR,
-};
-
 const GOOGLE_CLIENT: GoogleClientView = {
   state: "Configured",
   clientId: "example.apps.googleusercontent.com",
   services: ["Calendar"],
   updatedAt: 1793990000000,
   updatedBy: OPERATOR,
-};
-
-const TENANT_SETTINGS: UserSettingsResponse = {
-  defaultInvitationSenderChosen: false,
-  classificationPresets: [
-    {
-      presetId: "Mistral",
-      label: "Mistral",
-      group: "Hosted",
-      adapterShape: "ChatJsonSchema",
-      defaultBaseUrl: "https://api.eu.mistral.ai/v1",
-      defaultModel: "ministral-8b-latest",
-      needsKey: true,
-      price: { state: "NoPrice" },
-    },
-  ],
-  classification: {
-    state: "Configured",
-    presetId: "Mistral",
-    model: "ministral-8b-latest",
-    baseUrl: "https://api.eu.mistral.ai/v1",
-    enabled: true,
-    dailyLimit: 200,
-    sources: {
-      presetId: "Saved",
-      model: "Default",
-      baseUrl: "Default",
-      apiKey: "Saved",
-      enabled: "Saved",
-      dailyLimit: "Saved",
-    },
-    usage: [],
-  },
-  spam: {
-    thresholds: { state: "Unset" },
-    spamPlacement: "MoveToSpam",
-    phishingPlacement: "MoveToSpam",
-  },
 };
 
 const load = (page: Html) => async () => {
@@ -145,25 +83,10 @@ export const People: Story = {
       adminPage(
         OPERATOR,
         USERS,
-        { ok: true, view: CLASSIFIER },
         { ok: true, view: GOOGLE_CLIENT },
-        [{ userId: "person-1", email: "person1@example.com" }],
         [OPERATOR, "person1@example.com"],
         (email) => email === OPERATOR,
       ),
-    ),
-  ],
-};
-
-export const TenantClassifier: Story = {
-  loaders: [
-    load(
-      tenantClassificationForm({
-        ok: true,
-        userId: "person-1",
-        email: "person1@example.com",
-        settings: TENANT_SETTINGS,
-      }),
     ),
   ],
 };

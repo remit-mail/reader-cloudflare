@@ -48,19 +48,6 @@ select {
   @apply h-9 w-full rounded-md border border-border bg-muted px-3 text-dense text-foreground outline-none focus:border-input focus:ring-2 focus:ring-ring/30;
 }
 
-details {
-  @apply rounded-md border border-border p-4;
-}
-
-summary {
-  @apply cursor-pointer text-dense font-medium;
-}
-
-details[open] summary {
-  @apply mb-4;
-}
-
-form.admin-action.classification,
 form.admin-action.stacked,
 #mail-points:not([hidden]) {
   @apply grid w-full grid-cols-1 gap-2;

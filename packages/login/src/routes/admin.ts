@@ -10,7 +10,6 @@ import {
   adminPage,
   auditPage,
   type Loaded,
-  tenantClassificationForm,
   toResponse,
   type UserState,
 } from "../admin-page";
@@ -123,9 +122,8 @@ const loaded = <View>(read: Promise<View>): Promise<Loaded<View>> =>
 export const renderAdmin = async (context: AdminContext, request: Request): Promise<Response> => {
   const session = await operatorSession(context, request);
   if (session === null) return notFound();
-  const [users, classification, googleClient, tenantEmailList] = await Promise.all([
+  const [users, googleClient, tenantEmailList] = await Promise.all([
     listUsers(context.db, Date.now()),
-    loaded(context.settings.readClassification()),
     loaded(context.settings.readGoogleClient()),
     context.settings.listTenantEmails(),
   ]);
@@ -137,40 +135,11 @@ export const renderAdmin = async (context: AdminContext, request: Request): Prom
       ? [email]
       : [],
   );
-  const tenants = users.flatMap(({ userId, email }) =>
-    userId === null || !tenantEmails.has(normalizeEmail(email)) || isOperator(context.config, email)
-      ? []
-      : [{ userId, email }],
-  );
   return toResponse(
-    adminPage(
-      session.operator.email,
-      users,
-      classification,
-      googleClient,
-      tenants,
-      restorable,
-      (email) => isOperator(context.config, email),
+    adminPage(session.operator.email, users, googleClient, restorable, (email) =>
+      isOperator(context.config, email),
     ),
   );
-};
-
-export const renderTenantClassification = async (
-  context: AdminContext,
-  request: Request,
-): Promise<Response> => {
-  const session = await operatorSession(context, request);
-  if (session === null) return notFound();
-  const userId = new URL(request.url).searchParams.get("userId");
-  if (userId === null || userId.length > 320) return notFound();
-  const user = await context.db
-    .prepare("SELECT email FROM user WHERE id = ?")
-    .bind(userId)
-    .first<{ email: string }>();
-  if (user === null || isOperator(context.config, user.email)) return notFound();
-  if (!(await context.settings.hasTenant(user.email))) return notFound();
-  const tenant = await context.settings.readTenantClassification(user.email);
-  return toResponse(tenantClassificationForm({ ok: true, userId, ...tenant }));
 };
 
 export const renderAudit = async (context: AdminContext, request: Request): Promise<Response> => {
@@ -192,16 +161,6 @@ const actionBody = z.object({
   targetEmail: z.string().max(320),
   assertion: z.unknown().optional(),
   totpCode: z.string().max(12).optional(),
-  classification: z
-    .object({
-      presetId: z.enum(["Jev", "Jina", "Mistral", "Gemini", "OpenAiCompatible", "Local"]),
-      model: z.string().max(200),
-      baseUrl: z.string().max(2048),
-      apiKey: z.string().max(4096),
-      dailyLimit: z.number(),
-      enabled: z.boolean(),
-    })
-    .optional(),
   googleClient: z
     .object({
       clientId: z.string().max(4096),
@@ -216,10 +175,7 @@ const actionBody = z.object({
   bookmark: z.string().max(100).optional(),
 });
 
-type ActionInput = Pick<
-  z.infer<typeof actionBody>,
-  "classification" | "googleClient" | "time" | "bookmark"
->;
+type ActionInput = Pick<z.infer<typeof actionBody>, "googleClient" | "time" | "bookmark">;
 
 type TargetCheck = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
@@ -262,10 +218,6 @@ const AUDIT_EVENT: Readonly<Record<AdminAction, AuditEntry["event"]>> = {
   RotateKeys: "KeysRotated",
   RevokeKeys: "KeysRevoked",
   RevokeInvite: "InviteRevoked",
-  SetClassification: "ClassificationSet",
-  ClearClassification: "ClassificationCleared",
-  SetTenantClassification: "ClassificationSet",
-  ClearTenantClassification: "ClassificationCleared",
   FindMailPoints: "MailPointsFound",
   RestoreMail: "MailRestored",
   CountRemovedMailboxes: "RemovedMailboxesCounted",
@@ -413,7 +365,7 @@ const runAction = async (
   action: AdminAction,
   targetEmail: string,
   entry: AuditEntry,
-  { classification, googleClient, time, bookmark }: ActionInput,
+  { googleClient, time, bookmark }: ActionInput,
 ): Promise<Outcome> => {
   const { db } = context;
   const now = Date.now();
@@ -458,48 +410,6 @@ const runAction = async (
     await context.settings.clearGoogleClient();
     await audited.run();
     return { ok: true };
-  }
-  if (action === "ClearTenantClassification") {
-    const target = await userIdOf(db, targetEmail);
-    if (target === null || !(await context.settings.hasTenant(targetEmail)))
-      return { ok: false, status: 404, message: `${targetEmail} has no account.` };
-    await context.settings.clearTenantClassification(targetEmail);
-    await audited.run();
-    return { ok: true, message: `Cleared the classifier settings of ${targetEmail}.` };
-  }
-  if (action === "SetTenantClassification") {
-    if (classification === undefined) {
-      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
-      return { ok: false, status: 400, message: "Send the classifier settings to save." };
-    }
-    const target = await userIdOf(db, targetEmail);
-    if (target === null || !(await context.settings.hasTenant(targetEmail)))
-      return { ok: false, status: 404, message: `${targetEmail} has no account.` };
-    const written = await context.settings.writeTenantClassification(targetEmail, classification);
-    if (!written.ok) {
-      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
-      return { ok: false, status: 400, message: written.message };
-    }
-    await audited.run();
-    return { ok: true, message: `Saved the classifier settings of ${targetEmail}.` };
-  }
-  if (action === "ClearClassification") {
-    await context.settings.clearClassification();
-    await audited.run();
-    return { ok: true, message: "Cleared the classifier override." };
-  }
-  if (action === "SetClassification") {
-    if (classification === undefined) {
-      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
-      return { ok: false, status: 400, message: "Send the classifier settings to save." };
-    }
-    const written = await context.settings.writeClassification(classification, operator.email);
-    if (!written.ok) {
-      await auditStatement(db, { ...entry, outcome: "Refused" }, now).run();
-      return { ok: false, status: 400, message: written.message };
-    }
-    await audited.run();
-    return { ok: true, message: "Saved the classifier default." };
   }
   if (action === "Invite") {
     const invited = await context.people.invitePerson({
