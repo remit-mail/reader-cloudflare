@@ -144,7 +144,7 @@ describe("admin step-up", () => {
   ) =>
     call("/app/admin/action", {
       cookie: signedIn.cookie,
-      body: { adminChallengeId, action, targetEmail, method: "None" },
+      body: { adminChallengeId, action, targetEmail },
     });
 
   const confirmations = (event: string, outcome: string) =>
@@ -180,7 +180,7 @@ describe("admin step-up", () => {
   it("refuses an operator with a second factor who sends none", async () => {
     const asked = await call("/app/admin/challenge", {
       cookie: operator.cookie,
-      body: { action: "Disable", targetEmail: alice, method: "None" },
+      body: { action: "Disable", targetEmail: alice },
     });
     const { adminChallengeId, method } = (await asked.json()) as Record<string, string>;
     expect(method).toBe("Totp");
