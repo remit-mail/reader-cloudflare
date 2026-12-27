@@ -3,11 +3,11 @@ import { env as testEnv } from "cloudflare:workers";
 import type { CalendarListResponse } from "@remit/api-openapi-types";
 import { signReport } from "@remit/backend/calendar-watch";
 import { afterAll, afterEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
-import { calendarReportPath } from "../../src/api/paths";
-import type { Env } from "../../src/env";
-import type { CalendarJobEvent, QueueEnvelope } from "../../src/queue/routing";
-import { GOOGLE_CLIENT, madeUpGoogle, signedInWithGoogle } from "../fixtures/google";
-import { ORIGIN, workerWith } from "../fixtures/sign-in";
+import { calendarReportPath } from "../../../src/api/paths";
+import type { Env } from "../../../src/env";
+import type { CalendarJobEvent, QueueEnvelope } from "../../../src/queue/routing";
+import { ORIGIN, workerWith } from "../../fixtures/sign-in";
+import { GOOGLE_CLIENT, madeUpGoogle, signedInWithGoogle } from "../google";
 
 const env = testEnv as unknown as Env;
 

@@ -13,10 +13,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ci:
-    name: ci
+  checks:
+    name: ${{ matrix.host }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      matrix:
+        host: [with-providers, without-providers]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -39,4 +42,19 @@ jobs:
       - run: npm ci
         if: steps.changes.outputs.code == 'true'
       - run: npm run ci
-        if: steps.changes.outputs.code == 'true'
+        if: steps.changes.outputs.code == 'true' && matrix.host == 'with-providers'
+      # Nothing but the list may need the package of a provider.
+      - run: |
+          rm -r node_modules/@remit/provider-* test/providers
+          sed -i '/@remit\/provider-/d; s/ = \[.*/ = [];/' src/providers.ts
+          npm run typecheck
+          npm run test
+        if: steps.changes.outputs.code == 'true' && matrix.host == 'without-providers'
+  # The check that main requires. It takes both, because a skipped job counts as a green one.
+  ci:
+    name: ci
+    needs: checks
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.checks.result }}" = success

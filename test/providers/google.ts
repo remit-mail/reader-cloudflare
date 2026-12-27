@@ -1,9 +1,10 @@
-import { createAccessTokenService } from "@remit/mail-oauth-service";
-import { googleProvider } from "@remit/provider-google";
+import { logger } from "@remit/logger";
+import { connectProvider, createAccessTokenService } from "@remit/mail-oauth-service";
+import { googlePlugin } from "@remit/provider-google";
 import { expect, vi } from "vitest";
 import { accessTokens, apiConfig } from "../../src/api/config";
 import { oauthCallbackPath } from "../../src/api/paths";
-import { ORIGIN, personAt, workerWith } from "./sign-in";
+import { ORIGIN, personAt, workerWith } from "../fixtures/sign-in";
 
 const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
@@ -131,10 +132,10 @@ export const madeUpGoogle = (eventsPerPage = 250) => {
     });
     return Promise.race([answer(request), gone]);
   });
-  const providers = async () => [googleProvider({ client: GOOGLE_CLIENT })];
+  const providers = async () => [connectProvider(googlePlugin, GOOGLE_CLIENT)];
   vi.spyOn(apiConfig, "providers").mockImplementation(providers);
   vi.spyOn(accessTokens, "getAccessToken").mockImplementation(
-    createAccessTokenService(providers).getAccessToken,
+    createAccessTokenService(providers, logger).getAccessToken,
   );
 
   return { calls, watched, slow, put, eventsOf };
