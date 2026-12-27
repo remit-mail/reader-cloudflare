@@ -37,6 +37,7 @@ enum AdminAction {
 enum StepUpMethod {
   Passkey: "Passkey",
   Totp: "Totp",
+  None: "None",
 }
 
 enum AdminChallengeState {
@@ -63,6 +64,7 @@ enum AuditEventKind {
   SignOutEverywhere: "SignOutEverywhere",
   TokenIssued: "TokenIssued",
   AdminStepUp: "AdminStepUp",
+  AdminNoSecondFactor: "AdminNoSecondFactor",
   FactorReset: "FactorReset",
   Disabled: "Disabled",
   Enabled: "Enabled",

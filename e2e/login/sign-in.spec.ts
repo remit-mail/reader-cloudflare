@@ -199,6 +199,14 @@ test("skip for now opens remit", async ({ page }) => {
   const auth = authorization();
   await page.goto(auth.url);
   await completeAuthorization(page, auth, NEWCOMER);
+
+  // This newcomer is an operator too. A dialog that asks for a code would leave the banner empty.
+  await page.goto(`${BASE_URL}/admin`);
+  await page.locator("#invite-email").fill("friend@remit.test");
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(page.locator("#banner")).toContainText("Invited friend@remit.test.");
+  await page.goto(`${BASE_URL}/admin/audit`);
+  await expect(page.getByRole("cell", { name: "AdminNoSecondFactor" })).toBeVisible();
 });
 
 const requestResetLink = async (page: Page, email: string): Promise<string> => {

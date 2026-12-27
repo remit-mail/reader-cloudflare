@@ -336,16 +336,6 @@ export const adminPage = (
     </section>`,
   );
 
-export const enrollPage = (): Html =>
-  layout(
-    "remit admin",
-    html`<section class="card">
-      <h1>Add a second factor</h1>
-      <p>Add a passkey or an authenticator app on the Security page first.</p>
-      <p><a class="button primary" href="/security">Open Security</a></p>
-    </section>`,
-  );
-
 export interface AuditView {
   readonly at: number;
   readonly actor: string;

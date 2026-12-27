@@ -75,6 +75,7 @@ const messageOf = (body: Record<string, unknown>, status: number): string =>
 const proofFor = async (
   opened: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> => {
+  if (opened.method === "None") return {};
   if (opened.method === "Passkey") {
     const assertion = await startAuthentication({
       optionsJSON: opened.options as PublicKeyCredentialRequestOptionsJSON,

@@ -88,9 +88,11 @@ output "microsoft_oauth" {
 }
 
 output "classification_default" {
-  description = "CLASSIFICATION_DEFAULT_PRESET and the CLASSIFICATION_DEFAULT_API_KEY binding in the rendered wrangler.deploy.jsonc; null when the deploy secrets set no classifier."
+  description = "CLASSIFICATION_DEFAULT_PRESET, CLASSIFICATION_DEFAULT_MODEL, CLASSIFICATION_DEFAULT_BASE_URL and the CLASSIFICATION_DEFAULT_API_KEY binding in the rendered configs of the three Workers; null when the deploy secrets set no classifier, and model or base_url is null when they leave it out."
   value = local.classification_default ? {
     preset      = nonsensitive(var.classification.preset)
+    model       = nonsensitive(var.classification.model)
+    base_url    = nonsensitive(var.classification.base_url)
     secret_name = cloudflare_secrets_store_secret.classification_default_api_key[0].name
   } : null
 }

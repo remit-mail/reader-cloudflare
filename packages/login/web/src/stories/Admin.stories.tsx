@@ -8,7 +8,6 @@ import {
   type AdminUser,
   adminPage,
   auditPage,
-  enrollPage,
   type Html,
   tenantClassificationForm,
   toResponse,
@@ -167,10 +166,6 @@ export const TenantClassifier: Story = {
       }),
     ),
   ],
-};
-
-export const Enroll: Story = {
-  loaders: [load(enrollPage())],
 };
 
 export const Audit: Story = {

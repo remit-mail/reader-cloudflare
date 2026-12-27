@@ -11,7 +11,6 @@ import {
   type AdminUser,
   adminPage,
   auditPage,
-  enrollPage,
   type Loaded,
   tenantClassificationForm,
   toResponse,
@@ -34,7 +33,6 @@ import {
   openChallenge,
   type Proof,
   SELF_ACTIONS,
-  stepUpMethodOf,
   verifyProof,
 } from "../step-up";
 
@@ -127,7 +125,6 @@ const loaded = <View>(read: Promise<View>): Promise<Loaded<View>> =>
 export const renderAdmin = async (context: AdminContext, request: Request): Promise<Response> => {
   const session = await operatorSession(context, request);
   if (session === null) return notFound();
-  if (stepUpMethodOf(session.operator) === null) return toResponse(enrollPage());
   const [users, classification, googleClient, tenantEmailList] = await Promise.all([
     listUsers(context.db, Date.now()),
     loaded(context.settings.readClassification()),
@@ -166,7 +163,6 @@ export const renderTenantClassification = async (
 ): Promise<Response> => {
   const session = await operatorSession(context, request);
   if (session === null) return notFound();
-  if (stepUpMethodOf(session.operator) === null) return notFound();
   const userId = new URL(request.url).searchParams.get("userId");
   if (userId === null || userId.length > 320) return notFound();
   const user = await context.db
@@ -182,7 +178,6 @@ export const renderTenantClassification = async (
 export const renderAudit = async (context: AdminContext, request: Request): Promise<Response> => {
   const session = await operatorSession(context, request);
   if (session === null) return notFound();
-  if (stepUpMethodOf(session.operator) === null) return toResponse(enrollPage());
   const requested = Number(new URL(request.url).searchParams.get("days") ?? "7");
   const days = Number.isInteger(requested) ? Math.min(90, Math.max(1, requested)) : 7;
   return toResponse(auditPage(days, await auditRows(context.db, days)));
@@ -311,11 +306,6 @@ export const openAdminChallenge = async (
   const session = await operatorSession(context, request);
   if (session === null) return notFound();
   const { operator } = session;
-  if (stepUpMethodOf(operator) === null) {
-    return json(403, {
-      message: "Add a passkey or an authenticator app on the Security page first.",
-    });
-  }
   const parsed = challengeBody.safeParse(body);
   if (!parsed.success || !isAdminAction(parsed.data.action)) {
     return json(400, { message: "Unknown admin action." });
@@ -332,11 +322,6 @@ export const openAdminChallenge = async (
     { operatorUserId: operator.userId, sessionId: session.sessionId, action, targetEmail },
     Date.now(),
   );
-  if (opened === null) {
-    return json(403, {
-      message: "Add a passkey or an authenticator app on the Security page first.",
-    });
-  }
   return json(200, opened);
 };
 
@@ -652,11 +637,6 @@ export const runAdminAction = async (
   const session = await operatorSession(context, request);
   if (session === null) return notFound();
   const { operator } = session;
-  if (stepUpMethodOf(operator) === null) {
-    return json(403, {
-      message: "Add a passkey or an authenticator app on the Security page first.",
-    });
-  }
   const parsed = actionBody.safeParse(body);
   if (!parsed.success || !isAdminAction(parsed.data.action)) {
     return json(400, { message: "Unknown admin action." });
@@ -694,30 +674,28 @@ export const runAdminAction = async (
       message: "This confirmation expired or belongs to another action. Try again.",
     });
   }
-  const proof: Proof | null =
+  const proof: Proof =
     totpCode !== undefined
       ? { kind: "Totp", code: totpCode }
       : assertion !== undefined
         ? { kind: "Passkey", assertion }
-        : null;
+        : { kind: "None" };
   const authContext = await context.auth.$context;
-  const verified =
-    proof !== null &&
-    (await verifyProof(
-      context.db,
-      context.config,
-      authContext.secretConfig,
-      operator,
-      consumed,
-      adminChallengeId,
-      proof,
-      now,
-    ));
+  const verified = await verifyProof(
+    context.db,
+    context.config,
+    authContext.secretConfig,
+    operator,
+    consumed,
+    adminChallengeId,
+    proof,
+    now,
+  );
   const stepUp: AuditEntry = {
     actor: operator.email,
     email: targetEmail,
     address,
-    event: "AdminStepUp",
+    event: consumed.method === "None" ? "AdminNoSecondFactor" : "AdminStepUp",
     outcome: verified ? "Succeeded" : "Refused",
   };
   await auditStatement(context.db, stepUp, now).run();
