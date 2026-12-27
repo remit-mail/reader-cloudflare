@@ -1,4 +1,6 @@
+import { buildSyncMailboxesMessage } from "@remit/backend/trigger-sync";
 import { recordGivenUpChange } from "@remit/imap-worker/mailbox-management";
+import { type LogBindings, type Logger, logger, normalizeLogArguments } from "@remit/logger";
 import { mailContract } from "../commit";
 import { openAppDb } from "../db/client";
 import { deadLetters } from "../db/schema";
@@ -33,6 +35,14 @@ export const parkDeadLetter = async (
     .onConflictDoNothing();
 };
 
+const loggerWithoutPaths: Logger = {
+  ...logger,
+  info: (first: LogBindings | string, second?: LogBindings | string) => {
+    const [{ oldPath, newPath, ...fields }, message] = normalizeLogArguments(first, second);
+    logger.info(fields, message);
+  },
+};
+
 /**
  * Settles the folder of a rename or a delete the queue gave up on as failed, unless a later change
  * waits for it. A change that did happen on the mail server is then found by the folder sync, so
@@ -50,13 +60,9 @@ export const settleDeadFolderChange = async (
     contract: mailContract,
   });
   const { repositories } = openRepositories(env, call, restored);
-  await runOverMail(newMailJob(), call, () => recordGivenUpChange(repositories, event));
-  await env.SYNC.send(
-    envelopeOf(envelope, {
-      type: "SYNC_MAILBOXES",
-      eventId: event.eventId,
-      timestamp: Date.now(),
-      accountId: event.accountId,
-    }),
+  await runOverMail(newMailJob(), call, () =>
+    recordGivenUpChange(repositories, event, loggerWithoutPaths),
   );
+  const { body } = buildSyncMailboxesMessage({ accountId: event.accountId });
+  await env.SYNC.send(envelopeOf(envelope, body));
 };

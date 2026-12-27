@@ -209,8 +209,7 @@ it.each([
         if (waiting === null) throw new Error("the change was not recorded");
         return waiting.updatedAt;
       });
-    const queue = vi.spyOn(env.SYNC, "send").mockResolvedValue(undefined as never);
-    onTestFinished(() => queue.mockRestore());
+    onTestFinished(() => void toSync.mockClear());
 
     const first = await record(MailboxSyncStatus.pending);
     await mail.inObject(async (_, sql) =>

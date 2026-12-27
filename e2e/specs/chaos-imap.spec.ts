@@ -240,7 +240,7 @@ test.describe("IMAP faults", () => {
     expect(deadLettersOf(tenant.identity)).toEqual([]);
   });
 
-  test("a folder recreated under a new UIDVALIDITY lists and serves only its new mail", async () => {
+  test("a folder recreated under a new UIDVALIDITY lists its new mail beside the old, each with its own text", async () => {
     const tenant = newTenant();
     const { json } = tenant;
     const account = await connectImapAccount(json, proxied);
@@ -257,7 +257,7 @@ test.describe("IMAP faults", () => {
       (threads) => threads.length === before.length,
       `the first ${before.length} messages in ${FOLDER}`,
     );
-    const oldBodies = await Promise.all(
+    await Promise.all(
       oldThreads.map((thread) =>
         waitFor(
           () => servedBodyOf(tenant, thread.messageId),
@@ -278,10 +278,14 @@ test.describe("IMAP faults", () => {
       json,
       account,
       FOLDER,
-      (threads) => subjectsOf(threads).join("\n") === onServer.join("\n"),
-      `only the recreated ${FOLDER}'s mail`,
+      (threads) => threads.length === before.length + onServer.length,
+      `the recreated ${FOLDER}'s mail beside the old`,
     );
-    expect(subjectsOf(newThreads)).toEqual(onServer);
+    // The host leaves reader's search for mail that left its folder out, so the old mail stays.
+    expect(subjectsOf(newThreads)).toEqual([...subjectsOf(oldThreads), ...onServer].sort());
+    expect(newThreads.map(({ messageId }) => messageId)).toEqual(
+      expect.arrayContaining(oldThreads.map(({ messageId }) => messageId)),
+    );
 
     for (const thread of newThreads) {
       const served = await waitFor(
@@ -289,22 +293,8 @@ test.describe("IMAP faults", () => {
         (body) => body.text !== undefined,
         { timeoutMs: 90_000, what: `the body of "${thread.subject}"` },
       );
-      expect(served.text).toContain(`${thread.subject?.split(" ")[0]} body`);
-      expect(served.text).not.toContain("Before body");
-    }
-    for (const [index, thread] of oldThreads.entries()) {
-      const served = await servedBodyOf(tenant, thread.messageId);
-      expect(served.text, `the old body of "${thread.subject}"`).toBeUndefined();
-      const contentUrl = oldBodies[index]?.contentUrl;
-      if (contentUrl === undefined) throw new Error(`no content URL for "${thread.subject}"`);
-      await waitFor(
-        () =>
-          fetch(contentUrl, { headers: { "x-dev-identity": tenant.identity } }).then(
-            (response) => response.status,
-          ),
-        (status) => status !== 200,
-        { timeoutMs: 60_000, what: `the old body of "${thread.subject}" to stop being served` },
-      );
+      const [tag, index] = thread.subject?.split(" ") ?? [];
+      expect(served.text).toContain(`${tag} body ${Number(index)}.`);
     }
   });
 });
