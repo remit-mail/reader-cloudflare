@@ -9,7 +9,6 @@ import { logger } from "@remit/logger";
 import { connectionScope, type ImapTransport } from "@remit/mailbox-service";
 import type { createSocketsTransport } from "imapflow";
 import { accessTokens } from "../api/config";
-import { allowsPlaintext } from "./plaintext";
 
 type SocketsTransport = typeof createSocketsTransport;
 
@@ -34,17 +33,9 @@ const socketsTransport = (sockets: SocketsTransport): ImapTransport => {
   };
 };
 
-const cleartextTransport = (sockets: SocketsTransport): ImapTransport => {
-  const { upgrade: _never, ...transport } = workersSockets(sockets);
-  return transport;
-};
-
 export const loadWorkersTransport = async (): Promise<WorkersTransport> => {
   const { createSocketsTransport } = await import("imapflow");
-  return (host, secure) =>
-    allowsPlaintext(host, secure)
-      ? cleartextTransport(createSocketsTransport)
-      : socketsTransport(createSocketsTransport);
+  return () => socketsTransport(createSocketsTransport);
 };
 
 export const connectImap =
@@ -54,6 +45,7 @@ export const connectImap =
       host: account.imapHost,
       port: account.imapPort,
       tls: account.imapTls,
+      startTls: account.imapStartTls,
       user: account.username,
       credentials,
       transport: transport(account.imapHost, account.imapTls),
