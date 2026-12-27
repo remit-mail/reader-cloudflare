@@ -39,6 +39,7 @@
     "builds": "node npm-scripts/builds.mjs list",
     "builds:log": "node npm-scripts/builds.mjs log",
     "builds:retry": "node npm-scripts/builds-retry.mjs",
+    "classifier:jev": "node npm-scripts/classifier-jev.mjs",
     "e2e": "node npm-scripts/e2e.mjs",
     "e2e:upgrade": "tsx npm-scripts/e2e-upgrade.ts",
     "e2e:login": "node npm-scripts/e2e-login.mjs",

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-const DOTFILES = join(homedir(), "development", "dotfiles");
+export const DOTFILES = join(homedir(), "development", "dotfiles");
 const SCRATCH = join(homedir(), "development", ".tmp");
 
 const run = (command, args) => {

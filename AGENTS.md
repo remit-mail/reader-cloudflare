@@ -99,6 +99,7 @@ The setting `mailJobs` in `npm-scripts/stages.mjs` says whether a stage works on
 | `npm run builds`                          | The last 10 Workers Builds of the Worker: id, status, branch, short sha, created                   |
 | `npm run builds:log -- [build-id]`        | Log lines of a build, token-like strings redacted; default the latest failed on `main`             |
 | `npm run builds:retry`                    | Open and auto-merge a PR with an empty commit so Workers Builds rebuilds `main`; prints the PR URL |
+| `npm run classifier:jev`                  | Only a person runs it: make Jev over OpenRouter the default classifier, `OPENROUTER_API_KEY` set   |
 | `npm run commit`                          | Write `src/commit.ts` with the commit sha baked into the Worker                                    |
 | `npm run fix`                             | Biome rewrites files                                                                               |
 | `npm run check`                           | Biome format and lint check                                                                        |
