@@ -334,7 +334,6 @@ describe("tenant directory", () => {
     "/outbox-upload/attachment",
     "/consent",
     "/device",
-    "/apps",
   ])("records a new person on %s before the rate limit", async (path) => {
     const sub = `new-person-on-${path}`;
     const response = await get(
@@ -355,8 +354,8 @@ describe("tenant directory", () => {
     } as unknown as Env;
     const sub = "new-person-in-mcp-callback";
     const assertion = await token(sub, { email: "mcp-callback@remit.test" });
-    const response = await get("/auth/mcp/connected-apps", env, assertion);
-    expect(response.status).toBe(200);
+    const response = await get("/auth/device?user_code=UNKNOWN", env, assertion);
+    expect(response.status).toBe(400);
     expect(await emailOfTenant(db, sub)).toBe("mcp-callback@remit.test");
   });
 
