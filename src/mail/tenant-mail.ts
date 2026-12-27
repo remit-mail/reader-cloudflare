@@ -12,14 +12,13 @@ import {
   spamPipelineFromEnv,
 } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";
+import { OutboxMessageStatus } from "@remit/domain-enums";
 import {
   composeSqliteRepositories,
   SearchIndex,
   type SqliteStores,
   syncStore,
 } from "@remit/drizzle-service";
-import { recordCreateOutcome } from "@remit/imap-worker/mailbox-management";
 import { createConnectionPool, readSentMessage } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
@@ -63,7 +62,6 @@ import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import type { MailPoints } from "../operator-settings-contract";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
-import { waitingFlagChanges } from "../waiting-flag-changes";
 import { purgeContext } from "./account-purge";
 import { runFanoutJob } from "./fanout-jobs";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
@@ -370,16 +368,6 @@ export class TenantMail extends DurableObject<Env> {
     return restore === undefined || restore === last ? undefined : { state: "PutBack" };
   }
 
-  failFolderCreate(accountId: string, mailboxId: string): Promise<void> {
-    return recordCreateOutcome(
-      this.mail.mailbox,
-      accountId,
-      mailboxId,
-      MailboxSyncStatus.failed,
-      "the create was cut off before its result was saved",
-    );
-  }
-
   /** Settles the mail of a send job the queue gave up on. It never sends. */
   async settleDeadSend(
     tenantId: string,
@@ -444,11 +432,6 @@ export class TenantMail extends DurableObject<Env> {
         undoableSince(restoredOf(this.ctx.storage)) !== undefined,
       );
     });
-  }
-
-  /** How many read and star changes wait here for the mail server. It changes nothing. */
-  waitingFlagChanges(): ReturnType<typeof waitingFlagChanges> {
-    return waitingFlagChanges(this.ctx.storage.sql, Date.now());
   }
 
   /** The points this database can go back to around a time. It changes nothing. */

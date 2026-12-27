@@ -28,7 +28,7 @@ import { commit } from "../commit";
 import type { MailEnv } from "../env";
 import { log } from "../log";
 import { queueProducer } from "../queue/producer";
-import { attemptsOn, MUTATION_JOB_KEPT_MS } from "../queue/routing";
+import { attemptsOn } from "../queue/routing";
 import type { TenantRepositories } from "./memory-mailbox-lock";
 import { workersSmtpSocket } from "./smtp-connect";
 
@@ -47,7 +47,6 @@ const config: ImapWorkerConfig = {
   bodyBatchSize: BODY_BATCH_SIZE,
   bodyProcessConcurrency: BODY_PROCESS_CONCURRENCY,
   bodyProcessBytesInFlight: BODY_PROCESS_BYTES_IN_FLIGHT,
-  folderChangeOutlivesMs: MUTATION_JOB_KEPT_MS,
   workerVersion: commit,
 };
 
