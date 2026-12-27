@@ -132,11 +132,34 @@ it("ends a search that already waits, on its first look and its second, and keep
   expect(await run(search)).toMatchObject({ outcome: "Acked" });
   expect(await run(search, 3)).toMatchObject({ outcome: "Acked" });
   // Reader always leaves a second look to the next try.
-  expect(await run({ ...search, soughtBefore: [1, 2] })).toMatchObject({ outcome: "Retried" });
-  expect(await run({ ...search, soughtBefore: [1, 2] }, 2)).toMatchObject({ outcome: "Acked" });
+  // The release before this one lists numbers only.
+  const secondLook = { ...search, soughtBefore: [1, 2] } as unknown as Job;
+  expect(await run(secondLook)).toMatchObject({ outcome: "Retried" });
+  expect(await run(secondLook, 2)).toMatchObject({ outcome: "Acked" });
 
   expect(await rows()).toEqual(before);
   expect(queued).toEqual([]);
+});
+
+it("keeps every row of a folder that has new numbers", async () => {
+  const { server, folderJob, run, rows, queued } = await personWithDepartedMail("new-numbers");
+  const before = await rows();
+  server.renumber("INBOX", 8);
+
+  // The first round sees the new numbers, and the second gives them to the rows.
+  queued.push(folderJob as unknown as ReaderEvent, folderJob as unknown as ReaderEvent);
+  for (let jobs = 0; queued.length > 0; jobs += 1) {
+    expect(jobs).toBeLessThan(20);
+    const event = queued.shift() as ReaderEvent;
+    if (event.type === "SYNC_MESSAGE_BODY") continue;
+    for (const attempt of [1, 2, 3]) if ((await run(event, attempt)).outcome === "Acked") break;
+  }
+
+  const after = await rows();
+  expect(after.map(({ messageId }) => messageId).sort()).toEqual(
+    before.map(({ messageId }) => messageId).sort(),
+  );
+  expect(after.map(({ uid }) => uid).sort()).toEqual([0, 0, 1]);
 });
 
 it("gives back a mail that a person deleted and that is gone, and keeps its row", async () => {
