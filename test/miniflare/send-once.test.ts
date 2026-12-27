@@ -170,7 +170,7 @@ it.each(["sent", "sending"])(
     expect(await mail.outbox()).toMatchObject({
       status: "unfiled",
       sentAt: expect.any(Number),
-      lastError: expect.stringContaining("Sent, but not filed"),
+      lastError: expect.stringContaining("couldn't store a copy in Sent"),
     });
   },
 );
