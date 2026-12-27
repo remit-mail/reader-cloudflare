@@ -29,7 +29,6 @@ export {
   labels,
 } from "@remit/drizzle-sqlite-schema";
 export {
-  classificationDefaults,
   deadLetters,
   signInClients,
   tenantAccountConfigs,

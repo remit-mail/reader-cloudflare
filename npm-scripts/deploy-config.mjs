@@ -95,7 +95,7 @@ export const deploySecretsSchema = z
       .object({ client_id: z.string().min(1), client_secret: z.string().min(1) })
       .strict()
       .optional(),
-    // No Worker reads this. Tofu still gets it, so the key it made in the Secrets Store stays.
+    // The shared classifier of earlier releases. It goes nowhere, and `check:no-config` looks for its key.
     classification: z
       .object({
         preset: z.string().min(1),
@@ -200,13 +200,13 @@ export const stageConfig = (
     dev_email_sender,
     dev_google_services,
     msoauth,
-    classification,
+    classification: _classification,
     ...shared
   },
   stage,
 ) =>
   stage === PROD
-    ? { ...shared, ...(msoauth && { msoauth }), ...(classification && { classification }) }
+    ? { ...shared, ...(msoauth && { msoauth }) }
     : {
         ...shared,
         app_hostname: dev_app_hostname,
