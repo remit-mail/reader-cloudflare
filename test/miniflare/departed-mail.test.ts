@@ -131,10 +131,11 @@ it("ends a search that already waits, on its first look and its second, and keep
 
   expect(await run(search)).toMatchObject({ outcome: "Acked" });
   expect(await run(search, 3)).toMatchObject({ outcome: "Acked" });
-  // Reader always leaves a second look to the next try.
-  // The release before this one lists numbers only.
-  const secondLook = { ...search, soughtBefore: [1, 2] } as unknown as Job;
-  expect(await run(secondLook)).toMatchObject({ outcome: "Retried" });
+  const secondLook = {
+    ...search,
+    soughtBefore: before.map(({ messageId, uid }) => ({ messageId, uid })),
+  } as const;
+  expect(await run(secondLook)).toMatchObject({ outcome: "Acked" });
   expect(await run(secondLook, 2)).toMatchObject({ outcome: "Acked" });
 
   expect(await rows()).toEqual(before);
