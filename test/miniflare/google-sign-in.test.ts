@@ -119,7 +119,7 @@ it("says that the Secrets Store can't be read, for each provider", async () => {
     MSOAUTH_CLIENT_ID: IN_STORE.clientId,
     MSOAUTH_CLIENT_SECRET: refusing(IN_STORE.clientSecret),
   };
-  const error = { reason: "the Secrets Store can't be read" };
+  const error = { reason: "the Secrets Store can't be read", errorKind: "unknown" };
   expect(await clientWith(broken)).toBeUndefined();
   expect(unreadable()).toEqual([{ provider: "google", error }]);
   await withEnv(broken, () => apiConfig.providers());
@@ -130,12 +130,12 @@ it("says that the database can't be read", async () => {
   const broken = {
     ...on,
     get DB(): D1Database {
-      throw new Error(`no answer for ${IN_DATABASE.clientId}`);
+      throw new Error(`D1_ERROR: no answer for ${IN_DATABASE.clientId}`);
     },
   };
   expect(await clientWith(broken)).toBeUndefined();
   expect(unreadable()).toEqual([
-    { provider: "google", error: { reason: "the database can't be read" } },
+    { provider: "google", error: { reason: "the database can't be read", errorKind: "storage" } },
   ]);
 });
 
@@ -155,7 +155,10 @@ it("shows no button when the stored client can't be opened", async () => {
   const otherKey = { ...on, MASTER_KEY: secretOf(btoa("k".repeat(32))) };
   expect(await clientWith(otherKey)).toBeUndefined();
   expect(unreadable()).toEqual([
-    { provider: "google", error: { reason: "the stored client can't be decrypted" } },
+    {
+      provider: "google",
+      error: { reason: "the stored client can't be decrypted", errorKind: "credential" },
+    },
   ]);
 });
 
