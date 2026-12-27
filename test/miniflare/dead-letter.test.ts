@@ -14,7 +14,8 @@ import type { TenantMail } from "../../src/mail/tenant-mail";
 import { envelopeOf, type ReaderEvent } from "../../src/queue/routing";
 import { accountIn, storesOf } from "../fixtures/tenant-mail";
 
-const env = testEnv as unknown as Env;
+const toSync = vi.fn();
+const env = { ...testEnv, SYNC: { send: toSync } } as unknown as Env;
 
 const ACCOUNT = "account";
 
@@ -170,6 +171,70 @@ it.each<[string, (mailbox: TenantRepositories["mailbox"], id: string) => Promise
 
   expect(await mail.folders()).toEqual(before);
 });
+
+const rename = (mailboxId: string, timestamp: number): ReaderEvent => ({
+  type: "MAILBOX_RENAME",
+  eventId: "event",
+  timestamp,
+  accountId: ACCOUNT,
+  mailboxId,
+  oldPath: "Projects",
+  newPath: "Plans",
+});
+
+const remove = (mailboxId: string, timestamp: number): ReaderEvent => ({
+  type: "MAILBOX_DELETE",
+  eventId: "event",
+  timestamp,
+  accountId: ACCOUNT,
+  mailboxId,
+  path: "Projects",
+});
+
+it.each([
+  { change: "rename", event: rename, state: MailboxSyncStatus.pending, target: "Plans" },
+  { change: "delete", event: remove, state: MailboxSyncStatus.deleting, target: null },
+])(
+  "fails a folder whose $change died, unless a later one waits, and syncs the folders",
+  async ({ change, event, state, target }) => {
+    const mail = tenant(`dead-${change}`);
+    const id = await mail.pendingFolder("Projects");
+    const record = (from: MailboxSyncStatus) =>
+      mail.inObject(async (mailbox) => {
+        const waiting = await mailbox.transition(ACCOUNT, id, {
+          from: [from],
+          to: state,
+          ...(target && { set: { pendingPath: target } }),
+        });
+        if (waiting === null) throw new Error("the change was not recorded");
+        return waiting.updatedAt;
+      });
+    const queue = vi.spyOn(env.SYNC, "send").mockResolvedValue(undefined as never);
+    onTestFinished(() => queue.mockRestore());
+
+    const first = await record(MailboxSyncStatus.pending);
+    await mail.inObject(async (_, sql) =>
+      sql.exec(
+        "CREATE TRIGGER no_writes BEFORE UPDATE ON mailbox BEGIN SELECT RAISE(ABORT, 'no writes'); END",
+      ),
+    );
+    expect(await mail.deadLetter(event(id, first), 1)).toEqual(retriedAfter(10));
+    expect(toSync).not.toHaveBeenCalled();
+    await mail.inObject(async (_, sql) => sql.exec("DROP TRIGGER no_writes"));
+
+    expect(await mail.deadLetter(event(id, first), 2)).toEqual(ACKED);
+    expect(await mail.folders()).toEqual([
+      { id, state: "failed", target, reason: expect.stringMatching(/./) },
+    ]);
+    expect(toSync.mock.calls).toMatchObject([
+      [{ tenantId: `dead-${change}`, event: { type: "SYNC_MAILBOXES", accountId: ACCOUNT } }],
+    ]);
+
+    await record(MailboxSyncStatus.failed);
+    expect(await mail.deadLetter(event(id, first), 1)).toEqual(ACKED);
+    expect(await mail.folders()).toMatchObject([{ id, state, target }]);
+  },
+);
 
 it("leaves a folder alone that a later request created again at the same path", async () => {
   const mail = tenant("created-again");

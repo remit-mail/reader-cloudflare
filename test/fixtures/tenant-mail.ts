@@ -1,3 +1,4 @@
+import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { AccountAuthType, ConnectionState } from "@remit/domain-enums";
 import { MessageSyncService, SyncWarningService } from "@remit/mailbox-service";
 import type { FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
@@ -14,10 +15,11 @@ export const storesOf = (object: TenantMail): TenantStores => object as unknown 
 
 /** The id of a new account on a mail server that no test reaches. */
 export const accountIn = async (
-  { account }: TenantRepositories,
+  { account, accountConfig }: TenantRepositories,
   accountConfigId: string,
   id?: string,
 ): Promise<string> => {
+  await ensureAccountConfig(accountConfig, accountConfigId);
   const { accountId } = await account.create({
     ...(id && { accountId: id }),
     accountConfigId,

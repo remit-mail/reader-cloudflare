@@ -91,7 +91,7 @@ export class TenantSync extends ProductionTenantSync {
 
 const settingsClient = (accountConfigIds: string[]) => ({
   accountSetting: { get: async () => undefined, getMany: async () => [] },
-  accountConfig: { get: async () => ({ createdAt: 0 }) },
+  accountConfig: { get: async () => [{ createdAt: 0 }] },
   account: {
     listAllByAccountConfig: async (accountConfigId: string) => {
       accountConfigIds.push(accountConfigId);

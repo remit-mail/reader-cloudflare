@@ -132,11 +132,37 @@ it("ends a search that already waits, on its first look and its second, and keep
   expect(await run(search)).toMatchObject({ outcome: "Acked" });
   expect(await run(search, 3)).toMatchObject({ outcome: "Acked" });
   // Reader always leaves a second look to the next try.
-  expect(await run({ ...search, soughtBefore: [1, 2] })).toMatchObject({ outcome: "Retried" });
-  expect(await run({ ...search, soughtBefore: [1, 2] }, 2)).toMatchObject({ outcome: "Acked" });
+  // The release before this one lists numbers only.
+  const secondLook = { ...search, soughtBefore: [1, 2] } as unknown as Job;
+  expect(await run(secondLook)).toMatchObject({ outcome: "Retried" });
+  expect(await run(secondLook, 2)).toMatchObject({ outcome: "Acked" });
 
   expect(await rows()).toEqual(before);
   expect(queued).toEqual([]);
+});
+
+it("keeps every row of a folder that the mail server numbered anew", async () => {
+  const { inbox, accountId, server, folderJob, run, rows, queued, inObject } =
+    await personWithDepartedMail("departed-renumbered");
+  const before = await rows();
+  server.renumber("INBOX", 99);
+
+  // The first round notices, and the second reads the folder again.
+  for (const isSecondLook of [false, false, true]) {
+    expect(await run({ ...folderJob, isSecondLook })).toMatchObject({ outcome: "Acked" });
+  }
+
+  expect(await inObject(({ mail }) => mail.mailbox.get(accountId, inbox))).toMatchObject({
+    cursorState: "normal",
+    uidValidity: 99,
+  });
+  const numbered = new Map((await rows()).map(({ messageId, uid }) => [messageId, uid]));
+  expect(before.map(({ messageId, uid }) => [uid, numbered.get(messageId)]).sort()).toEqual([
+    [1, 0],
+    [2, 0],
+    [3, 1],
+  ]);
+  expect(queued.filter(({ type }) => type !== "SYNC_MESSAGE_BODY")).toEqual([]);
 });
 
 it("gives back a mail that a person deleted and that is gone, and keeps its row", async () => {

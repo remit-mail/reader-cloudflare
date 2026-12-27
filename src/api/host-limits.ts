@@ -64,3 +64,5 @@ export const QUOTE_MAX_BYTES = 768 * 1024;
 
 // Workers rate limits count per period; wrangler.jsonc sets every ratelimits binding to this period.
 export const RATE_LIMIT_PERIOD_SECONDS = 60;
+
+export const MAX_MAIL_TEXT_BYTES = 8 * 1024 * 1024;
