@@ -2,7 +2,12 @@ import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import type { MessageItem } from "@remit/data-ports";
 import { PATHLESS_MUTATION_EVENT_SCHEMA_VERSION } from "@remit/data-ports/mutation-events";
-import { MessageMutation, MessageStatus, MessageSyncStatus } from "@remit/domain-enums";
+import {
+  MailboxSyncStatus,
+  MessageMutation,
+  MessageStatus,
+  MessageSyncStatus,
+} from "@remit/domain-enums";
 import type { ProcessContext } from "@remit/imap-worker/process";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { expect, it } from "vitest";
@@ -30,7 +35,7 @@ const mailOf = (Subject: string) => eml({ Subject, "Message-ID": `<${Subject}@re
 
 /** Someone whose synced folder lost the mails "one" and "two" to another program. */
 const personWithDepartedMail = async (tenantId: string) => {
-  const { accountConfigId, inObject } = await personWith(tenantId);
+  const { accountConfigId, inObject, api, jobs } = await personWith(tenantId);
   const server = new FakeImapServer();
   server.addFolder("INBOX");
   server.addFolder("Trash");
@@ -67,9 +72,9 @@ const personWithDepartedMail = async (tenantId: string) => {
       const family = FAMILY_OF[event.type];
       if (!isJobFamily(family)) throw new Error(`${event.type} is no mail job`);
       const job = envelopeOf({ tenantId, correlationId: "test" }, {
-        ...event,
         eventId: "event",
         timestamp: 1,
+        ...event,
       } as ReaderEvent);
       return object.run(family, job, attempt, mailContract);
     });
@@ -94,6 +99,8 @@ const personWithDepartedMail = async (tenantId: string) => {
     run,
     rows,
     inObject,
+    api,
+    jobs,
     departed: before.find(({ uid }) => uid === 1) as MessageItem,
   };
 };
@@ -256,3 +263,64 @@ it("ends the job for the star of a departed mail on its last try, and keeps the 
     operation: "add",
   });
 });
+
+it.each(["deleted", "deleted while the person renames it"])(
+  "hides a folder that another program %s, and keeps every row of its mail",
+  async (what) => {
+    const { accountId, accountConfigId, server, run, queued, inObject, api, jobs } =
+      await personWithDepartedMail(`gone-folder-${what.length}`);
+    const syncFolders = async () => {
+      queued.push({ type: "SYNC_MAILBOXES", accountId, explicitRequest: true } as ReaderEvent);
+      for (let jobs = 0; queued.length > 0; jobs += 1) {
+        expect(jobs).toBeLessThan(40);
+        const event = queued.shift() as ReaderEvent;
+        if (event.type === "SYNC_MESSAGE_BODY") continue;
+        expect(event).not.toHaveProperty("departedFrom");
+        expect(await run(event)).toMatchObject({ outcome: "Acked" });
+      }
+    };
+    const shown = () => inObject(({ mail }) => mail.mailbox.listAllByAccount(accountId));
+    server.addFolder("Plans");
+    for (const subject of ["four", "five"]) server.deliver("Plans", mailOf(subject));
+    await syncFolders();
+    const plans = (await shown()).find(({ fullPath }) => fullPath === "Plans")?.mailboxId ?? "";
+    const rows = () => inObject(({ mail }) => mail.message.listAllByMailbox(plans));
+    const before = await rows();
+    expect(before).toHaveLength(2);
+
+    server.removeFolder("Plans");
+    if (what !== "deleted") {
+      const { status } = await api("PATCH", `/accounts/${accountId}/mailboxes/${plans}`, {
+        fullPath: "Projects",
+      });
+      expect(status).toBe(200);
+      const rename = jobs.find(({ event }) => event.type === "MAILBOX_RENAME");
+      expect(await run(rename?.event as ReaderEvent)).toMatchObject({ outcome: "Acked" });
+      expect((await shown()).find(({ mailboxId }) => mailboxId === plans)).toMatchObject({
+        syncStatus: MailboxSyncStatus.failed,
+      });
+      expect(await rows()).toEqual(before);
+    }
+    // Reader asks for its search from the second folder sync on.
+    for (let round = 0; round < 3; round += 1) await syncFolders();
+
+    expect((await shown()).map(({ mailboxId }) => mailboxId)).not.toContain(plans);
+    const hidden = () =>
+      inObject(({ mail }) => mail.mailbox.findBySyncStatus(accountId, MailboxSyncStatus.gone));
+    expect(await hidden()).toMatchObject([{ mailboxId: plans }]);
+
+    const search = {
+      type: "PLACEMENT_MOVE_PUSH",
+      accountId,
+      accountConfigId,
+      messageId: before[0]?.messageId ?? "",
+      departedFrom: plans,
+    } as const;
+    const soughtBefore = before.map(({ messageId, uid }) => ({ messageId, uid }));
+    for (const event of [search, { ...search, soughtBefore }])
+      expect(await run(event)).toMatchObject({ outcome: "Acked" });
+    expect(queued).toEqual([]);
+    expect(await rows()).toEqual(before);
+    expect(await hidden()).toHaveLength(1);
+  },
+);
