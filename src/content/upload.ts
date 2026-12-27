@@ -4,7 +4,10 @@ import {
   parseOutboxAttachmentKey,
   UPLOAD_ROUTE_PREFIX,
 } from "@remit/storage-service";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Tenant } from "../access";
+import { openAppDb } from "../db/client";
+import { accounts } from "../db/schema";
 import type { Env } from "../env";
 import { apiError, contentLengthOf, lengthRequired, notFound, payloadTooLarge } from "../http";
 
@@ -15,6 +18,14 @@ export interface Upload {
   readonly target: ParsedOutboxAttachmentKey;
   readonly size: number;
 }
+
+const isAccountThere = async (binding: D1Database, accountId: string): Promise<boolean> => {
+  const [account] = await openAppDb(binding)
+    .select({ accountId: accounts.accountId })
+    .from(accounts)
+    .where(and(eq(accounts.accountId, accountId), isNull(accounts.deletedAt)));
+  return account !== undefined;
+};
 
 /** Stores the file a request carries, unless `refusalOf` answers why it may not. */
 export const receiveUpload = async (
@@ -45,6 +56,11 @@ export const receiveUpload = async (
   });
   if (stored === null) {
     return apiError(409, "AlreadyUploaded", "This file is uploaded already; complete it");
+  }
+  // A removal takes the files that were there when it marked the account.
+  if (!(await isAccountThere(env.DB, target.accountId))) {
+    await env.MAIL.delete(key);
+    return notFound("Upload target");
   }
   return new Response(null, { status: 204 });
 };

@@ -217,7 +217,7 @@ it("ends the job for the star of a departed mail on its last try, and keeps the 
 
   expect(await run(push, 4)).toMatchObject({ outcome: "Acked" });
 
-  expect(queued).toMatchObject([{ type: "PLACEMENT_MOVE_PUSH", messageId, departedFrom: inbox }]);
+  expect(queued).toMatchObject([{ type: "SYNC_MESSAGES", accountId, mailboxId: inbox }]);
   for (const event of [...queued]) expect(await run(event)).toMatchObject({ outcome: "Acked" });
   expect(queued).toHaveLength(1);
   expect(await rows()).toEqual(before);

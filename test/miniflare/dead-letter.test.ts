@@ -6,16 +6,24 @@ import {
 } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { MailboxSyncStatus } from "@remit/domain-enums";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { envelopeOf, type ReaderEvent } from "../../src/queue/routing";
+import { accountIn, storesOf } from "../fixtures/tenant-mail";
 
 const env = testEnv as unknown as Env;
 
 const ACCOUNT = "account";
+
+beforeAll(async () => {
+  await runInDurableObject(
+    env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(ACCOUNT)),
+    (object: TenantMail) => accountIn(storesOf(object).mail, "config", ACCOUNT),
+  );
+});
 
 const create = (mailboxId: string): ReaderEvent => ({
   type: "MAILBOX_CREATE",

@@ -77,6 +77,10 @@ const uploadOf = async (tenantId: string) => {
     ids: { outboxMessageId, outboxAttachmentId },
     link: new URL(uploadUrl),
     key: buildOutboxAttachmentKey(accountConfigId, accountId, outboxMessageId, outboxAttachmentId),
+    removeAccount: () =>
+      runInDurableObject(TENANT_MAIL.get(TENANT_MAIL.idFromName(tenantId)), (object) =>
+        storesOf(object as TenantMail).mail.account.markRemoved(accountId, Date.now()),
+      ),
   };
 };
 
@@ -195,6 +199,7 @@ const halfway = async (url: URL, body: string) => {
           reachesStorage.resolve();
           return MAIL.put(...args);
         },
+        delete: (key: string) => MAIL.delete(key),
       },
     } as unknown as Env,
   );
@@ -237,4 +242,23 @@ it("takes the file again after an upload that broke off", async () => {
   expect(await callTool("complete_outbox_attachment", ids)).toMatchObject({
     sizeBytes: FILE.length,
   });
+});
+
+it("keeps no file that arrives once its account is removed", async () => {
+  const { callTool, ids, link, key, removeAccount } = await uploadOf("removed-meanwhile");
+  const late = await halfway(link, FILE);
+  await removeAccount();
+  await late.finish();
+
+  expect((await late.answer).status).toBe(404);
+  // This one travels inside the call, and an error of a tool is no JSON.
+  const inline = callTool("mint_outbox_attachment", {
+    outboxMessageId: ids.outboxMessageId,
+    filename: "small.txt",
+    contentType: "text/plain",
+    contentBase64: btoa("small"),
+  });
+  await expect(inline).rejects.toThrow();
+  const { objects } = await MAIL.list({ prefix: key.slice(0, key.lastIndexOf("/")) });
+  expect(objects).toEqual([]);
 });
