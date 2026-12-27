@@ -49,7 +49,6 @@ const config: ImapWorkerConfig = {
   bodyProcessConcurrency: BODY_PROCESS_CONCURRENCY,
   bodyProcessBytesInFlight: BODY_PROCESS_BYTES_IN_FLIGHT,
   folderChangeOutlivesMs: MUTATION_JOB_KEPT_MS,
-  isDepartedMailSearched: false,
   workerVersion: commit,
 };
 
