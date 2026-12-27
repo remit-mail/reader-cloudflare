@@ -6,6 +6,16 @@ locals {
   ) : "${var.app_hostname}${path}"]
 }
 
+resource "cloudflare_secrets_store_secret" "msoauth_client_id" {
+  count      = local.microsoft_oauth ? 1 : 0
+  account_id = var.account_id
+  store_id   = local.secrets_store_id
+  name       = "MSOAUTH_CLIENT_ID"
+  value      = var.msoauth.client_id
+  scopes     = ["workers"]
+  comment    = "Microsoft Entra client id for ${local.name}"
+}
+
 resource "cloudflare_secrets_store_secret" "msoauth_client_secret" {
   count      = local.microsoft_oauth ? 1 : 0
   account_id = var.account_id

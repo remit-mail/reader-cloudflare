@@ -70,9 +70,8 @@ describe("installation asset responses", () => {
     const infra = readFileSync("infra/access-public.tf", "utf8");
     const expected = [
       "/api/feeds/calendar/*",
-      "/api/accounts/oauth/microsoft/callback",
-      "/api/accounts/oauth/google/callback",
-      "/api/calendar-notifications/google",
+      "/api/accounts/oauth/*/callback",
+      "/api/calendar-notifications/*",
       "/.well-known/oauth-authorization-server",
       "/.well-known/oauth-protected-resource",
       "/.well-known/oauth-protected-resource/mcp",

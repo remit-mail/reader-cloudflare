@@ -5,7 +5,7 @@ import { apiConfig } from "../../src/api/config";
 import { oauthCallbackPath } from "../../src/api/paths";
 import { ORIGIN, personAt, workerWith } from "../fixtures/sign-in";
 
-const { Mail, Calendar } = AccountService;
+const { Mail } = AccountService;
 const server = { host: "mail.example.test", port: 993, tls: true, startTls: false };
 
 const listed: ListedProvider = {
@@ -13,11 +13,12 @@ const listed: ListedProvider = {
     clientId: "example-client",
     clientSecret: "example-secret",
     redirectUri: `${ORIGIN}${oauthCallbackPath("example")}`,
-    services: [Mail, Calendar],
+    services: [Mail],
   },
   provider: {
     key: "example",
     name: "Example",
+    look: { logo: "<svg/>", description: "Mail.", pages: [] },
     outsideClassificationNeedsConsent: false,
     signIn: {
       authorizationUrl: ({ state }) => `https://example.test/authorize?state=${state}`,
@@ -27,19 +28,13 @@ const listed: ListedProvider = {
         refreshToken: "a-refresh-token",
         grantedScopes: [...services],
       }),
-      servicesGranted: (scopes) => [Mail, Calendar].filter((service) => scopes.includes(service)),
+      servicesGranted: (scopes) => (scopes.includes(Mail) ? [Mail] : []),
       refresh: async () => {
         throw new Error("nothing here uses the token");
       },
       sameMailbox: (a, b) => a === b,
     },
-    mail: {
-      imap: server,
-      smtp: { ...server, port: 465 },
-      imapHosts: [server.host],
-      savesSentCopy: false,
-      emptiedByServer: [],
-    },
+    mail: { imap: server, smtp: { ...server, port: 465 }, savesSentCopy: false },
   },
 };
 const send = workerWith();
@@ -63,7 +58,7 @@ it("takes a sign-in with any listed provider back to the person who started it, 
   vi.spyOn(apiConfig, "providers").mockResolvedValue([listed]);
   const email = "any-provider@remit.test";
   const person = await personAt(email);
-  const body = JSON.stringify({ services: [Mail, Calendar] });
+  const body = JSON.stringify({ services: [Mail] });
   const started = await send(
     new Request(`${ORIGIN}/api/accounts/oauth/example/start`, {
       method: "POST",
@@ -105,7 +100,7 @@ it("takes a sign-in with any listed provider back to the person who started it, 
       authType: "oauth",
       provider: "example",
       providerAccountId: "example-person",
-      syncedServices: [Mail, Calendar],
+      syncedServices: [Mail],
     },
   ]);
 });

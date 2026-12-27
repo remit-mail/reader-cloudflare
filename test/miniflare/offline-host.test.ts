@@ -285,11 +285,12 @@ describe("offline host contract", () => {
 
   // Access lets everyone through to these paths and all below them.
   it.each([
-    "/api/accounts/oauth/google/callback",
-    "/api/accounts/oauth/google/callback/x",
-    "/api/calendar-notifications/google",
-    "/api/calendar-notifications/google/x",
-  ])("refuses a call to %s without a login and touches no storage", async (path) => {
+    ["/api/accounts/oauth/unlisted/callback", 404, "NotFound"],
+    ["/api/accounts/oauth/unlisted/callback/x", 401, "Unauthorized"],
+    ["/api/accounts/oauth/unlisted/x/callback", 401, "Unauthorized"],
+    ["/api/calendar-notifications/unlisted", 404, "NotFound"],
+    ["/api/calendar-notifications/unlisted/x", 401, "Unauthorized"],
+  ])("refuses a call to %s without a login and touches no storage", async (path, status, code) => {
     const forbidden = vi.fn(() => {
       throw new Error("a refused call must not touch storage");
     });
@@ -300,8 +301,8 @@ describe("offline host contract", () => {
     };
     for (const method of ["GET", "POST"]) {
       const response = await get(path, env, undefined, { method });
-      expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({ code: "Unauthorized" });
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ code });
     }
     expect(forbidden).not.toHaveBeenCalled();
   });

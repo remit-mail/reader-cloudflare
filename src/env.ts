@@ -19,13 +19,6 @@ export interface MailEnv {
   readonly TENANT_MAIL: DurableObjectNamespace<TenantMail>;
   readonly PUBLIC_ORIGIN: string;
   readonly PLAINTEXT_MAIL_HOSTS?: string;
-  readonly MSOAUTH_CLIENT_ID?: string;
-  readonly MSOAUTH_CLIENT_SECRET?: SecretsStoreSecret;
-  readonly MSOAUTH_OVERRIDES?: string;
-  /** `Calendar` or `Calendar,Mail`. Without it nobody can sign in at Google. */
-  readonly GOOGLE_OAUTH_SERVICES?: string;
-  readonly GOOGLE_OAUTH_CLIENT_ID?: SecretsStoreSecret;
-  readonly GOOGLE_OAUTH_CLIENT_SECRET?: SecretsStoreSecret;
   readonly SPAM_PIPELINE?: string;
 }
 
