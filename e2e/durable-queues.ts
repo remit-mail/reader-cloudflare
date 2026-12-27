@@ -30,11 +30,14 @@ const SILENT_MS = 3_600_000;
 
 // The binding a Worker sends to, in the shape of a Queue.
 export class DurableQueue extends WorkerEntrypoint<QueuesEnv, { readonly queue: string }> {
-  send(body: unknown): Promise<void> {
-    return this.sendBatch([{ body }]);
+  send(body: unknown, options?: QueueSendOptions): Promise<void> {
+    return this.sendBatch([{ body }], options);
   }
 
-  async sendBatch(messages: { readonly body: unknown }[]): Promise<void> {
+  async sendBatch(
+    messages: { readonly body: unknown }[],
+    { delaySeconds = 0 }: QueueSendBatchOptions = {},
+  ): Promise<void> {
     const { queue } = this.ctx.props;
     if (queue === this.env.SILENT_QUEUE) {
       console.log(`durable queue: ${queue} does not answer`);
@@ -46,6 +49,7 @@ export class DurableQueue extends WorkerEntrypoint<QueuesEnv, { readonly queue: 
     await QUEUES.get(QUEUES.idFromName("queues")).store(
       queue,
       messages.map(({ body }) => JSON.stringify(body)),
+      delaySeconds * 1_000,
     );
   }
 }
@@ -60,7 +64,7 @@ export class DurableQueues extends DurableObject<QueuesEnv> {
     );
   }
 
-  async store(queue: string, bodies: string[]): Promise<void> {
+  async store(queue: string, bodies: string[], delayMs: number): Promise<void> {
     const now = Date.now();
     for (const body of bodies) {
       this.ctx.storage.sql.exec(
@@ -68,7 +72,7 @@ export class DurableQueues extends DurableObject<QueuesEnv> {
         queue,
         body,
         now,
-        now,
+        now + delayMs,
       );
     }
     await this.ctx.storage.setAlarm(now);

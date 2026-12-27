@@ -46,11 +46,17 @@ const leavesOut = (event: ReaderEvent): boolean => {
   return true;
 };
 
+interface ProducerOptions {
+  readonly restoreOf?: () => string | undefined;
+  /** How long the queue holds back each job. */
+  readonly delaySeconds?: number;
+}
+
 export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
   kind: K,
   env: MailEnv,
   tenantId: string,
-  restoreOf: () => string | undefined = () => undefined,
+  { restoreOf = () => undefined, delaySeconds = 0 }: ProducerOptions = {},
 ): QueueProducerOf<K, QueueMessage<E>> => {
   const stamped = <Event extends ReaderEvent>(event: Event): QueueEnvelope<Event> =>
     envelopeOf({ tenantId, correlationId: currentCorrelationId(), restore: restoreOf() }, event);
@@ -71,7 +77,9 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
       );
       return;
     }
-    await bindingFor(env, FAMILY_OF[body.type]).send(stamped(body)).catch(refuseQuota);
+    await bindingFor(env, FAMILY_OF[body.type])
+      .send(stamped(body), { delaySeconds })
+      .catch(refuseQuota);
   };
   return {
     kind,
@@ -80,7 +88,10 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
       const events: ReaderEvent[] = messages.map(({ body }) => body).filter((e) => !leavesOut(e));
       for (const [family, group] of byFamily(events.filter(isQueued))) {
         await bindingFor(env, family)
-          .sendBatch(group.map((event) => ({ body: stamped(event) })))
+          .sendBatch(
+            group.map((event) => ({ body: stamped(event) })),
+            { delaySeconds },
+          )
           .catch(refuseQuota);
       }
       for (const event of events) if (!isQueued(event)) await send({ body: event });

@@ -56,7 +56,7 @@ export const clientQueues = (
   restoreOf: () => string | undefined,
 ) => ({
   ...mailQueues(env, tenantId),
-  smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", env, tenantId, restoreOf),
+  smtp: queueProducer<"Standard", EventOn<"smtp">>("Standard", env, tenantId, { restoreOf }),
   body: queueProducer<"Standard", EventOn<"body">>("Standard", env, tenantId),
   accountFanout: queueProducer<"Standard", EventOn<"accountFanout">>("Standard", env, tenantId),
 });
