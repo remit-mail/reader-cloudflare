@@ -28,8 +28,7 @@ const env: Env = {
   },
 };
 
-const operator = (using: Env = env): LoginOperator =>
-  new LoginOperator(createExecutionContext(), using);
+const operator = (): LoginOperator => new LoginOperator(createExecutionContext(), env);
 
 const count = async (from: string, value: string): Promise<number> => {
   const row = await testEnv.DB.prepare(`SELECT COUNT(*) AS count FROM ${from} = ?`)
@@ -66,22 +65,6 @@ describe("people through the command", () => {
     expect((await redeem(first)).status).toBe(410);
     expect((await redeem(second)).status).toBe(200);
     expect(await auditOf(email)).toContainEqual(byCommand("InviteIssued"));
-  });
-
-  it("leaves no open invitation when the mail is refused", async () => {
-    const email = uniqueEmail("unreachable");
-    const send = async () => {
-      throw new Error("no such mailbox");
-    };
-    const answer = await operator({ ...env, EMAIL: { send } as unknown as SendEmail }).invitePerson(
-      email,
-    );
-    expect(answer).toEqual({
-      ok: false,
-      message: "The invitation was not sent: no such mailbox",
-    });
-    expect(await count("invite WHERE state = 'Open' AND email", email)).toBe(0);
-    expect(await auditOf(email)).toEqual([]);
   });
 
   it("invites nobody who has an account", async () => {

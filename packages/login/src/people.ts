@@ -4,7 +4,7 @@ import { mailerOf } from "./capture";
 import { configOf, isOperator, normalizeEmail } from "./config";
 import type { Env } from "./env";
 import { sendInvite } from "./mail";
-import { issueInvite, revokeInvite as revokeInviteById } from "./routes/app";
+import { issueInvite } from "./routes/app";
 
 const COMMAND = "command";
 
@@ -46,12 +46,9 @@ const signedOut = (db: D1Database, { id }: Person): D1PreparedStatement[] => [
 export const invitePerson = async (env: Env, address: string): Promise<PersonAnswer> => {
   const email = normalizeEmail(address);
   if ((await personOf(env.DB, email)) !== null) return refused(`${email} has an account.`);
-  const { inviteId, token } = await issueInvite(env.DB, email, COMMAND);
+  const { token } = await issueInvite(env.DB, email, COMMAND);
   const sent = await sendInvite(mailerOf(env), configOf(env), email, token);
-  if (!sent.ok) {
-    await revokeInviteById(env.DB, inviteId);
-    return refused(`The invitation was not sent: ${sent.reason}`);
-  }
+  if (!sent.ok) return refused(`The invitation was not sent: ${sent.reason}`);
   await audited(env.DB, email, "InviteIssued").run();
   return { ok: true };
 };

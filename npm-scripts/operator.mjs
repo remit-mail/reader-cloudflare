@@ -24,12 +24,7 @@ const VERBS = {
 const [stage, verb, ...args] = process.argv.slice(2);
 const command = Object.hasOwn(VERBS, verb ?? "") ? VERBS[verb] : undefined;
 
-if (
-  !TARGETS.includes(stage) ||
-  command === undefined ||
-  args.length !== command.takes.length ||
-  args.includes("")
-) {
+if (!TARGETS.includes(stage) || command === undefined || args.length !== command.takes.length) {
   const verbs = Object.entries(VERBS).map(([name, { takes }]) =>
     [`  ${name}`, ...takes.map((what) => `<${what}>`)].join(" "),
   );
