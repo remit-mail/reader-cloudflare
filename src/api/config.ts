@@ -1,5 +1,4 @@
 import { env } from "cloudflare:workers";
-import { readableClient } from "@remit/backend/providers-from-env";
 import type { ApiConfig } from "@remit/backend/serve";
 import { AccountService } from "@remit/domain-enums";
 import { logger } from "@remit/logger";
@@ -10,6 +9,7 @@ import { type MicrosoftOverrides, microsoftProvider } from "@remit/provider-micr
 import { z } from "zod";
 import { commit } from "../commit";
 import { googleClient } from "../google-sign-in";
+import { readableClient } from "../readable-client";
 import { CALENDAR_FEED_MAX_BYTES, TEXT_MEMORY_BYTES } from "./host-limits";
 import { oauthCallbackPath } from "./paths";
 
