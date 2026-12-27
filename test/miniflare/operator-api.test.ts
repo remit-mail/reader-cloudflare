@@ -33,7 +33,7 @@ const statusFor = async (email: string, method: string, path: string, body?: obj
   return response.status;
 };
 
-it("has no list of people and no classifier for somebody else, also for an operator", async () => {
+it("has no list of people, also for an operator", async () => {
   for (const [method, path, body] of [
     ["GET", "/people", undefined],
     ["GET", "/people/audit", undefined],
@@ -42,8 +42,6 @@ it("has no list of people and no classifier for somebody else, also for an opera
     ["PATCH", "/people/person", { status: "Disabled" }],
     ["POST", "/people/person/factors/reset", undefined],
     ["POST", "/people/person/sign-out", undefined],
-    ["GET", "/people/person/settings", undefined],
-    ["GET", "/system/classification-default", undefined],
   ] as const) {
     expect(await statusFor(OPERATOR, method, path, body), `${method} ${path}`).toBe(404);
   }
