@@ -28,6 +28,7 @@ import {
 } from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
+import { checkInvitation } from "./smoke-invitation.ts";
 import { checkJobs } from "./smoke-jobs.ts";
 import { checkLargeMail } from "./smoke-large-mail.ts";
 import { checkMailRestore } from "./smoke-mail-restore.ts";
@@ -90,6 +91,12 @@ check(
   agentOnLogin.status === 403,
   `GET /sign-in with the agent service token answered ${agentOnLogin.status}`,
 );
+
+for (const path of ["/admin", "/admin/audit", "/admin.js", "/app/admin/action"]) {
+  const { status } = await fetch(new URL(path, loginUrl), { redirect: "manual" });
+  check(`login has no ${path}`, status === 404, `GET ${path} answered ${status}`);
+}
+await checkInvitation(target, loginUrl);
 
 const anonymous = await fetch(new URL("/api/config", target.appUrl), { redirect: "manual" });
 check(

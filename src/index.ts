@@ -14,8 +14,6 @@ import {
   CLIENT_ERROR_PATH,
   HANGING_FEED_ROOT,
   LOGIN_MAIL_PATH,
-  MAIL_POINTS_PATH,
-  MAIL_RESTORE_PATH,
   REMOVED_MAILBOX_COUNT_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
@@ -400,8 +398,6 @@ const routeOf = (method: string, url: URL): Promise<string> => {
     return Promise.resolve("sign-out");
   }
   if (url.pathname === LOGIN_MAIL_PATH) return Promise.resolve("login-mail");
-  if (url.pathname === MAIL_POINTS_PATH) return Promise.resolve("mail-points");
-  if (url.pathname === MAIL_RESTORE_PATH) return Promise.resolve("mail-restore");
   if (url.pathname === REMOVED_MAILBOX_COUNT_PATH) return Promise.resolve("removed-mailbox-count");
   if (url.pathname === MCP_API_PATH) return Promise.resolve("mcp-api");
   if (isMcpUploadPath(url.pathname)) return Promise.resolve("mcp-upload");

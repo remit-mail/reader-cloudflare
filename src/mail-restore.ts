@@ -14,7 +14,6 @@ const unfinished = (what: string, undoBookmark: string): MailRestore => ({
   message: [
     what,
     `Keep this bookmark, also when you start it again. It brings back the mail as it was before this restore, within 30 days: ${undoBookmark}`,
-    "This page shows it once.",
   ].join("\n"),
 });
 
@@ -51,7 +50,7 @@ export const restoreMail = async (env: Env, tenantId: string, to: string): Promi
       tenantId,
       bookmark,
     );
-    // The page may never get its answer, so the way back is in the log first.
+    // The caller may never get its answer, so the way back is in the log first.
     log.info("mail restore armed", { event: "mail.restore", bookmark, undoBookmark });
     // The restart breaks its own call. Only the check can tell whether it worked.
     await tenantMail(env, tenantId)

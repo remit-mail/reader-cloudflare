@@ -18,6 +18,7 @@ const VERBS = {
   enable: { ...LOGIN, method: "enablePerson", takes: ["email"] },
   "reset-factors": { ...LOGIN, method: "resetFactors", takes: ["email"] },
   "mail-points": { ...APP, method: "mailPoints", takes: ["email", "time"] },
+  "restore-mail": { ...APP, method: "restoreMail", takes: ["email", "bookmark"] },
 };
 
 const [stage, verb, ...args] = process.argv.slice(2);

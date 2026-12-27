@@ -3,16 +3,12 @@ import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { afterEach, expect, inject, it, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
-import type { MailPoints } from "../../src/operator-settings-contract";
 import { personWith } from "../fixtures/person";
-import { remember } from "../fixtures/point-in-time";
 
 const TEAM = "team.example.com";
 const AGENT = "agent.access";
 const MAILER = "mailer.access";
 const COUNT = "/api/dev/removed-mailbox-count";
-const POINTS = "/api/dev/mail-points";
-const RESTORE = "/api/dev/mail-restore";
 const LARGE_MAIL = "/api/dev/large-mail-check";
 const MADE_UP = "/api/dev/made-up-mails";
 
@@ -87,13 +83,13 @@ afterEach(() => {
 
 const agent = () => accessToken({ sub: "", common_name: AGENT });
 
-it("lets nobody but the agent token on dev count, find points, restore, check a large mail or make up mails", async () => {
+it("lets nobody but the agent token on dev count, check a large mail or make up mails", async () => {
   const others = [
     [undefined, 401],
     [await accessToken({ sub: "person", email: "operator@remit.test" }), 401],
     [await accessToken({ sub: "", common_name: "another.access" }), 403],
   ] as const;
-  for (const path of [COUNT, POINTS, RESTORE, LARGE_MAIL, MADE_UP]) {
+  for (const path of [COUNT, LARGE_MAIL, MADE_UP]) {
     for (const [token, status] of others) {
       expect((await post(devEnv, path, token, {})).status).toBe(status);
     }
@@ -107,28 +103,6 @@ it("serves the feed that hangs on dev only", async () => {
 
   expect(await read(devEnv)).toBe(200);
   expect(await read(prodEnv)).toBe(404);
-});
-
-it("gives the points of the agent's own mail database, and puts it back only to a bookmark", async () => {
-  const { inObject } = await personWith(AGENT);
-  await inObject((_, state) => remember(state));
-  const time = new Date().toISOString();
-  const { now } = await (await post(devEnv, POINTS, await agent(), { time })).json<MailPoints>();
-  await inObject((_, { storage }) => storage.kv.put("later", true));
-
-  const restored = await post(devEnv, RESTORE, await agent(), { bookmark: now });
-  expect(restored.status).toBe(200);
-  expect(await restored.json()).toMatchObject({ bookmark: now, stoppedMails: 0 });
-  expect(await inObject((_, { storage }) => storage.kv.get("later"))).toBeUndefined();
-
-  for (const [path, body] of [
-    [POINTS, {}],
-    [POINTS, { time: "yesterday" }],
-    [RESTORE, {}],
-    [RESTORE, { bookmark: time }],
-  ] as const) {
-    expect((await post(devEnv, path, await agent(), body)).status).toBe(400);
-  }
 });
 
 it("counts, and answers with the error of a mail database that it cannot read", async () => {

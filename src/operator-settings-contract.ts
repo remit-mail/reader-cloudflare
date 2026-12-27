@@ -99,8 +99,8 @@ export interface OperatorSettingsService {
   listTenantEmails(): Promise<readonly string[]>;
   hasTenant(email: string): Promise<boolean>;
   revokePersonCredentials(email: string, disabled: boolean): Promise<void>;
-  mailPoints(email: string, time: string): Promise<MailPointsAnswer>;
-  restoreMail(email: string, bookmark: string): Promise<MailRestore>;
+  mailPoints(person: string, time: string): Promise<MailPointsAnswer>;
+  restoreMail(person: string, bookmark: string): Promise<MailRestore>;
   countRemovedMailboxes(): Promise<RemovedMailboxCount>;
   readGoogleClient(): Promise<GoogleClientView>;
   writeGoogleClient(input: GoogleClientInput, operatorEmail: string): Promise<GoogleClientWrite>;
