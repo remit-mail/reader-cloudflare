@@ -132,26 +132,6 @@ const operatorSettings: OperatorSettingsService = {
     unfinished: 0,
     mailsWithoutFolder: 0,
   }),
-  countUnlistedMails: async () => ({
-    mailboxes: 2,
-    unreachable: 0,
-    folders: [
-      { mailbox: 1, role: "Junk", onServer: 40, listed: 37, syncing: false },
-      { mailbox: 2, role: "Other", onServer: 900, listed: 100, syncing: true },
-      { mailbox: 2, role: "Archive", onServer: 10, listed: 25, syncing: false },
-    ],
-    allMail: [
-      {
-        mailbox: 2,
-        role: "All",
-        onServer: 100,
-        listed: 60,
-        syncing: false,
-        listedInLabels: 185,
-      },
-    ],
-    labelFolders: 0,
-  }),
 };
 
 export const testEnv: Env = {

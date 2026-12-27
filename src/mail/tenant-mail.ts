@@ -72,7 +72,6 @@ import { classificationDefaultStore } from "../operator-settings";
 import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { MAIL_QUERY } from "../removed-mailboxes/count";
-import { type MailboxFolders, unlistedIn } from "../unlisted-mails";
 import { waitingFlagChanges } from "../waiting-flag-changes";
 import { purgeContext } from "./account-purge";
 import { runFanoutJob } from "./fanout-jobs";
@@ -554,11 +553,6 @@ export class TenantMail extends DurableObject<Env> {
   /** What the clean-up of removed mailboxes would delete here. Both arguments are JSON lists of ids. */
   countRemovedMailboxes(folderSettings: string, removed: string): Record<string, SqlStorageValue> {
     return this.ctx.storage.sql.exec(MAIL_QUERY, folderSettings, removed).one();
-  }
-
-  /** The folders of one mailbox where Remit and the mail server differ. It changes nothing. */
-  unlistedMails(accountId: string): MailboxFolders {
-    return unlistedIn(this.ctx.storage.sql, accountId);
   }
 
   /** How many read and star changes wait here for the mail server. It changes nothing. */
