@@ -1,48 +1,8 @@
-import { runInDurableObject } from "cloudflare:test";
-import { env as testEnv } from "cloudflare:workers";
-import type { ProcessContext } from "@remit/imap-worker/process";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { expect, it } from "vitest";
-import { tenantSecrets } from "../../src/crypto/envelope";
-import type { SyncEnv } from "../../src/env";
 import type { QueueEnvelope } from "../../src/queue/routing";
-import { nearTenantSync } from "../../src/stubs";
-import type { TenantSync } from "../../src/sync/tenant-sync";
-import { personWith } from "../fixtures/person";
-import { accountIn, folderIn, syncFolder } from "../fixtures/tenant-mail";
-
-const env = testEnv as unknown as SyncEnv;
-// The test binds the plain text that the Secrets Store holds elsewhere.
-const secretEnv = { ...env, MASTER_KEY: { get: async () => String(env.MASTER_KEY) } };
-
-/** Someone with an account on `server`, whose folder jobs run against it. */
-const personOn = async (tenantId: string, server: FakeImapServer) => {
-  const person = await personWith(tenantId);
-  // The first request makes the person's own row, which the folders hang off.
-  expect((await person.api("GET", "/config")).status).toBe(200);
-  const passwordHash = JSON.stringify(await tenantSecrets(secretEnv, tenantId).encrypt("secret"));
-  const accountId = await person.inObject(async ({ mail }) => {
-    const id = await accountIn(mail, person.accountConfigId);
-    await mail.account.update(id, { passwordHash });
-    return id;
-  });
-  await runInDurableObject(nearTenantSync(env, tenantId), async (object: TenantSync) => {
-    const { process } = await (
-      object as unknown as { compose(tenantId: string): Promise<{ process: ProcessContext }> }
-    ).compose(tenantId);
-    Object.assign(process, {
-      pool: {
-        borrow: () => ({
-          getConnection: async () => server.connection(),
-          release: async () => {},
-        }),
-      },
-    });
-  });
-  const jobOf = (type: QueueEnvelope["event"]["type"]) =>
-    person.jobs.find(({ event }) => event.type === type) as QueueEnvelope;
-  return { ...person, accountId, jobOf };
-};
+import { personOn } from "../fixtures/person-on-server";
+import { folderIn, syncFolder } from "../fixtures/tenant-mail";
 
 /** Someone who deletes the folder "Plans" with the mails 1 and 2 for good, just before 3 arrives. */
 const personWhoDeletes = async (tenantId: string) => {
