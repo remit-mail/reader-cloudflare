@@ -3,7 +3,6 @@
 // connection: never into an argument, the output or a file that this script writes.
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { isDeepStrictEqual } from "node:util";
@@ -14,7 +13,11 @@ import {
   classifyWithProvider,
 } from "@remit/mailbox-service/classifier";
 import { r2ObjectText } from "./cf-api.mjs";
-import { DEPLOY_SECRETS_OBJECT, fetchBuildsDeployConfig } from "./deploy-config.mjs";
+import {
+  DEPLOY_SECRETS_OBJECT,
+  deploySecretsSchema,
+  fetchBuildsDeployConfig,
+} from "./deploy-config.mjs";
 import { DOTFILES } from "./dotfiles-secret.mjs";
 import { PROJECT, parseEnv } from "./env.mjs";
 import { BUILDER_SECRETS_BUCKET } from "./tofu.mjs";
@@ -22,6 +25,8 @@ import { BUILDER_SECRETS_BUCKET } from "./tofu.mjs";
 const ROOT = join(import.meta.dirname, "..");
 const BASE_URL = "https://openrouter.ai/api";
 const MODEL = "typesafe/jev-1.14";
+// The first release whose deploy takes model and base_url: an earlier one refuses them and stops.
+const FIRST_RELEASE = "748b9393420341ba6cbb8f3956af2a79a84c5a3e";
 const DEPLOY_SECRETS = `${PROJECT}-deploy-secrets`;
 
 const stop = (message) => {
@@ -68,25 +73,6 @@ const liveCommit = async (hostname) => {
   return commit;
 };
 
-// Runs the schema of the commit itself, so an old or a newer checkout doesn't matter.
-const schemaOf = async (commit) => {
-  mkdirSync(join(ROOT, ".tmp"), { recursive: true });
-  const tree = mkdtempSync(join(ROOT, ".tmp", "released-"));
-  output("bash", [
-    "-o",
-    "pipefail",
-    "-c",
-    'git -C "$1" archive "$2" | tar -x -C "$3"',
-    "bash",
-    ROOT,
-    commit,
-    tree,
-  ]);
-  const { deploySecretsSchema } = await import(join(tree, "npm-scripts", "deploy-config.mjs"));
-  rmSync(tree, { recursive: true });
-  return deploySecretsSchema;
-};
-
 const askJev = async (apiKey) => {
   const send = globalThis.fetch;
   let heard = "no answer";
@@ -123,16 +109,11 @@ const builds = fetchBuildsDeployConfig();
 if (!builds.fetched) stop(builds.reason);
 const live = await liveCommit(builds.config.app_hostname);
 output("git", ["-C", ROOT, "fetch", "-q", "origin"]);
-// The next build takes main, which can be another commit than the live one.
-const schemas = [];
-for (const commit of [live, "origin/main"]) {
-  const schema = await schemaOf(commit);
-  if (!schema.safeParse({ classification }).success) {
-    stop(
-      `The deploy of ${commit} does not accept model and base_url for the classifier yet, so storing them would break every deploy. Run this again when the release that accepts them is live.`,
-    );
-  }
-  schemas.push(schema);
+const ancestor = spawnSync("git", ["-C", ROOT, "merge-base", "--is-ancestor", FIRST_RELEASE, live]);
+if (ancestor.status !== 0) {
+  stop(
+    `Production runs ${live.slice(0, 7)}, which does not accept model and base_url for the classifier yet, so storing them would break every deploy. Run this again when ${FIRST_RELEASE.slice(0, 7)} is live.`,
+  );
 }
 console.log(`production runs ${live.slice(0, 7)}, which accepts the new fields`);
 
@@ -159,7 +140,7 @@ if (!isDeepStrictEqual(withoutClassifier(kept), withoutClassifier(inUse))) {
   stop("dotfiles and the bucket hold different deploy secrets besides the classifier.");
 }
 const merged = { ...inUse, classification };
-if (!schemas.every((schema) => schema.safeParse(merged).success)) {
+if (!deploySecretsSchema.safeParse(merged).success) {
   stop("The deploy would refuse the merged secrets.");
 }
 
@@ -192,4 +173,5 @@ if (status !== 0) {
 console.log(`The new classifier is stored. The next production build makes it live:
   npm run builds         wait until no build is running
   npm run builds:retry   then start one; any merge to main does the same
-A classifier set on /admin, or by a person for their own account, still goes first.`);
+A classifier on /admin goes before this one: clear it ten minutes after that build has finished.
+A person's own classifier always goes first.`);

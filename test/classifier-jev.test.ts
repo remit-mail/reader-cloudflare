@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { deploySecretsSchema } from "../npm-scripts/deploy-config.mjs";
 
 const KEY = "made-up-openrouter-key";
 const RUNNER = "made-up-runner-token";
@@ -53,17 +54,13 @@ const CONFIG = {
   operator_emails: ["ops@example.test"],
 };
 
-// Stands in for the released commit: strict, like the real schema.
-const released = (fields: string) => `import { z } from "zod";
-export const deploySecretsSchema = z.strictObject({
-  msoauth: z.strictObject({ client_id: z.string(), client_secret: z.string() }).optional(),
-  classification: z.strictObject({ preset: z.string(), api_key: z.string(), ${fields} }).optional(),
-});`;
-
 // With a pipe named "go", tofu-bootstrap waits until the test writes to it.
 const TOOLS = {
   gh: 'cat "$FAKE/projects"',
-  git: 'case "$*" in *" archive "*) tar -c -C "$FAKE/released" . ;; *" log "*) cat "$FAKE/behind" ;; esac',
+  git: `case "$*" in
+*" merge-base "*) exit "$(cat "$FAKE/not-released")" ;;
+*" log "*) cat "$FAKE/behind" ;;
+esac`,
   "dotfiles-key": 'cat "$FAKE/$2.txt" > "$4"',
   "tofu-bootstrap": `echo writing
 if [ -p "$FAKE/go" ]; then read -r < "$FAKE/go"; fi
@@ -95,14 +92,13 @@ describe("classifier:jev", () => {
   beforeEach(() => {
     fake = mkdtempSync(join(tmpdir(), "classifier-jev-"));
     mkdirSync(at("bin"));
-    mkdirSync(at("released/npm-scripts"), { recursive: true });
     for (const [tool, script] of Object.entries(TOOLS)) {
       put(`bin/${tool}`, `#!/bin/bash\necho "$0 $*" >> "$FAKE/arguments"\n${script}\n`);
       chmodSync(at(`bin/${tool}`), 0o755);
     }
     const environment = { DEPLOY_CONFIG: JSON.stringify(CONFIG) };
     put("network.mjs", NETWORK);
-    put("released/npm-scripts/deploy-config.mjs", released("model: z.string(), base_url: z.url()"));
+    put("not-released", "0");
     put("projects", { projects: { app: { worker: "reader-cloudflare", environment } } });
     put("behind", "");
     put("jev", { status: 200, body: ANSWER });
@@ -149,7 +145,7 @@ describe("classifier:jev", () => {
   it("replaces only the classifier, after Jev has answered", async () => {
     const { status, output } = await run();
     assert.equal(status, 0, output);
-    assert.deepEqual(read("written"), NEW);
+    assert.deepEqual(deploySecretsSchema.parse(read("written")), NEW);
     const asked = read("asked");
     assert.equal(asked.url, "https://openrouter.ai/api/v1/systemone");
     assert.equal(JSON.parse(asked.body).model, "typesafe/jev-1.14");
@@ -171,8 +167,8 @@ describe("classifier:jev", () => {
     assert.deepEqual(read("written"), NEW);
   });
 
-  it("refuses before it asks Jev while the release doesn't take the fields", async () => {
-    put("released/npm-scripts/deploy-config.mjs", released(""));
+  it("refuses before it asks Jev while production runs an earlier release", async () => {
+    put("not-released", "1");
     await refuses(/does not accept model and base_url/);
     assert.equal(existsSync(at("asked")), false);
   });
