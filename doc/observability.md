@@ -74,7 +74,7 @@ The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` 
 
 ## Actions on the admin page
 
-Every action on `/admin` leaves two lines in the audit log there, with the same actor and email. The first says how the operator confirmed it: `AdminStepUp` with a passkey or a code, or `AdminNoSecondFactor` by an operator who set up neither. `Refused` on that line means that nothing was changed. The second is the action itself, such as `Disabled`.
+An action on `/admin` that succeeded leaves two lines in the audit log there, with the same actor and email. The first says how the operator confirmed it: `AdminStepUp` with a passkey or a code, or `AdminNoSecondFactor` by an operator who set up neither. The second is the action itself, such as `Disabled`. A first line alone means that the action was refused or did not finish. `Refused` on any of these lines means that nothing was changed.
 
 ## Restore of one person's mail
 
