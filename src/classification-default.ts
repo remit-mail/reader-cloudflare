@@ -34,12 +34,20 @@ export const lastKnownSnapshot = <T>(
 };
 
 export const classificationDefaultFromDeployment = async (
-  env: Pick<Env, "CLASSIFICATION_DEFAULT_PRESET" | "CLASSIFICATION_DEFAULT_API_KEY">,
+  env: Pick<
+    Env,
+    | "CLASSIFICATION_DEFAULT_PRESET"
+    | "CLASSIFICATION_DEFAULT_MODEL"
+    | "CLASSIFICATION_DEFAULT_BASE_URL"
+    | "CLASSIFICATION_DEFAULT_API_KEY"
+  >,
 ): Promise<ClassificationDeploymentDefault> => {
   if (env.CLASSIFICATION_DEFAULT_PRESET === undefined) return { state: "None" };
   if (env.CLASSIFICATION_DEFAULT_API_KEY === undefined) return { state: "None" };
   return classificationDefaultFromEnv({
     CLASSIFICATION_DEFAULT_PRESET: env.CLASSIFICATION_DEFAULT_PRESET,
+    CLASSIFICATION_DEFAULT_MODEL: env.CLASSIFICATION_DEFAULT_MODEL,
+    CLASSIFICATION_DEFAULT_BASE_URL: env.CLASSIFICATION_DEFAULT_BASE_URL,
     CLASSIFICATION_DEFAULT_API_KEY: await env.CLASSIFICATION_DEFAULT_API_KEY.get(),
     CLASSIFICATION_DEFAULT_ENABLED: "true",
   });

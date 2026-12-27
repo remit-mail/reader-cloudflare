@@ -191,6 +191,10 @@ const renderShared = (base, outputs, config, consumers) => {
       PUBLIC_ORIGIN: `https://${outputs.app_hostname}`,
       ...(microsoft && { MSOAUTH_CLIENT_ID: microsoft.client_id }),
       ...(classification && { CLASSIFICATION_DEFAULT_PRESET: classification.preset }),
+      ...(classification?.model && { CLASSIFICATION_DEFAULT_MODEL: classification.model }),
+      ...(classification?.base_url && {
+        CLASSIFICATION_DEFAULT_BASE_URL: classification.base_url,
+      }),
     },
     d1_databases: [
       { ...database, database_name: outputs.d1_database_name, database_id: outputs.d1_database_id },
