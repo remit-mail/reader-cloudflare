@@ -27,9 +27,9 @@ const tenantObject = (): MailSqlStub => env.TENANT_MAIL.get(env.TENANT_MAIL.idFr
 
 const refusing = { mailSql: async () => ({ state: "OtherRelease" }) } as unknown as MailSqlStub;
 
-const deliver = async (call: MailCall, handle: () => Promise<void>) => {
+const deliver = async (call: MailCall, handle: () => Promise<void>, attempts = 1) => {
   const message = {
-    attempts: 1,
+    attempts,
     body: envelopeOf(
       { tenantId: "tenant", correlationId: "test" },
       {
@@ -82,6 +82,13 @@ it("never starts a job against an object that has another contract", async () =>
   expect(send).toHaveBeenCalledExactlyOnceWith(message.body, { delaySeconds: 300 });
   expect(message.ack).toHaveBeenCalledOnce();
   expect(message.retry).not.toHaveBeenCalled();
+});
+
+it("keeps the count of a job that was cut off and is then refused", async () => {
+  const { message, send } = await deliver(callOver(tenantObject, "another contract"), vi.fn(), 2);
+
+  expect(send).not.toHaveBeenCalled();
+  expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 300 });
 });
 
 it("sends a job back that was refused halfway, although its handler hid the error", async () => {

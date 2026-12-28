@@ -83,16 +83,14 @@ const consumeMessage = async (
     return;
   }
   const report = await deliverOnce(family, parsed.envelope, message.attempts, deliver);
-  if (report.outcome !== "Acked") {
-    if (report.errorKind !== "otherRelease") {
-      message.retry(retryOptionsOf(family, message.attempts));
-      return;
-    }
-    // This job did nothing yet. A second delivery only ends a change, so it goes out as a new one.
-    await bindingFor(env, family).send(parsed.envelope, {
-      delaySeconds: OTHER_RELEASE_DELAY_SECONDS,
-    });
+  if (report.outcome === "Acked") return message.ack();
+  if (report.errorKind !== "otherRelease") {
+    return message.retry(retryOptionsOf(family, message.attempts));
   }
+  const delaySeconds = OTHER_RELEASE_DELAY_SECONDS;
+  if (message.attempts > 1) return message.retry({ delaySeconds });
+  // This job did nothing yet. A second delivery only ends a change, so it goes out as a new one.
+  await bindingFor(env, family).send(parsed.envelope, { delaySeconds });
   message.ack();
 };
 
