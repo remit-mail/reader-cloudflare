@@ -57,7 +57,7 @@ it("takes older mail out of the list once the account has a limit, and tells the
   await api("PATCH", `/messages/${starred?.messageId}/flags`, { isStarred: true });
   const [star] = jobs.splice(0) as [QueueEnvelope];
   server.log.length = 0;
-  await api("PATCH", `/accounts/${accountId}`, { syncMonths: 3 });
+  await api("PATCH", `/accounts/${accountId}`, { syncFrom: "2025-06-01T00:00:00+02:00" });
   await runAll();
 
   expect(await subjectsIn("INBOX")).toEqual(["newer", "starred"]);

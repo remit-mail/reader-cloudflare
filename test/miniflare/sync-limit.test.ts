@@ -10,9 +10,9 @@ it("reads only newer mail when an account has a limit, and the rest once it take
   const older = deliver("older", new Date("2024-12-07T10:00:00Z"));
   const newer = deliver("newer", new Date());
   const { accountId, api, deliver: run, inObject, jobs } = await personOn("sync-limit", server);
-  const choose = async (syncMonths: number) => {
-    const answer = await api("PATCH", `/accounts/${accountId}`, { syncMonths });
-    expect(await answer.json()).toMatchObject({ syncMonths });
+  const choose = async (syncFrom: string) => {
+    const answer = await api("PATCH", `/accounts/${accountId}`, { syncFrom });
+    expect(await answer.json()).toMatchObject({ syncFrom });
     for (let job = jobs.shift(); job; job = jobs.shift()) expect(await run(job)).toBe("Acked");
   };
   const mails = () =>
@@ -22,10 +22,10 @@ it("reads only newer mail when an account has a limit, and the rest once it take
       return listed.map(({ uid, bodyStorageKey }) => ({ uid, hasText: Boolean(bodyStorageKey) }));
     });
 
-  await choose(3);
+  await choose("2025-06-01T00:00:00+02:00");
   expect(await mails()).toEqual([{ uid: newer, hasText: true }]);
 
-  await choose(0);
+  await choose("");
   expect((await mails()).sort((a, b) => a.uid - b.uid)).toEqual([
     { uid: older, hasText: true },
     { uid: newer, hasText: true },
