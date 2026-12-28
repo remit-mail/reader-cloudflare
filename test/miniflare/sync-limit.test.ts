@@ -26,5 +26,8 @@ it("reads only newer mail when an account has a limit, and the rest once it take
   expect(await mails()).toEqual([{ uid: newer, hasText: true }]);
 
   await choose(0);
-  expect((await mails()).map(({ uid }) => uid).sort()).toEqual([older, newer]);
+  expect((await mails()).sort((a, b) => a.uid - b.uid)).toEqual([
+    { uid: older, hasText: true },
+    { uid: newer, hasText: true },
+  ]);
 });

@@ -43,14 +43,6 @@ const byFamily = (events: readonly QueuedEvent[]): ReadonlyMap<QueueFamily, Queu
   return groups;
 };
 
-// Old mail waits until its age limit can be set (remit-mail/reader#2199). The store still says which
-// texts are missing, so without this the first account sync after a restart goes on with them.
-const leavesOut = (event: ReaderEvent): boolean => {
-  if (!("isOldMail" in event)) return false;
-  log.info("old mail waits for its age limit", { event: "body.old-mail" });
-  return true;
-};
-
 export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
   kind: K,
   env: MailEnv,
@@ -62,7 +54,6 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
   const putOnQueue = (event: QueuedEvent, options?: QueueSendOptions) =>
     bindingFor(env, FAMILY_OF[event.type]).send(stamped(event), options).catch(refuseQuota);
   const send = async ({ body }: QueueMessage<ReaderEvent>): Promise<void> => {
-    if (leavesOut(body)) return;
     if (!isQueued(body)) {
       await env.CALENDAR_JOBS.create({ id: body.eventId, params: stamped(body) }).catch(
         (error: unknown) => {
@@ -88,7 +79,7 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
       await putOnQueue(body, { delaySeconds });
     },
     sendBatch: async (messages) => {
-      const events: ReaderEvent[] = messages.map(({ body }) => body).filter((e) => !leavesOut(e));
+      const events: ReaderEvent[] = messages.map(({ body }) => body);
       for (const [family, group] of byFamily(events.filter(isQueued))) {
         await bindingFor(env, family)
           .sendBatch(group.map((event) => ({ body: stamped(event) })))
