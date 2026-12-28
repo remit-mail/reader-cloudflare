@@ -56,7 +56,7 @@ export class CalendarJob extends WorkflowEntrypoint<JobsEnv, CalendarEnvelope> {
               limit: CALENDAR_JOB_TRIES - 1,
               // The default backoff would multiply what this function answers.
               delay: ({ ctx, error }) =>
-                `${messageOf(error) === "otherRelease" ? OTHER_RELEASE_DELAY_SECONDS : retryDelaySeconds(family, ctx.attempt)} seconds`,
+                `${messageOf(error) === "otherRelease" ? OTHER_RELEASE_DELAY_SECONDS : retryDelaySeconds(ctx.attempt)} seconds`,
               backoff: "constant",
             },
             timeout: STEP_MAX_MS,

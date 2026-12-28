@@ -1,10 +1,11 @@
 import { AccountService } from "@remit/domain-enums";
 import type { ListedProvider } from "@remit/mail-oauth-service";
+import { inject } from "vitest";
 import { oauthCallbackPath } from "../../src/api/paths";
 import { ORIGIN } from "./sign-in";
 
 const { Mail, Calendar } = AccountService;
-const server = { host: "mail.example.test", port: 993, tls: true, startTls: false };
+const plain = { host: "127.0.0.1", tls: false, startTls: false };
 
 /** A provider that no plugin brings, with a client, for a test that needs any. */
 export const listedProvider: ListedProvider = {
@@ -28,11 +29,18 @@ export const listedProvider: ListedProvider = {
         grantedScopes: [...services],
       }),
       servicesGranted: (scopes) => [Mail, Calendar].filter((service) => scopes.includes(service)),
-      refresh: async () => {
-        throw new Error("nothing here uses the token");
-      },
+      refresh: async () => ({
+        accessToken: "an-access-token",
+        expiresAt: Date.now() / 1000 + 3600,
+        grantedScopes: [],
+      }),
       sameMailbox: (a, b) => a === b,
     },
-    mail: { imap: server, smtp: { ...server, port: 465 }, savesSentCopy: false },
+    mail: {
+      imap: { ...plain, port: inject("imapPort") },
+      // Nobody sends through this provider.
+      smtp: { ...plain, port: 465 },
+      savesSentCopy: false,
+    },
   },
 };

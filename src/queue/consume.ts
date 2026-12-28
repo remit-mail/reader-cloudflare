@@ -93,15 +93,18 @@ const consumeMessage = async (
     return message.ack();
   }
   if (report.errorKind !== "otherRelease") {
+    // A failed round of the folders or of one folder is over, and the next one does its work. A job
+    // that was cut off has not failed.
+    if (family === "sync" && report.outcome === "Retried") return message.ack();
     return message.retry(retryOptionsOf(family, message.attempts));
   }
   const delaySeconds = OTHER_RELEASE_DELAY_SECONDS;
   // It was cut off before, or refused after its first question to the mail rows. So it may have
   // done something, and its next delivery only ends the change.
-  if (message.attempts > 1 || (report.outcome === "Retried" && report.mailCalls > 1)) {
-    return message.retry({ delaySeconds });
-  }
-  // This job did nothing yet, so it goes out as a new message, whose delivery is a first one.
+  const hasBegun = message.attempts > 1 || (report.outcome === "Retried" && report.mailCalls > 1);
+  if (hasBegun && family !== "sync") return message.retry({ delaySeconds });
+  // This job did nothing yet, or it only reads mail and can do that again. So it goes out as a new
+  // message, whose delivery is a first one.
   await bindingFor(env, family).send(parsed.envelope, { delaySeconds });
   message.ack();
 };

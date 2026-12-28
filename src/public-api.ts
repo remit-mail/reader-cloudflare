@@ -10,6 +10,7 @@ import { type SignInClient, signInReturnUrl } from "@remit/mail-oauth-service";
 import { apiConfig } from "./api/config";
 import { API_ROOT, calendarReportPath, oauthCallbackPath } from "./api/paths";
 import type { Env } from "./env";
+import { log } from "./log";
 import { tenantOfAccountConfig } from "./tenant-directory";
 
 export type CallbackTenant =
@@ -18,6 +19,8 @@ export type CallbackTenant =
 
 export type ReportedTenant =
   | { readonly state: "Person"; readonly tenantId: string }
+  /** The provider checks who is at this address, and wants its own text back. */
+  | { readonly state: "AddressCheck"; readonly answer: string }
   /** The provider only says that its reports have started, or the person is gone. */
   | { readonly state: "Nothing" }
   | { readonly state: "Forged" };
@@ -63,13 +66,33 @@ export const reportedTenant = async (
   request: Request,
   { client, calendar }: NonNullable<Awaited<ReturnType<typeof reportingProvider>>>,
 ): Promise<ReportedTenant> => {
-  const text = calendar.readNotification(request.headers);
-  if (text === null) return { state: "Nothing" };
-  const report = readReport(text, client);
-  if (report === null) return { state: "Forged" };
-  const tenantId = await tenantOfAccountConfig(env.DB, report.accountConfigId);
+  const call = calendar.readNotification({
+    headers: request.headers,
+    query: new URL(request.url).searchParams,
+    body: await request.text(),
+  });
+  if (call.kind === "AddressCheck") return { state: "AddressCheck", answer: call.answer };
+  if (call.signedTexts.length === 0) return { state: "Nothing" };
+  const reports = call.signedTexts.flatMap((text) => readReport(text, client) ?? []);
+  const [accountConfigId, ...others] = new Set(reports.map((report) => report.accountConfigId));
+  if (accountConfigId === undefined) return { state: "Forged" };
+  if (others.length > 0) {
+    // One call can hold reports about one person only.
+    log.warn("calendar reports about several people dropped", { people: others.length + 1 });
+    return { state: "Nothing" };
+  }
+  const tenantId = await tenantOfAccountConfig(env.DB, accountConfigId);
   return tenantId === undefined ? { state: "Nothing" } : { state: "Person", tenantId };
 };
+
+/** Anybody can ask for this, so no browser may take the text for a page. */
+export const addressChecked = (answer: string): Response =>
+  new Response(answer, {
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "x-content-type-options": "nosniff",
+    },
+  });
 
 const CALLBACK_PATH = new RegExp(`^${oauthCallbackPath("([^/]+)")}$`);
 
