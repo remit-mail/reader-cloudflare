@@ -69,7 +69,7 @@ it("syncs and clears up for one person only, and leaves the draft files of anoth
   const first = await writer("first");
   const second = await writer("second");
 
-  expect(await second.tick()).toMatchObject({ sweepFailed: 0, redriveFailed: 0 });
+  expect(await second.tick()).toMatchObject({ sweepFailed: 0, lostChangesFailed: 0 });
 
   expect(await first.stored()).toEqual([first.file, first.abandoned].sort());
   expect(await second.stored()).toEqual([second.file]);

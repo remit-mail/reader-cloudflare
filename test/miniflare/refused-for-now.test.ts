@@ -27,7 +27,7 @@ it("holds back a job that the mail server refuses for now, and then it has all i
 
   refuses = true;
   expect(await deliver(job, attemptsOn("mutation"))).toBe("Acked");
-  expect(jobs).toEqual([{ ...job, event: { ...job.event, triedBefore: true } }]);
+  expect(jobs).toEqual([job]);
   expect(delays).toEqual([15 * 60]);
   expect(server.flagsOf("INBOX", uid)).not.toContain("\\Seen");
 

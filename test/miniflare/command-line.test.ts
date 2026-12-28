@@ -327,7 +327,7 @@ describe("erasing", () => {
   it("empties Trash after a confirmation, for an assistant and for a command line", async () => {
     const { accountId, jobs, call } = await withTrash("eraser@remit.test");
     const assistant = await signIn("eraser@remit.test", "/mcp", MCP_SCOPES);
-    const erases = () => jobs.filter(({ event }) => event.type === "EMPTY_TRASH");
+    const erases = () => jobs.filter(({ event }) => event.type === "ERASE_MAIL");
 
     expect(await resultOf(await ask(assistant, "empty_trash", { accountId }))).toMatchObject({
       erased: 0,
@@ -367,9 +367,9 @@ describe("erasing", () => {
       status: 200,
       body: { successCount: 1, failureCount: 0 },
     });
-    expect(started()).toEqual(["MESSAGE_DELETE"]);
+    expect(started()).toEqual(["ERASE_MAIL"]);
     expect((await call("DELETE", `${folder}&confirmation=1`)).status).toBe(204);
-    expect(started()).toEqual(["MESSAGE_DELETE", "MAILBOX_DELETE"]);
+    expect(started()).toEqual(["ERASE_MAIL", "MAILBOX_DELETE"]);
     const account = await call("DELETE", `/accounts/${accountId}?confirmation=me@example.test`);
     expect(account.status).toBeLessThan(300);
     expect(started()).toHaveLength(3);

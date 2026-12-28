@@ -218,6 +218,7 @@ const deployStage = async (stage) => {
   await releaseWorkers({
     queues: PAUSED_FAMILIES.map((family) => outputs.queues[family]),
     sendQueue: outputs.queues.smtp,
+    changeQueue: outputs.queues.mutation,
     app: released(rendered, WRANGLER_DEPLOY_CONFIG),
     sync: released(sync, SYNC_WRANGLER_DEPLOY_CONFIG),
     jobs: released(jobs, JOBS_WRANGLER_DEPLOY_CONFIG),
