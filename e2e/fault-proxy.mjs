@@ -5,7 +5,6 @@
 //   GET  /state           live connections, bytes relayed to the client, cuts,
 //                         the byte count the last cut landed at, and how many
 //                         SMTP messages the client finished sending
-//   POST /cut             destroy every live connection now
 //   POST /arm?bytes=N     destroy every live connection once N more bytes have
 //                         reached the client, so a cut lands inside a transfer
 //   POST /arm?after=data  let the client's next SMTP end of data (CRLF.CRLF)
@@ -41,7 +40,6 @@ const release = () => {
 };
 
 const cutAll = () => {
-  const count = live.size;
   for (const pair of live) {
     pair.client.destroy();
     pair.upstream.destroy();
@@ -51,7 +49,6 @@ const cutAll = () => {
   state.lastCutAt = state.bytesToClient;
   state.armedAt = undefined;
   state.armedAfterData = false;
-  return count;
 };
 
 createServer((client) => {
@@ -110,9 +107,6 @@ createHttpServer((request, response) => {
     response.end(JSON.stringify(body));
   };
   if (request.method === "GET" && url.pathname === "/state") return reply(200, report());
-  if (request.method === "POST" && url.pathname === "/cut") {
-    return reply(200, { cut: cutAll(), ...report() });
-  }
   if (request.method === "POST" && url.pathname === "/arm") {
     if (url.searchParams.get("after") === "data") {
       state.armedAfterData = true;

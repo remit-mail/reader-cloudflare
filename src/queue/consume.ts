@@ -1,6 +1,9 @@
+import type { MailEnv } from "../env";
 import { errorKindOf, messageOf } from "../error-kind";
 import { type ConsumeReport, log, logQueueConsume, noMailCalls, withLogContext } from "../log";
+import { bindingFor } from "./producer";
 import {
+  OTHER_RELEASE_DELAY_SECONDS,
   parseEnvelope,
   type QueuedEvent,
   type QueueEnvelope,
@@ -58,6 +61,7 @@ export const deliverOnce = <Event extends ReaderEvent>(
 
 const consumeMessage = async (
   message: Message<unknown>,
+  env: MailEnv,
   family: QueueFamily,
   deliver: Deliver,
 ): Promise<void> => {
@@ -79,14 +83,26 @@ const consumeMessage = async (
     return;
   }
   const report = await deliverOnce(family, parsed.envelope, message.attempts, deliver);
-  if (report.outcome === "Acked") message.ack();
-  else message.retry(retryOptionsOf(family, message.attempts, report.errorKind));
+  if (report.outcome === "Acked") return message.ack();
+  if (report.errorKind !== "otherRelease") {
+    return message.retry(retryOptionsOf(family, message.attempts));
+  }
+  const delaySeconds = OTHER_RELEASE_DELAY_SECONDS;
+  // It was cut off before, or refused after its first question to the mail rows. So it may have
+  // done something, and its next delivery only ends the change.
+  if (message.attempts > 1 || (report.outcome === "Retried" && report.mailCalls > 1)) {
+    return message.retry({ delaySeconds });
+  }
+  // This job did nothing yet, so it goes out as a new message, whose delivery is a first one.
+  await bindingFor(env, family).send(parsed.envelope, { delaySeconds });
+  message.ack();
 };
 
 export const consumeBatch = async (
   { messages }: MessageBatch<unknown>,
+  env: MailEnv,
   family: QueueFamily,
   deliver: Deliver,
 ): Promise<void> => {
-  for (const message of messages) await consumeMessage(message, family, deliver);
+  for (const message of messages) await consumeMessage(message, env, family, deliver);
 };

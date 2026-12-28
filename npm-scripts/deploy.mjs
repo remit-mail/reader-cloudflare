@@ -200,7 +200,6 @@ const deployStage = async (stage) => {
     `rendered ${LOGIN_WRANGLER_DEPLOY_CONFIG} for ${login.name} on ${outputs.login_hostname}`,
   );
 
-  exitOnFailure(migrate(WRANGLER_DEPLOY_CONFIG, outputs.d1_database_name));
   exitOnFailure(migrate(LOGIN_WRANGLER_DEPLOY_CONFIG, outputs.login_d1_database_name));
   exitOnFailure(upsertOAuthClient(outputs));
   exitOnFailure(wrangler(["deploy", "--config", LOGIN_WRANGLER_DEPLOY_CONFIG]));
@@ -215,6 +214,13 @@ const deployStage = async (stage) => {
     config: path,
     consumes: queues.consumers.map(({ queue }) => queue),
   });
+  const migrateApp = () =>
+    throwOnFailure("db:migrate", migrate(WRANGLER_DEPLOY_CONFIG, outputs.d1_database_name));
+  // The sync Worker binds a class of the app Worker, which a new server doesn't have yet.
+  if (!(await workerExists(sync.name))) {
+    migrateApp();
+    exitOnFailure(wrangler(["deploy", "--config", WRANGLER_DEPLOY_CONFIG]));
+  }
   await releaseWorkers({
     queues: PAUSED_FAMILIES.map((family) => outputs.queues[family]),
     sendQueue: outputs.queues.smtp,
@@ -225,6 +231,7 @@ const deployStage = async (stage) => {
     output: wranglerOutput,
     queueState,
     wait,
+    migrate: migrateApp,
     awaitRelease: () => throwOnFailure("await:release", npmRun("await:release", agent)),
     sameContract: () => sameContract(agent),
   });

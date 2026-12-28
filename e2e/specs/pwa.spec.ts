@@ -26,6 +26,7 @@ const ACCOUNT = {
   createdAt: 0,
   updatedAt: 0,
   folderAppointments: [],
+  composeLanguages: ["en", "nl"],
 };
 
 // Signs the page in with one empty mail account. Ancillary API requests still
@@ -103,10 +104,12 @@ test("the Worker sends the shell CSP on app routes and keeps other misses 404", 
     ["/api", navigate],
     ["/content", navigate],
     ["/assets/nope", {}],
+    ["/spellcheck/nope/dictionaries/en/index.dic", {}],
   ] as const) {
     const response = await request.get(path, { headers });
     expect(response.status(), path).toBe(404);
     expect(response.headers()["content-type"] ?? "", path).not.toContain("text/html");
+    expect(response.headers()["cache-control"], path).toBeUndefined();
   }
 });
 
@@ -123,6 +126,50 @@ test("an offline SW navigation keeps the shell CSP and starts the app", async ({
   expect(response?.fromServiceWorker()).toBe(true);
   expect(response?.headers()["content-security-policy"]).toBe(csp);
   await expect(page.locator("#root > *").first()).toBeAttached();
+  expect(consoleMessages.filter((message) => message.includes("Content Security Policy"))).toEqual(
+    [],
+  );
+});
+
+// The editor paints its marks as highlights, so no element carries them.
+const markedWords = (page: Page) =>
+  page.evaluate(() =>
+    [...(CSS.highlights.get("spell-error") ?? [])].map((range) => (range as Range).toString()),
+  );
+
+test("the composer marks misspelled words, and loads a dictionary only then", async ({
+  context,
+  page,
+}) => {
+  const dictionaries: string[] = [];
+  context.on("request", (request) => {
+    const [, tag] = /\/dictionaries\/(.+)\/index\.dic$/.exec(request.url()) ?? [];
+    if (tag) dictionaries.push(tag);
+  });
+  await signedIn(page);
+  await page.goto("/mail/inbox");
+  const compose = page.getByRole("button", { name: "Compose", exact: true }).first();
+  await expect(compose).toBeVisible();
+  expect(dictionaries).toEqual([]);
+
+  await compose.click();
+  await page.getByTestId("compose-body").click();
+  await page.keyboard.type("The meetingg on Thursday goes ahead as we planned it last week.");
+  await expect.poll(() => markedWords(page), { timeout: 30_000 }).toEqual(["meetingg"]);
+  expect(new Set(dictionaries)).toEqual(new Set(["en"]));
+
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("De vergaderingg van donderdag gaat door zoals we hadden afgesproken.");
+  await expect.poll(() => markedWords(page), { timeout: 30_000 }).toEqual(["vergaderingg"]);
+
+  expect(
+    await page.evaluate(async () => {
+      const cached = await Promise.all(
+        (await caches.keys()).map(async (name) => (await caches.open(name)).keys()),
+      );
+      return cached.flat().filter(({ url }) => url.includes("/spellcheck/")).length;
+    }),
+  ).toBe(0);
   expect(consoleMessages.filter((message) => message.includes("Content Security Policy"))).toEqual(
     [],
   );
@@ -189,8 +236,12 @@ const loginSignOut = async (page: Page) => {
   return page.waitForRequest(url);
 };
 
+// The app first asks with a GET whether the Worker is there.
 const signOutResponse = (page: Page) =>
-  page.waitForResponse((response) => new URL(response.url()).pathname === "/signout");
+  page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/signout" && response.request().method() === "POST",
+  );
 
 const expectSignedOut = async (response: Response) => {
   expect(response.status()).toBe(303);

@@ -41,11 +41,6 @@ export const clientDeps = (
 
 export const mailQueues = (env: MailEnv, tenantId: string) => ({
   sync: queueProducer<"Fifo", EventOn<"sync">>("Fifo", env, tenantId),
-  messageManagement: queueProducer<"Standard", EventOn<"messageManagement">>(
-    "Standard",
-    env,
-    tenantId,
-  ),
   calendar: queueProducer<"Standard", EventOn<"calendar">>("Standard", env, tenantId),
 });
 
@@ -68,5 +63,5 @@ export const syncClient = (
 ): RemitClient<ImapWorkerQueueName> => {
   const core = createRemitCore(deps);
   const sync = composeSyncServices(core, queues);
-  return { ...core, ...sync, ...composeReadPathServices(core, queues, sync), queues };
+  return { ...core, ...sync, ...composeReadPathServices(core, sync), queues };
 };

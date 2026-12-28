@@ -30,7 +30,6 @@ export {
 } from "@remit/drizzle-sqlite-schema";
 export {
   deadLetters,
-  signInClients,
   tenantAccountConfigs,
   tenantEmails,
   tenantKeys,

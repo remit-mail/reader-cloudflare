@@ -38,6 +38,9 @@ import m0036 from "./20261226195735_outbox_claimed_at/migration.sql";
 import m0037 from "./20261226203757_outbox_may_have_arrived_at/migration.sql";
 import m0038 from "./20261227014533_outbox_by_account_status/migration.sql";
 import m0039 from "./20261227090032_read_every_folder_once/migration.sql";
+import m0040 from "./20261228021224_mail_stands_where_the_server_has_it/migration.sql";
+import m0041 from "./20261228072513_drop_what_nobody_uses/migration.sql";
+import m0042 from "./20261228104557_end_changes_that_wait/migration.sql";
 
 export default {
   migrations: {
@@ -81,5 +84,8 @@ export default {
     "20261226203757_outbox_may_have_arrived_at": m0037,
     "20261227014533_outbox_by_account_status": m0038,
     "20261227090032_read_every_folder_once": m0039,
+    "20261228021224_mail_stands_where_the_server_has_it": m0040,
+    "20261228072513_drop_what_nobody_uses": m0041,
+    "20261228104557_end_changes_that_wait": m0042,
   },
 };

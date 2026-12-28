@@ -449,7 +449,7 @@ export default {
     const role = roleOfQueue(batch.queue);
     if (role.kind === "consumed" && (role.family === "smtp" || role.family === "fanout")) {
       const { family } = role;
-      await consumeBatch(batch, family, (envelope, attempt) =>
+      await consumeBatch(batch, env, family, (envelope, attempt) =>
         tenantMail(env, envelope.tenantId).consume(family, envelope, attempt),
       );
       return;

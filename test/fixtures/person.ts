@@ -83,6 +83,7 @@ export const personWith = async (
     tenantId,
     accountConfigId,
     jobs,
+    queues,
     jobsEnv,
     /** The arguments of each `message.retry` a delivery ended with. */
     retries,

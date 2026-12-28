@@ -2,12 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { mailContract } from "../../src/commit";
-import {
-  envelopeOf,
-  type JobFamily,
-  type ReaderEvent,
-  retryOptionsOf,
-} from "../../src/queue/routing";
+import { envelopeOf, type JobFamily, type ReaderEvent } from "../../src/queue/routing";
 import { nearTenantSync, tenantSync } from "../../src/stubs";
 
 // Each event is on a queue that does not serve it, so a delivery that is let in
@@ -28,7 +23,6 @@ it.each<JobFamily>(["sync", "body", "mutation"])(
     );
 
     expect(report).toMatchObject({ outcome: "Retried", errorKind: "otherRelease" });
-    expect(retryOptionsOf(family, 1, "otherRelease")).toEqual({ delaySeconds: 300 });
   },
 );
 

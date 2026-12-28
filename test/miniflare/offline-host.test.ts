@@ -274,6 +274,7 @@ describe("offline host contract", () => {
       expect(refused.status).toBe(403);
       expect(refused.headers.has("Clear-Site-Data")).toBe(false);
       expect(refused.headers.has("Location")).toBe(false);
+      expect(refused.headers.has("Set-Cookie")).toBe(false);
     }
     const descendant = await get("/signout/x", env, undefined, {
       method: "POST",

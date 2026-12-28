@@ -1,7 +1,14 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type BrowserContext, chromium, expect, type Page, test } from "@playwright/test";
+import {
+  type BrowserContext,
+  chromium,
+  expect,
+  type Page,
+  type Request,
+  test,
+} from "@playwright/test";
 import { waitFor } from "../.reader/packages/e2e/src/api.js";
 import { appendRawMessage } from "../.reader/packages/e2e/src/imap.js";
 import { baseUrl, connectImapAccount, type ImapAccount, mintIdentity, tenantJson } from "./tenant";
@@ -84,10 +91,17 @@ const openObserver = async (context: BrowserContext) => {
   return observer;
 };
 
-// Keeps the sign-out hop local and answers once the page asks for it.
-const signOutRequest = async (page: Page) => {
-  await page.context().route("**/signout", (route) => route.abort());
-  await page.waitForRequest((request) => new URL(request.url()).pathname === "/signout");
+const isSignOut = (request: Request, method: string) =>
+  new URL(request.url()).pathname === "/signout" && request.method() === method;
+
+// Loses the form on its way and answers once the page posts it.
+const signOutPost = async (page: Page) => {
+  await page
+    .context()
+    .route("**/signout", (route) =>
+      isSignOut(route.request(), "POST") ? route.abort() : route.continue(),
+    );
+  await page.waitForRequest((request) => isSignOut(request, "POST"));
 };
 
 const wiped = async (page: Page) => {
@@ -435,25 +449,49 @@ test("a different server partition wipes the previous tenant before it signs out
   const other = await tenantJson(otherIdentity)<{ partitionKey: string }>("GET", "/session");
   expect(other.partitionKey).not.toBe(partitionKey);
   await context.setExtraHTTPHeaders({ "x-dev-identity": otherIdentity });
-  const signedOut = signOutRequest(page);
+  const signedOut = signOutPost(page);
   await context.setOffline(false);
   await signedOut;
   await wiped(observer);
 });
 
-test("offline logout purges downloads before the sign-out navigation", async ({
+test("a sign-out without a connection keeps the person signed in and says so", async ({
   context,
   page,
 }) => {
   await downloaded(page);
-  const observer = await openObserver(context);
   await page.goto("/mail/inbox");
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await context.setOffline(true);
-  const signedOut = signOutRequest(page);
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-  await signedOut;
-  await wiped(observer);
+  await expect(page.getByText("You are still signed in.")).toBeVisible();
+  expect((await stored(page)).records).not.toEqual([]);
+
+  await context.setOffline(false);
+  expect((await context.request.get("/api/session")).status()).toBe(200);
+});
+
+test("a sign-out that an earlier release left in the browser is asked for once", async ({
+  context,
+  page,
+}) => {
+  await context.addCookies([{ name: "remit-signing-out", value: "true", url: baseUrl() }]);
+  const posts: string[] = [];
+  context.on("request", (request) => {
+    if (isSignOut(request, "POST")) posts.push(request.url());
+  });
+
+  await page.goto("/mail/inbox", { waitUntil: "commit" });
+  // The login Worker ends its session and hands on to Access.
+  await page.waitForURL("**/cdn-cgi/access/logout?**");
+  expect((await context.cookies()).map(({ name }) => name)).not.toContain("remit-signing-out");
+
+  // Signed in again, the person stays signed in.
+  await page.goto("/mail/inbox");
+  // The browser is empty, so the app asks this once more.
+  await page.getByRole("button", { name: "No", exact: true }).click();
+  await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
+  expect(posts).toHaveLength(1);
 });
 
 // Under `redirect: "manual"` the redirect of the edge is opaque, never a 200 page.

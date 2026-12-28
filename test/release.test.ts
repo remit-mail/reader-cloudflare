@@ -43,6 +43,7 @@ const account = (consumers: Record<string, string> = {}) => {
   let endsIn = 0;
   let stopAt = Number.POSITIVE_INFINITY;
   let sameContract = false;
+  let refusal: string | undefined;
   const step = (name: string) => {
     if (log.length === stopAt) throw new Error(`stopped at ${name}`);
     log.push(name);
@@ -121,6 +122,10 @@ const account = (consumers: Record<string, string> = {}) => {
         backlog: queue === sendQueue ? underWay + waiting : 0,
       }),
       wait: async (ms: number) => pass(ms),
+      migrate: () => {
+        step("migrate");
+        if (refusal) throw new Error(refusal);
+      },
       awaitRelease: () => step("await the release"),
       sameContract: async () => sameContract,
     });
@@ -138,6 +143,9 @@ const account = (consumers: Record<string, string> = {}) => {
     },
     keepContract: () => {
       sameContract = true;
+    },
+    refuseMigration: (reason?: string) => {
+      refusal = reason;
     },
     stop: (at: number) => {
       stopAt = at;
@@ -162,12 +170,13 @@ for (const from of ["app", consumer]) {
     assert.deepEqual(cloudflare.log, [
       `queues pause-delivery ${sendQueue}`,
       ...[sendQueue, ...others].map((queue) => `queues pause-delivery ${queue}`),
+      "migrate",
       ...mailJobQueues
         .filter(() => from !== consumer)
         .map((queue) => `queues consumer worker remove ${queue} ${from}`),
-      "deploy app.jsonc",
       "deploy sync.jsonc",
       "deploy jobs.jsonc",
+      "deploy app.jsonc",
       "await the release",
       ...[...others, sendQueue].map((queue) => `queues resume-delivery ${queue}`),
     ]);
@@ -195,6 +204,34 @@ for (const from of ["app", consumer]) {
       [`queues pause-delivery ${sendQueue}`, `queues resume-delivery ${sendQueue}`],
     );
     assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(from) });
+  });
+
+  test(`from ${from}: a refused migration starts the queues again, each with its consumer`, async () => {
+    const cloudflare = account(heldBy(from));
+    cloudflare.refuseMigration("no such column");
+    await assert.rejects(() => cloudflare.release(to), /STOPPED AT THE APP DATABASE/);
+    assert.ok(cloudflare.log.includes("queues pause-delivery app-body"));
+    assert.ok(!cloudflare.log.some((step) => step.startsWith("deploy")));
+    assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(from) });
+
+    cloudflare.refuseMigration();
+    await cloudflare.release(to);
+    assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) });
+  });
+
+  test(`from ${from}: a refused migration leaves the queues of a half-done deploy paused`, async (t) => {
+    const said = t.mock.method(console, "error", () => undefined);
+    const whole = account(heldBy(from));
+    await whole.release(to);
+    const cloudflare = account(heldBy(from));
+    cloudflare.stop(whole.log.indexOf("deploy jobs.jsonc"));
+    await assert.rejects(() => cloudflare.release(to), /stopped at deploy jobs/);
+
+    cloudflare.stop(Number.POSITIVE_INFINITY);
+    cloudflare.refuseMigration("no such column");
+    await assert.rejects(() => cloudflare.release(to), /no such column/);
+    assert.match(String(said.mock.calls.at(-1)?.arguments[0]), /MAIL MAY STAND STILL/);
+    assert.deepEqual(cloudflare.state().paused.sort(), [...queues].sort());
   });
 
   test(`from ${from}: a second deploy finishes one that stopped at any step`, async (t) => {
@@ -234,21 +271,26 @@ test("the same contract pauses nothing, also while a send is under way", async (
   cloudflare.keepContract();
   cloudflare.send(Number.POSITIVE_INFINITY);
   await cloudflare.release("SyncWorker");
-  assert.deepEqual(cloudflare.log, ["deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"]);
+  assert.deepEqual(cloudflare.log, [
+    "migrate",
+    "deploy sync.jsonc",
+    "deploy jobs.jsonc",
+    "deploy app.jsonc",
+  ]);
 });
 
 test("the same contract: a stop leaves the queues running, and the next release finishes", async () => {
-  for (const at of [0, 1, 2]) {
+  for (const at of [0, 1, 2, 3]) {
     const cloudflare = account(heldBy("app-sync"));
     cloudflare.keepContract();
     cloudflare.stop(at);
-    await assert.rejects(() => cloudflare.release("SyncWorker"), /^Error: stopped at/);
+    await assert.rejects(() => cloudflare.release("SyncWorker"), /stopped at/i);
     assert.deepEqual(cloudflare.state().paused, [], `at ${at}`);
     cloudflare.stop(Number.POSITIVE_INFINITY);
     await cloudflare.release("SyncWorker");
     assert.deepEqual(
       cloudflare.log,
-      ["deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"],
+      ["migrate", "deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"],
       `at ${at}`,
     );
   }
@@ -261,6 +303,7 @@ const fanoutMoves = [
     consumer: "app-jobs",
     jobsQueues: ["fanout"],
     order: [
+      "migrate",
       "deploy sync.jsonc",
       `queues consumer worker remove ${fanout} app`,
       "deploy jobs.jsonc",
@@ -273,6 +316,7 @@ const fanoutMoves = [
     consumer: "app",
     jobsQueues: [],
     order: [
+      "migrate",
       "deploy sync.jsonc",
       "deploy jobs.jsonc",
       `queues consumer worker remove ${fanout} app-jobs`,
@@ -289,7 +333,7 @@ for (const { to, from, consumer, jobsQueues, order } of fanoutMoves) {
       cloudflare.keepContract();
       if (at < order.length) {
         cloudflare.stop(at);
-        await assert.rejects(() => cloudflare.release("SyncWorker", jobsQueues), /stopped at/);
+        await assert.rejects(() => cloudflare.release("SyncWorker", jobsQueues), /stopped at/i);
         const { paused, consumers } = cloudflare.state();
         assert.deepEqual(paused, [], `at ${at}`);
         const { [fanout]: _moving, ...running } = heldBy("app-sync");

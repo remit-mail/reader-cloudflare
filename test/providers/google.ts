@@ -121,7 +121,11 @@ export const madeUpGoogle = (eventsPerPage = 250) => {
           : { nextSyncToken: String(revision) }),
       });
     }
-    const stored = eventsOf(person).get(rest[1] ?? "");
+    const id = rest[1] ?? "";
+    const stored = eventsOf(person).get(id);
+    if (stored && request.method === "PATCH") {
+      return json(put(person, id, { ...stored.event, ...(await request.json<object>()) }));
+    }
     return stored ? json(stored.event) : json({ error: { errors: [{ reason: "notFound" }] } }, 404);
   };
 
