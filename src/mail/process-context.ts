@@ -38,11 +38,9 @@ const config: ImapWorkerConfig = {
   ...defaultImapWorkerConfig,
   attempts: {
     body: attemptsOn("body"),
-    placementMove: mutationAttempts,
     flagPush: mutationAttempts,
     appendSent: mutationAttempts,
-    messageMove: mutationAttempts,
-    messageDelete: mutationAttempts,
+    mailChange: mutationAttempts,
   },
   bodyBatchSize: BODY_BATCH_SIZE,
   bodyProcessConcurrency: BODY_PROCESS_CONCURRENCY,

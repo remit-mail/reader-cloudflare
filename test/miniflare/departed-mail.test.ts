@@ -1,8 +1,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import type { MessageItem } from "@remit/data-ports";
-import { PATHLESS_MUTATION_EVENT_SCHEMA_VERSION } from "@remit/data-ports/mutation-events";
-import { MessageMutation, MessageStatus } from "@remit/domain-enums";
 import type { ProcessContext } from "@remit/imap-worker/process";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { expect, it } from "vitest";
@@ -166,31 +164,6 @@ it.each(["leaves a mail out", "breaks"])("removes nothing on a list that %s", as
   expect(await rows()).toEqual(before);
 });
 
-it("ends the jobs that the release before left on a queue, and writes nothing", async () => {
-  const { accountId, accountConfigId, inbox, departed, folderJob, run, rows, queued } =
-    await personWithDepartedMail("departed-old-jobs");
-  const before = await rows();
-  const search = {
-    type: "PLACEMENT_MOVE_PUSH",
-    accountId,
-    accountConfigId,
-    messageId: departed.messageId,
-    departedFrom: inbox,
-  };
-  const soughtBefore = before.map(({ messageId, uid }) => ({ messageId, uid }));
-
-  for (const job of [search, { ...search, soughtBefore, isMoreLeft: true }])
-    for (const attempt of [1, 2])
-      expect(await run(job as Job, attempt)).toMatchObject({ outcome: "Acked" });
-  expect(queued).toEqual([]);
-  // An old second look names no missed mail, so this round is the first to miss any.
-  expect(await run({ ...folderJob, isSecondLook: true } as Job)).toMatchObject({
-    outcome: "Acked",
-  });
-
-  expect(await rows()).toEqual(before);
-});
-
 it("keeps the rows of a folder that has new numbers, and then follows it", async () => {
   const { server, folderJob, run, drain, rows, queued } =
     await personWithDepartedMail("new-numbers");
@@ -206,47 +179,18 @@ it("keeps the rows of a folder that has new numbers, and then follows it", async
 });
 
 it("lets a mail go that a person deleted and that is gone", async () => {
-  const { accountId, accountConfigId, inbox, trash, departed, run, drain, rows, rowsIn, inObject } =
+  const { accountId, inbox, trash, departed, run, drain, rows, rowsIn, inObject } =
     await personWithDepartedMail("departed-asked");
   const { messageId } = departed;
-  await inObject(({ mail }) =>
-    mail.message.transitionPlacement(
-      messageId,
-      { uid: 1 },
-      {
-        mailboxId: trash,
-        status: MessageStatus.moving,
-        originalMailboxId: inbox,
-        originalUid: 1,
-      },
-    ),
-  );
-  const move = {
-    type: "MESSAGE_DELETE",
-    schemaVersion: PATHLESS_MUTATION_EVENT_SCHEMA_VERSION,
-    accountId,
-    messageId,
-    mailboxId: inbox,
-    destinationMailboxId: trash,
-    uid: 1,
-    uidValidity: 7,
-    operation: "move_to_trash",
-  } as unknown as Job;
+  expect(await inObject(({ mail }) => mail.message.listIn(messageId, inbox, trash))).toBe(true);
 
-  expect(await run(move)).toMatchObject({ outcome: "Acked" });
-  expect((await rows()).find((row) => row.messageId === messageId)).toMatchObject({
-    status: MessageStatus.active,
-    abandonedMutation: MessageMutation.delete,
+  expect(await run({ type: "MOVE_MAIL", accountId, messageId })).toMatchObject({
+    outcome: "Acked",
   });
   await drain();
 
   expect(uidsOf(await rows())).toEqual([3]);
   expect(await rowsIn(trash)).toEqual([]);
-  // The app reads the list again.
-  const settings = await inObject(({ mail }) =>
-    mail.accountSetting.listByAccountConfig(accountConfigId),
-  );
-  expect(settings).toMatchObject([{ name: `LastChangeUndoneAt#${accountId}` }]);
 });
 
 it("removes a folder that another program deleted, with its mail", async () => {

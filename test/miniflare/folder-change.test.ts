@@ -34,10 +34,11 @@ const personWhoDeletes = async (tenantId: string) => {
       inObject(async ({ mail }, { storage }) => {
         const to = await folderIn(mail, accountId, "Keep");
         storage.sql.exec(
-          "UPDATE message SET status = 'moving', sync_status = 'pending', original_mailbox_id = mailbox_id, original_uid = uid, mailbox_id = ? WHERE uid = ?",
+          "UPDATE thread_message SET mailbox_id = ? WHERE message_id = (SELECT message_id FROM message WHERE uid = ?)",
           to,
           uid,
         );
+        storage.sql.exec("UPDATE message SET status = 'moving' WHERE uid = ?", uid);
       }),
     /** The state of the folder, and the mail that Remit lists in it. */
     folder: () =>

@@ -321,7 +321,7 @@ it("starts no job of a calendar in a scheduler tick", async () => {
 
   const object = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
   expect(await object.schedulerTick(tenantId, Date.now(), "tick")).toMatchObject({
-    redriveFailed: 0,
+    lostChangesFailed: 0,
   });
 
   expect(person.started).toEqual([]);

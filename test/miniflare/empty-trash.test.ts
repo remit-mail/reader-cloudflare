@@ -34,7 +34,7 @@ it("refuses to empty Trash when it holds other mail than the person was asked ab
     const response = await api("POST", `/accounts/${accountId}/trash/empty?${query}`);
     return { status: response.status, body: await response.json() };
   };
-  const erases = () => jobs.flatMap(({ event }) => (event.type === "EMPTY_TRASH" ? [event] : []));
+  const erases = () => jobs.flatMap(({ event }) => (event.type === "ERASE_MAIL" ? [event] : []));
 
   await receive("first");
   await receive("second");
@@ -51,6 +51,5 @@ it("refuses to empty Trash when it holds other mail than the person was asked ab
   const askedAgain = await ask();
   expect(askedAgain.messageCount).toBe(3);
   expect(await press(askedAgain.confirmation)).toEqual({ status: 200, body: { deletedCount: 3 } });
-  // Version 4 erases what this press marked, and no mail that comes after it.
-  expect(erases()).toMatchObject([{ accountId, schemaVersion: 4 }]);
+  expect(erases()).toMatchObject([{ accountId, mailboxId: trashId, uidValidity: 7 }]);
 });
