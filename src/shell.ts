@@ -47,6 +47,9 @@ export const serveShell = async (
     isAppNavigation(new URL(url.pathname, url.origin), navigationDenylist)
       ? await env.ASSETS.fetch(new Request(new URL("/", url), request))
       : found;
+  // packages/web/_headers goes on a miss too. During a release a new page can ask the
+  // old version for its dictionary, and may not keep that 404 for a year.
+  if (asset.status === 404) return new Response(null, { status: 404 });
   if (!asset.headers.get("Content-Type")?.startsWith("text/html")) return asset;
   const response = new Response(asset.body, asset);
   response.headers.set("Content-Security-Policy", shellCsp(url.origin, env.LOGIN_ORIGIN));
