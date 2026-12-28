@@ -4,6 +4,7 @@ import {
   identityOf,
   isOperator,
   isSigningOut,
+  SIGNING_OUT_REMOVED,
   type Tenant,
   type VerifiedIdentity,
   verifyAccessIdentity,
@@ -321,6 +322,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
         location: `${env.LOGIN_ORIGIN}/sign-out`,
         // Keep the login cookie so the login Worker can revoke the session.
         "clear-site-data": '"cache", "storage"',
+        "set-cookie": SIGNING_OUT_REMOVED,
         "cache-control": "no-store",
       },
     });
