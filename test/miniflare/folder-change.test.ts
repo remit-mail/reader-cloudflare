@@ -29,6 +29,16 @@ const personWhoDeletes = async (tenantId: string) => {
     job: jobOf("MAILBOX_DELETE"),
     deliver,
     server,
+    /** Has this mail wait for a move to another folder. */
+    leave: (uid: number) =>
+      inObject(async ({ mail }, { storage }) => {
+        const to = await folderIn(mail, accountId, "Keep");
+        storage.sql.exec(
+          "UPDATE message SET status = 'moving', sync_status = 'pending', original_mailbox_id = mailbox_id, original_uid = uid, mailbox_id = ? WHERE uid = ?",
+          to,
+          uid,
+        );
+      }),
     /** The state of the folder, and the mail that Remit lists in it. */
     folder: () =>
       inObject(async ({ mail }) => ({
@@ -60,6 +70,19 @@ it("takes no mail for a delete that the release before left on the queue", async
 
   expect(server.uids("Plans")).toEqual([1, 2, 3]);
   expect(await folder()).toEqual({ state: "failed", uids: [1, 2] });
+});
+
+it("takes no mail for a delete of the release before while mail is on its way out", async () => {
+  const { job, deliver, server, folder, leave } = await personWhoDeletes(
+    "folder-delete-on-its-way",
+  );
+  await leave(1);
+
+  const old = { ...job.event, path: "Plans", requireEmpty: true } as QueueEnvelope["event"];
+  expect(await deliver({ ...job, event: old })).toBe("Acked");
+
+  expect(server.uids("Plans")).toEqual([1, 2, 3]);
+  expect((await folder()).state).toBe("failed");
 });
 
 it("makes and renames the folders of jobs that the release before queued", async () => {
