@@ -166,7 +166,7 @@ it("sends a change while a first read runs and the provider of somebody else han
   expect(await person.openChanges()).toEqual([]);
 });
 
-it("answers 500 to a change whose job can't start, keeps it, and sends it once when it is made again", async () => {
+it("answers 500 to a change whose job can't start, and sends it when it is made again", async () => {
   const google = madeUpGoogle();
   const person = await signedIn("no-job@remit.test");
   const event = newEvent(await person.read());
@@ -200,7 +200,8 @@ it("tries a change three times, stops each try after 15 minutes, and then puts i
   });
   onTestFinished(() => short.mockRestore());
   google.slow.by = async ({ what }) => {
-    if (what !== "POST events") return;
+    // Only the first try sends the event. The others look whether it arrived.
+    if (what !== (tries === 0 ? "POST events" : `GET events/${event.eventId}`)) return;
     const beat = `try ${++tries}`;
     for (;;) {
       beats.push(beat);
@@ -217,6 +218,7 @@ it("tries a change three times, stops each try after 15 minutes, and then puts i
   // A try that went on would beat again, beside the next one or after the last.
   expect(beats.length).toBe(last);
   expect(beats.filter((beat, at) => beat !== beats[at - 1])).toEqual(["try 1", "try 2", "try 3"]);
+  expect(google.calls.filter(({ what }) => what === "POST events")).toHaveLength(1);
   await soon(() =>
     expect(logged("PUSH_CALENDAR_CHANGE")).toEqual([
       ["queue.consume", 1, "Unreachable"],
