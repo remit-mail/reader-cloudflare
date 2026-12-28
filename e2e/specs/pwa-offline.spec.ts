@@ -488,7 +488,8 @@ test("a sign-out that an earlier release left in the browser is asked for once",
 
   // Signed in again, the person stays signed in.
   await page.goto("/mail/inbox");
-  await shellReady(page);
+  // The browser is empty, so the app asks this once more.
+  await page.getByRole("button", { name: "No", exact: true }).click();
   await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
   expect(posts).toHaveLength(1);
 });
