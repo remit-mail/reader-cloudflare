@@ -3,13 +3,15 @@ import type { ProcessContext } from "@remit/imap-worker/process";
 import {
   buildAttachmentSweep,
   createEmitEvent,
-  DEFAULT_OFFLINE_INTERVAL_MS,
   redriveStrandedPlacements,
   runSchedulerTick,
   type SchedulerTickResult,
 } from "@remit/imap-worker/scheduler-tick";
 
 export const TICK_INTERVAL_MS = 5 * 60 * 1000;
+
+/** How long after its last sync an account is due again while no app is open. */
+const SYNC_INTERVAL_MS = 15 * 60 * 1000;
 
 export const schedulerTick = (
   client: RemitClient,
@@ -34,7 +36,7 @@ export const schedulerTick = (
     },
     queue: context.queues.mailboxes,
     log: context.log,
-    offlineIntervalMs: DEFAULT_OFFLINE_INTERVAL_MS,
+    offlineIntervalMs: SYNC_INTERVAL_MS,
     tickIntervalMs: TICK_INTERVAL_MS,
     now,
     ...(!keepsDraftFiles && { sweepAttachments: buildAttachmentSweep(client, context.log) }),
