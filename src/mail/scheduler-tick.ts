@@ -28,6 +28,7 @@ export const schedulerTick = (
         cursor: null,
       }),
     },
+    mailboxService: client.mailbox,
     queue: context.queues.mailboxes,
     log: context.log,
     offlineIntervalMs: SYNC_INTERVAL_MS,
