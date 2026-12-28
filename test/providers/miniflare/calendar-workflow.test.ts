@@ -166,7 +166,7 @@ it("sends a change while a first read runs and the provider of somebody else han
   expect(await person.openChanges()).toEqual([]);
 });
 
-it("answers 500 to a change whose job can't start, and takes the same change again", async () => {
+it("answers 500 to a change whose job can't start, keeps it, and sends it once when it is made again", async () => {
   const google = madeUpGoogle();
   const person = await signedIn("no-job@remit.test");
   const event = newEvent(await person.read());
@@ -174,7 +174,7 @@ it("answers 500 to a change whose job can't start, and takes the same change aga
 
   expect((await person.api("POST", "/calendar-events", event)).status).toBe(500);
   expect(consoleSpies.flatMap((spy) => spy.mock.calls).join()).toContain("Too Many Requests");
-  expect(await person.summaries()).toEqual([]);
+  expect(await person.summaries()).toEqual(["Made in Remit"]);
 
   await person.recordJobs();
   expect((await person.api("POST", "/calendar-events", event)).status).toBe(200);
@@ -209,7 +209,7 @@ it("tries a change three times, stops each try after 15 minutes, and then puts i
   };
 
   expect((await person.api("POST", "/calendar-events", event)).status).toBe(200);
-  await soon(async () => expect(await person.openChanges()).toEqual(["Unconfirmed"]));
+  await soon(async () => expect(await person.openChanges()).toEqual(["PutBack"]));
   expect(await person.summaries()).toEqual([]);
 
   const last = beats.length;
