@@ -35,15 +35,16 @@ const pauseWhenEmpty = async (queue, { pause, resume, queueState, wait }) => {
 // the queues stand still until the new release answers, so no job starts while the Workers differ.
 // Every step can be repeated, so the next deploy finishes one that stopped.
 //
-// Two queues first run empty. A Worker that resets during a send never sends that mail again, but
+// Some queues first run empty. A Worker that resets during a send never sends that mail again, but
 // can then only say that it may have arrived. And a release can change the kinds of the jobs that
-// move and erase mail: the other release drops them, and the person has to do it again.
+// move and erase mail: the other release drops them, and the person has to do it again. So the
+// `changeQueues` run empty too, first the queue of the bulk jobs, which fill the other.
 //
 // `queues` are the queues that can stand still, and `consumes` of a Worker is what its config takes.
 export const releaseWorkers = async ({
   queues,
   sendQueue,
-  changeQueue,
+  changeQueues,
   app,
   sync,
   jobs,
@@ -97,9 +98,7 @@ export const releaseWorkers = async ({
     // The others pause after the send queue and resume before it. So when both stand still, a
     // deploy stopped after its wait: no send runs, and the Workers can be on different releases.
     const stopped = (await queueState(sendQueue)).paused && (await queueState(others[0])).paused;
-    // The changes come last: a send files its copy there, and a mail that waits to go out fits both
-    // releases.
-    for (const queue of stopped ? [] : [sendQueue, changeQueue]) {
+    for (const queue of stopped ? [] : [sendQueue, ...changeQueues]) {
       if ((await consumersOf(queue)).length > 0) {
         await pauseWhenEmpty(queue, { pause, resume, queueState, wait });
       }
@@ -111,7 +110,7 @@ export const releaseWorkers = async ({
     for (const queue of [...others, sendQueue]) await resume(queue);
   } catch (error) {
     if (error instanceof StillHoldsJobs) {
-      await resume(sendQueue);
+      for (const queue of [...changeQueues, sendQueue]) await resume(queue);
       throw error;
     }
     console.error(
