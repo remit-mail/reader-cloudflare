@@ -25,8 +25,6 @@ const sendQueue = "app-smtp";
 const others = queues.filter((queue) => queue !== sendQueue);
 const mailJobQueues = ["app-sync", "app-body", "app-mutation"];
 const fanout = "app-fanout";
-const changeQueues = [fanout, "app-mutation"];
-const runEmpty = [sendQueue, ...changeQueues];
 // Whoever has the mail jobs and the fanout jobs, the app Worker has the other two queues.
 const heldBy = (mailJobs: string, fanoutJobs = "app") => ({
   ...Object.fromEntries(mailJobQueues.map((queue) => [queue, mailJobs])),
@@ -40,9 +38,9 @@ const heldBy = (mailJobs: string, fanoutJobs = "app") => ({
 const account = (consumers: Record<string, string> = {}) => {
   const paused = new Set<string>();
   const log: string[] = [];
-  const jobs = Object.fromEntries(
-    runEmpty.map((queue) => [queue, { underWay: 0, waiting: 0, endsIn: 0 }]),
-  );
+  let underWay = 0;
+  let waiting = 0;
+  let endsIn = 0;
   let stopAt = Number.POSITIVE_INFINITY;
   let sameContract = false;
   const step = (name: string) => {
@@ -50,14 +48,12 @@ const account = (consumers: Record<string, string> = {}) => {
     log.push(name);
   };
 
-  // A job under way ends on its own time, paused or not. One that waits starts and ends
+  // A send under way ends on its own time, paused or not. One that waits starts and ends
   // only while its queue runs.
   const pass = (ms: number) => {
-    for (const [queue, held] of Object.entries(jobs)) {
-      held.endsIn -= ms;
-      if (held.endsIn <= 0) held.underWay = 0;
-      if (!paused.has(queue)) held.waiting = 0;
-    }
+    endsIn -= ms;
+    if (endsIn <= 0) underWay = 0;
+    if (!paused.has(sendQueue)) waiting = 0;
   };
 
   const release = async (mailJobs: MailJobs, jobsQueues: string[] = []) => {
@@ -89,7 +85,6 @@ const account = (consumers: Record<string, string> = {}) => {
     await releaseWorkers({
       queues,
       sendQueue,
-      changeQueues,
       app: worker("app.jsonc"),
       sync: worker("sync.jsonc"),
       jobs: worker("jobs.jsonc"),
@@ -98,9 +93,7 @@ const account = (consumers: Record<string, string> = {}) => {
         const path = args.at(-1) as keyof typeof rendered;
         step([...command, ...(command[0] === "deploy" ? [path] : [])].join(" "));
         if (command[0] === "deploy") {
-          if (!sameContract)
-            for (const [queue, { underWay }] of Object.entries(jobs))
-              assert.equal(underWay, 0, `a Worker resets during a job of ${queue}`);
+          if (!sameContract) assert.equal(underWay, 0, "a Worker resets during a send");
           const { name, queues } = rendered[path];
           for (const { queue } of queues.consumers) {
             assert.ok([undefined, name].includes(consumers[queue]), `${queue} has a consumer`);
@@ -125,7 +118,7 @@ const account = (consumers: Record<string, string> = {}) => {
       },
       queueState: async (queue: string) => ({
         paused: paused.has(queue),
-        backlog: queue in jobs ? jobs[queue].underWay + jobs[queue].waiting : 0,
+        backlog: queue === sendQueue ? underWay + waiting : 0,
       }),
       wait: async (ms: number) => pass(ms),
       awaitRelease: () => step("await the release"),
@@ -136,11 +129,12 @@ const account = (consumers: Record<string, string> = {}) => {
   return {
     log,
     release,
-    start: (queue: string, ms: number) => {
-      Object.assign(jobs[queue], { underWay: 1, endsIn: ms });
+    send: (ms: number) => {
+      underWay = 1;
+      endsIn = ms;
     },
-    queueOne: (queue: string) => {
-      jobs[queue].waiting = 1;
+    queueOne: () => {
+      waiting = 1;
     },
     keepContract: () => {
       sameContract = true;
@@ -166,46 +160,42 @@ for (const from of ["app", consumer]) {
     const cloudflare = account(heldBy(from));
     await cloudflare.release(to);
     assert.deepEqual(cloudflare.log, [
-      ...[...runEmpty, sendQueue, ...others].map((queue) => `queues pause-delivery ${queue}`),
+      `queues pause-delivery ${sendQueue}`,
+      ...[sendQueue, ...others].map((queue) => `queues pause-delivery ${queue}`),
       ...mailJobQueues
         .filter(() => from !== consumer)
         .map((queue) => `queues consumer worker remove ${queue} ${from}`),
-      "deploy app.jsonc",
       "deploy sync.jsonc",
       "deploy jobs.jsonc",
+      "deploy app.jsonc",
       "await the release",
       ...[...others, sendQueue].map((queue) => `queues resume-delivery ${queue}`),
     ]);
     assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) });
   });
 
-  test(`from ${from}: the sends, moves and erases end before a Worker resets`, async (t) => {
+  test(`from ${from}: a send under way ends before a Worker resets`, async (t) => {
     t.mock.method(console, "log", () => undefined);
     const cloudflare = account(heldBy(from));
-    for (const queue of runEmpty) {
-      cloudflare.start(queue, 100_000);
-      cloudflare.queueOne(queue);
-    }
+    cloudflare.send(100_000);
+    cloudflare.queueOne();
     await cloudflare.release(to);
     assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) });
   });
 
-  for (const queue of runEmpty) {
-    test(`from ${from}: a job that hangs in ${queue} stops the deploy before it changes anything`, async (t) => {
-      t.mock.method(console, "log", () => undefined);
-      const said = t.mock.method(console, "error", () => undefined);
-      const cloudflare = account(heldBy(from));
-      cloudflare.start(queue, Number.POSITIVE_INFINITY);
-      await assert.rejects(
-        () => cloudflare.release(to),
-        new RegExp(`NOT STARTED. ${queue} still holds a job`),
-      );
-      assert.equal(said.mock.callCount(), 0);
-      const steps = new Set(cloudflare.log.map((step) => step.split(" ")[1]));
-      assert.deepEqual([...steps], ["pause-delivery", "resume-delivery"]);
-      assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(from) });
-    });
-  }
+  test(`from ${from}: a send that hangs stops the deploy before it changes anything`, async (t) => {
+    t.mock.method(console, "log", () => undefined);
+    const said = t.mock.method(console, "error", () => undefined);
+    const cloudflare = account(heldBy(from));
+    cloudflare.send(Number.POSITIVE_INFINITY);
+    await assert.rejects(() => cloudflare.release(to), /NOT STARTED. app-smtp still holds a send/);
+    assert.equal(said.mock.callCount(), 0);
+    assert.deepEqual(
+      [...new Set(cloudflare.log)],
+      [`queues pause-delivery ${sendQueue}`, `queues resume-delivery ${sendQueue}`],
+    );
+    assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(from) });
+  });
 
   test(`from ${from}: a second deploy finishes one that stopped at any step`, async (t) => {
     const said = t.mock.method(console, "error", () => undefined);
@@ -220,7 +210,7 @@ for (const from of ["app", consumer]) {
       // The queue took a mail while it stood still. The Workers can be on two releases
       // now, so it must wait for the end of the next deploy.
       const mixed = cloudflare.state().paused.length === queues.length;
-      if (mixed) cloudflare.queueOne(sendQueue);
+      if (mixed) cloudflare.queueOne();
       await cloudflare.release(to);
       assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy(consumer) }, `at ${at}`);
       const { log } = cloudflare;
@@ -252,7 +242,7 @@ test("the same contract: None takes the consumers off the mail queues", async ()
 test("the same contract pauses nothing, also while a send is under way", async () => {
   const cloudflare = account(heldBy("app-sync"));
   cloudflare.keepContract();
-  cloudflare.start(sendQueue, Number.POSITIVE_INFINITY);
+  cloudflare.send(Number.POSITIVE_INFINITY);
   await cloudflare.release("SyncWorker");
   assert.deepEqual(cloudflare.log, ["deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"]);
 });

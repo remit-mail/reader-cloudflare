@@ -215,10 +215,12 @@ const deployStage = async (stage) => {
     config: path,
     consumes: queues.consumers.map(({ queue }) => queue),
   });
+  // The sync Worker binds a class of the app Worker, which a new server doesn't have yet.
+  if (!(await workerExists(sync.name)))
+    exitOnFailure(wrangler(["deploy", "--config", WRANGLER_DEPLOY_CONFIG]));
   await releaseWorkers({
     queues: PAUSED_FAMILIES.map((family) => outputs.queues[family]),
     sendQueue: outputs.queues.smtp,
-    changeQueues: [outputs.queues.fanout, outputs.queues.mutation],
     app: released(rendered, WRANGLER_DEPLOY_CONFIG),
     sync: released(sync, SYNC_WRANGLER_DEPLOY_CONFIG),
     jobs: released(jobs, JOBS_WRANGLER_DEPLOY_CONFIG),
