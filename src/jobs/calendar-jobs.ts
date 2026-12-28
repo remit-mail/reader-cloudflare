@@ -32,12 +32,13 @@ export const runConnectedCalendarJob = (
 
 /**
  * Puts the change of a job that gave up back, also when its last try was cut off before it could.
- * It does nothing when that try did, and nothing to a newer change. A read has nothing to put back:
- * it kept its old cursor, so the next one brings the same.
+ * It does nothing when that try did. A newer edit of the event goes back too when it was made while
+ * this job was sending. A read has nothing to put back: it kept its old cursor, so the next one
+ * brings the same.
  */
 export const settleGivenUpJob = async (
   event: CalendarJobEvent,
-  { client, log }: ProcessContext,
+  { client }: ProcessContext,
 ): Promise<void> => {
-  if (event.type === "PUSH_CALENDAR_CHANGE") await putChangeBack(client, event, log);
+  if (event.type === "PUSH_CALENDAR_CHANGE") await putChangeBack(client, event);
 };
