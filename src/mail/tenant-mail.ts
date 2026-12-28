@@ -55,7 +55,7 @@ import { mailContract } from "../commit";
 import { bootstrapTenant } from "../crypto/envelope";
 import { d1Queries, openAppDb, openAppStore, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
-import { signInDeletion } from "../delete-sign-in";
+import { personCredentialDeletes } from "../db/person-credentials";
 import type { Env } from "../env";
 import { OtherReleaseError } from "../error-kind";
 import { withPartition, withTenantWork } from "../http";
@@ -202,9 +202,13 @@ export class TenantMail extends DurableObject<Env> {
     correlationId: string,
     accessLine: AccessLine,
   ): Promise<Response> {
+    const db = openAppDb(this.env.DB);
     return this.serveApi(request, identity, operator, mailTenantId, correlationId, accessLine, {
-      connectedApps: createConnectedApps(openAppDb(this.env.DB)),
-      deleteSignIn: signInDeletion(this.env),
+      connectedApps: createConnectedApps(db),
+      deleteSignIn: async ({ sub, email }) => {
+        await db.batch(personCredentialDeletes(db, sub, { disabled: true }));
+        await this.env.LOGIN_OPERATOR.deletePerson(email);
+      },
     });
   }
 
