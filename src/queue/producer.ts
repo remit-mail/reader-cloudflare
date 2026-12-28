@@ -29,6 +29,33 @@ export const bindingFor = (env: MailEnv, family: QueueFamily): Queue<QueueEnvelo
   }
 };
 
+/** The same bindings, which tell `queued` about every mail job that went on its queue. */
+export const watchMailQueues = <E extends MailEnv>(
+  env: E,
+  queued: (envelope: QueueEnvelope) => void,
+): E => {
+  const watched = (queue: Queue<QueueEnvelope>): Queue<QueueEnvelope> => ({
+    metrics: () => queue.metrics(),
+    send: async (envelope, options) => {
+      const sent = await queue.send(envelope, options);
+      queued(envelope);
+      return sent;
+    },
+    sendBatch: async (messages, options) => {
+      const batch = [...messages];
+      const sent = await queue.sendBatch(batch, options);
+      for (const { body } of batch) queued(body);
+      return sent;
+    },
+  });
+  return {
+    ...env,
+    SYNC: watched(env.SYNC),
+    BODY_QUEUE: watched(env.BODY_QUEUE),
+    MUTATION_QUEUE: watched(env.MUTATION_QUEUE),
+  };
+};
+
 const byFamily = (events: readonly QueuedEvent[]): ReadonlyMap<QueueFamily, QueuedEvent[]> => {
   const groups = new Map<QueueFamily, QueuedEvent[]>();
   for (const event of events) {

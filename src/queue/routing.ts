@@ -86,6 +86,10 @@ export const retryOptionsOf = (
     ? undefined
     : { delaySeconds: retryDelaySeconds(family, attempt) };
 
+/** The id that a mail job keeps over all its deliveries. */
+export const mailJobId = (event: ReaderEvent): string | undefined =>
+  "eventId" in event ? event.eventId : undefined;
+
 export const DEAD_LETTER_SUFFIX = "dlq";
 
 export const queueFamilyOf = (queue: string): string => queue.slice(queue.lastIndexOf("-") + 1);

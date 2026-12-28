@@ -19,7 +19,7 @@ import {
   type SqliteStores,
   syncStore,
 } from "@remit/drizzle-service";
-import { createConnectionPool, readSentMessage } from "@remit/imap-worker/process";
+import { readSentMessage } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
@@ -67,6 +67,7 @@ import { runFanoutJob } from "./fanout-jobs";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
+import { restingPool } from "./pool";
 import { queueingContext, sendContext } from "./process-context";
 import { clientDeps, clientQueues } from "./remit-client";
 import { reportedJob, UnservedEventError } from "./reported-job";
@@ -535,7 +536,7 @@ export class TenantMail extends DurableObject<Env> {
       return this.composed;
     }
     // Opening an email whose body is missing reads it here, so it waits for no job.
-    const readPool = createConnectionPool({ size: 1, overflow: "Wait" }, connectImap(transport));
+    const readPool = restingPool({ size: 1, overflow: "Wait" }, connectImap(transport));
     const client = createRemitClient({
       ...clientDeps(
         this.env,

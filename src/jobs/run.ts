@@ -6,7 +6,7 @@ import type { ConsumeReport } from "../log";
 import { purgeContext } from "../mail/account-purge";
 import { runFanoutJob } from "../mail/fanout-jobs";
 import { connectImap, loadWorkersTransport } from "../mail/imap-connect";
-import { meteredPool } from "../mail/pool";
+import { restingPool } from "../mail/pool";
 import { processContext } from "../mail/process-context";
 import { clientDeps, clientQueues } from "../mail/remit-client";
 import { reportedJob } from "../mail/reported-job";
@@ -52,7 +52,7 @@ export const runJob = (env: JobsEnv, handed: HandedJob): Promise<ConsumeReport> 
     const caller = () => ({ ...connection, restore: restored()?.attempt ?? null });
     const { repositories, storage, stores } = openRepositories(env, call, restored);
     const transport = await loadWorkersTransport();
-    const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
+    const pool = restingPool({ size: 1, overflow: "Wait" }, connectImap(transport));
     const client = createRemitClient({
       ...clientDeps(
         env,
