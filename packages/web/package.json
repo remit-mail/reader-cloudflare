@@ -7,7 +7,7 @@
     "build": "vite build && cp _headers dist/"
   },
   "dependencies": {
-    "@remit/api-http-client": "0.0.233",
+    "@remit/api-http-client": "0.0.234",
     "@remit/ui": "0.0.297",
     "@remit/web-client": "0.0.442",
     "react": "19.3.1",
