@@ -85,12 +85,12 @@ const tenant = (name: string) => {
           { query: "e" },
           { limit: 200 },
         );
-        return items.map((item) => item.uid).sort((a, b) => a - b);
+        return items.map((item) => item.internalDate).sort((a, b) => a - b);
       }),
   };
 };
 
-const everyUid = Array.from({ length: MESSAGES }, (_, index) => index + 1);
+const everyMail = Array.from({ length: MESSAGES }, (_, index) => index + 1);
 
 it("fills the new index from the mail that an older release stored", async () => {
   const mail = tenant("older-release");
@@ -99,7 +99,7 @@ it("fills the new index from the mail that an older release stored", async () =>
   await mail.restart();
   await mail.filled();
 
-  expect(await mail.found()).toEqual(everyUid);
+  expect(await mail.found()).toEqual(everyMail);
   expect(await mail.tables()).not.toContain("replaced_thread_message_fts");
 });
 
@@ -115,12 +115,12 @@ it("finishes a fill that was cut off after a page and lost its alarm", async () 
     await storage.deleteAlarm();
   });
   expect(await mail.fill()).toMatchObject({ state: "Filling", indexed: 50 });
-  expect(await mail.found()).toEqual(everyUid.slice(-50));
+  expect(await mail.found()).toEqual(everyMail.slice(-50));
 
   await mail.restart();
   await mail.filled();
 
-  expect(await mail.found()).toEqual(everyUid);
+  expect(await mail.found()).toEqual(everyMail);
 });
 
 it.each(["AppWorker", "JobsWorker"] as const)(
