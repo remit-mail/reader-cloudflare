@@ -214,6 +214,7 @@ describe("offline host contract", () => {
     });
     expect(signedOut.status).toBe(303);
     expect(signedOut.headers.get("Location")).toBe("https://login.remit.test/sign-out");
+    expect(signedOut.headers.get("Set-Cookie")).toMatch(/^remit-signing-out=; Path=\/; Max-Age=0;/);
   });
 
   it("names the web bundle's build on accepted, refused and failed API answers", async () => {
@@ -319,6 +320,7 @@ describe("offline host contract", () => {
       expect(refused.status).toBe(403);
       expect(refused.headers.has("Clear-Site-Data")).toBe(false);
       expect(refused.headers.has("Location")).toBe(false);
+      expect(refused.headers.has("Set-Cookie")).toBe(false);
     }
     const descendant = await get("/signout/x", env, undefined, {
       method: "POST",

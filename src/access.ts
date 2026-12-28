@@ -62,8 +62,9 @@ const JWKS_TTL_MS = 5 * 60 * 1000;
 const CLOCK_SKEW_S = 60;
 const HEADER = "cf-access-jwt-assertion";
 const COOKIE = "CF_Authorization";
-// The app sets this cookie when a sign-out starts and removes it once the Worker has answered.
+// The app sets this cookie when a sign-out starts, and the answer to the sign-out removes it.
 const SIGNING_OUT_COOKIE = "remit-signing-out";
+export const SIGNING_OUT_REMOVED = `${SIGNING_OUT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
 
 const keySets = new Map<string, KeySet>();
 const encoder = new TextEncoder();
