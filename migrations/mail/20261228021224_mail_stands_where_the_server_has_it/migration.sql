@@ -22,11 +22,10 @@ UPDATE `message` SET `mailbox_id` = `original_mailbox_id`
 WHERE `status` = 'moving' AND `original_uid` = `uid`
 	AND `original_mailbox_id` IN (SELECT `mailbox_id` FROM `mailbox` WHERE `sync_status` <> 'gone');
 --> statement-breakpoint
--- A released app shows "Not moved" and "Not deleted" only beside `pending`.
 UPDATE `message` SET `status` = CASE WHEN EXISTS (
 		SELECT 1 FROM `thread_message` WHERE `thread_message`.`message_id` = `message`.`message_id`
 			AND `thread_message`.`mailbox_id` <> `message`.`mailbox_id`
 	) THEN 'moving' ELSE 'active' END,
-	`sync_status` = 'pending', `original_uid` = NULL, `abandoned_mutation` = 'none'
-WHERE `status` <> 'active' OR `sync_status` <> 'pending'
+	`original_uid` = NULL, `abandoned_mutation` = 'none'
+WHERE `status` <> 'active' OR (`sync_status` <> 'pending' AND `abandoned_mutation` <> 'none')
 	OR `original_uid` IS NOT NULL OR `abandoned_mutation` = 'copy';
