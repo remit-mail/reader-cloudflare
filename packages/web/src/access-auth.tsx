@@ -37,8 +37,8 @@ const renewOnce = (): boolean => {
   return true;
 };
 
-// The form leaves the page before its answer comes, so ask first whether the Worker is there:
-// it refuses a GET with 403. `sessionFetch` lets nothing through while the app signs out.
+// Ask first whether the Worker is there, because the form leaves the page: it refuses a GET
+// with 403. `sessionFetch` lets nothing through while the app signs out.
 const signOut = async (): Promise<void> => {
   const { status } = await fetch("/signout", { cache: "no-store" });
   if (status !== 403) throw new Error(`Sign-out answered ${status}`);
@@ -47,6 +47,9 @@ const signOut = async (): Promise<void> => {
   form.action = "/signout";
   document.body.append(form);
   form.submit();
+  // The app would remove `remit-signing-out` when this resolves. The answer to the form does it,
+  // so without that answer the next start signs out again.
+  await new Promise<never>(() => {});
 };
 
 export const accessAuthProvider: AuthProvider = {

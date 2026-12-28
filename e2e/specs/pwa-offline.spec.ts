@@ -94,7 +94,7 @@ const openObserver = async (context: BrowserContext) => {
 const isSignOut = (request: Request, method: string) =>
   new URL(request.url()).pathname === "/signout" && request.method() === method;
 
-// Keeps the sign-out hop local and answers once the page posts the form.
+// Loses the form on its way and answers once the page posts it.
 const signOutPost = async (page: Page) => {
   await page
     .context()
@@ -475,9 +475,13 @@ test("a sign-out without a connection purges downloads and finishes when the app
 
   await context.setOffline(false);
   expect((await context.request.get("/api/session")).status()).toBe(401);
-  const signedOut = signOutPost(page);
+  const lost = signOutPost(page);
   await page.goto("/mail/inbox", { waitUntil: "commit" });
-  await signedOut;
+  await lost;
+  expect(await signingOut(context)).toBe(true);
+
+  await context.unroute("**/signout");
+  await page.goto("/mail/inbox", { waitUntil: "commit" });
   await expect.poll(() => signingOut(context), poll).toBe(false);
 });
 
