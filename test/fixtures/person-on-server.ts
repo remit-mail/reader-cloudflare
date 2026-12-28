@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import type { ProcessContext } from "@remit/imap-worker/process";
+import type { IImapConnection } from "@remit/mailbox-service";
 import type { FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { expect } from "vitest";
 import { tenantSecrets } from "../../src/crypto/envelope";
@@ -16,7 +17,11 @@ const env = testEnv as unknown as SyncEnv;
 const secretEnv = { ...env, MASTER_KEY: { get: async () => String(env.MASTER_KEY) } };
 
 /** Someone with an account on `server`, whose mail jobs run against it. */
-export const personOn = async (tenantId: string, server: FakeImapServer) => {
+export const personOn = async (
+  tenantId: string,
+  server: FakeImapServer,
+  connect: () => IImapConnection = () => server.connection(),
+) => {
   const person = await personWith(tenantId);
   // The first request makes the person's own row, which the folders hang off.
   expect((await person.api("GET", "/config")).status).toBe(200);
@@ -26,7 +31,6 @@ export const personOn = async (tenantId: string, server: FakeImapServer) => {
     await mail.account.update(id, { passwordHash });
     return id;
   });
-  const queue = { send: async (job: QueueEnvelope) => void person.jobs.push(job) };
   /** Starts the object that runs the mail jobs, and gives what its jobs run with. */
   const startSync = async (): Promise<ProcessContext> => {
     const near = nearTenantSync(env, tenantId);
@@ -35,12 +39,12 @@ export const personOn = async (tenantId: string, server: FakeImapServer) => {
         env: object;
         compose(tenantId: string): Promise<{ process: ProcessContext }>;
       };
-      Object.assign(own, { SYNC: queue, BODY_QUEUE: queue, MUTATION_QUEUE: queue });
+      Object.assign(own, person.queues);
       const { process } = await compose.call(object, tenantId);
       return Object.assign(process, {
         pool: {
           borrow: () => ({
-            getConnection: async () => server.connection(),
+            getConnection: async () => connect(),
             release: async () => {},
           }),
         },

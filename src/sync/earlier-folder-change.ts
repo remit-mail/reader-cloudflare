@@ -4,10 +4,11 @@ import type { MailboxManagementEvent } from "@remit/mailbox-service";
 /**
  * Lets a folder change that the release before reader#2188 queued run like one of today. That
  * release put the paths in the job. Its create holds the time of sending instead of the time of the
- * folder, so reader would skip it as out of date and show the folder as failed an hour later. It
- * also recorded a rename on every folder inside, and those would stand still for that hour and then
- * show as failed, although the rename went well. A delete takes no mail along while mail is still on
- * its way out of the folder: that release left this check to the job, and today the request does it.
+ * folder, so reader would skip it as out of date and show the folder as failed two days later. It
+ * also recorded a rename on every folder inside, and those would stand still for those two days and
+ * then show as failed, although the rename went well. A delete takes no mail along while mail is
+ * still on its way out of the folder: that release left this check to the job, and today the
+ * request does it.
  * The mutation queue keeps a job for four days.
  */
 export const likeToday = async (
