@@ -88,8 +88,12 @@ const consumeMessage = async (
     return message.retry(retryOptionsOf(family, message.attempts));
   }
   const delaySeconds = OTHER_RELEASE_DELAY_SECONDS;
-  if (message.attempts > 1) return message.retry({ delaySeconds });
-  // This job did nothing yet. A second delivery only ends a change, so it goes out as a new one.
+  // It was cut off before, or refused after its first question to the mail rows. So it may have
+  // done something, and its next delivery only ends the change.
+  if (message.attempts > 1 || (report.outcome === "Retried" && report.mailCalls > 1)) {
+    return message.retry({ delaySeconds });
+  }
+  // This job did nothing yet, so it goes out as a new message, whose delivery is a first one.
   await bindingFor(env, family).send(parsed.envelope, { delaySeconds });
   message.ack();
 };

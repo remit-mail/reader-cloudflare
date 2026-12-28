@@ -91,7 +91,7 @@ it("keeps the count of a job that was cut off and is then refused", async () => 
   expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 300 });
 });
 
-it("sends a job back that was refused halfway, although its handler hid the error", async () => {
+it("keeps the count of a job that was refused halfway, although its handler hid the error", async () => {
   let switched = false;
   const call = callOver(() => (switched ? refusing : tenantObject()));
   const hidden = vi.fn();
@@ -103,10 +103,10 @@ it("sends a job back that was refused halfway, although its handler hid the erro
   });
 
   expect(hidden).toHaveBeenCalledOnce();
-  // A new message, so that its next delivery is a first one.
-  expect(send).toHaveBeenCalledExactlyOnceWith(message.body, { delaySeconds: 300 });
-  expect(message.ack).toHaveBeenCalledOnce();
-  expect(message.retry).not.toHaveBeenCalled();
+  // The same message, so that its next delivery only ends the change.
+  expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 300 });
+  expect(message.ack).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
 });
 
 // Runs the jobs up to the point where each asks for its unit in the same turn.
