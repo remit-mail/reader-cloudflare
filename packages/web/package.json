@@ -8,8 +8,8 @@
   },
   "dependencies": {
     "@remit/api-http-client": "0.0.235",
-    "@remit/ui": "0.0.298",
-    "@remit/web-client": "0.0.444",
+    "@remit/ui": "0.0.299",
+    "@remit/web-client": "0.0.445",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
