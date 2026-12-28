@@ -1,0 +1,7 @@
+# The build copies this file last, or the service worker would ask for it and get a 404.
+# The path of /spellcheck/ has the digest of its files, so a browser can keep them.
+/spellcheck/*
+  Cache-Control: public, max-age=31536000, immutable
+# Without a type, Cloudflare would send a dictionary uncompressed.
+/spellcheck/:digest/dictionaries/*
+  Content-Type: text/plain; charset=utf-8
