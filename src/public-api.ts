@@ -77,8 +77,7 @@ export const reportedTenant = async (
   const [accountConfigId, ...others] = new Set(reports.map((report) => report.accountConfigId));
   if (accountConfigId === undefined) return { state: "Forged" };
   if (others.length > 0) {
-    // Reader queues a read for every report in a call, and the object of one person can't read the
-    // calendar of another. So nobody's is read now, and the next look at the calendar reads it.
+    // One call can hold reports about one person only.
     log.warn("calendar reports about several people dropped", { people: others.length + 1 });
     return { state: "Nothing" };
   }
