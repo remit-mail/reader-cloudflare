@@ -36,8 +36,11 @@ let jobs: WorkflowIntrospector;
 
 beforeAll(async () => {
   jobs = await introspectWorkflow(env.CALENDAR_JOBS);
-  // Without the waits between two tries.
-  await jobs.modifyAll((change) => change.disableRetryDelays());
+  // Without the waits between two tries, and before an earlier edit is looked for again.
+  await jobs.modifyAll(async (change) => {
+    await change.disableRetryDelays();
+    await change.disableSleeps();
+  });
 });
 
 afterAll(() => jobs.dispose());
@@ -175,6 +178,32 @@ it("answers 500 to a change whose job can't start, and takes it back", async () 
   expect(await person.openChanges()).toEqual([]);
 });
 
+it("lets an edit wait for the earlier one, and uses up no try", async () => {
+  const google = madeUpGoogle();
+  const person = await signedIn("edits@remit.test");
+  const event = newEvent(await person.read());
+  const answers = Promise.withResolvers<void>();
+  google.slow.by = async ({ what }) => {
+    if (what === "POST events") await answers.promise;
+  };
+  const made = await person.api("POST", "/calendar-events", event);
+  const { calendarObjectId } = await made.json<{ calendarObjectId: string }>();
+  await soon(() => expect(google.calls.at(-1)?.what).toBe("POST events"));
+
+  const path = `/calendar-events/${calendarObjectId}?calendarId=${event.calendarId}`;
+  expect((await person.api("PATCH", path, { summary: "Edited" })).status).toBe(200);
+  const waits = () =>
+    logged("PUSH_CALENDAR_CHANGE").filter(([, , outcome]) => outcome === "Retried");
+  await soon(() => expect(waits().length).toBeGreaterThan(3));
+  answers.resolve();
+
+  await soon(async () => expect(await person.openChanges()).toEqual([]));
+  expect(google.eventsOf("edits@remit.test").get(event.eventId)?.event).toMatchObject({
+    summary: "Edited",
+  });
+  expect(await person.summaries()).toEqual(["Edited"]);
+});
+
 it("tries a change three times, stops each try after 15 minutes, and then puts it back", async () => {
   const google = madeUpGoogle();
   const person = await signedIn("cut-off@remit.test");
@@ -213,6 +242,10 @@ it("tries a change three times, stops each try after 15 minutes, and then puts i
   expect(beats.length).toBe(last);
   expect(beats.filter((beat, at) => beat !== beats[at - 1])).toEqual(["try 1", "try 2", "try 3"]);
   expect(google.calls.filter(({ what }) => what === "POST events")).toHaveLength(1);
+  // The change can have arrived, so the calendar is read once more.
+  await soon(() =>
+    expect(google.calls.filter(({ what }) => what === "GET events")).toHaveLength(2),
+  );
   await soon(() =>
     expect(logged("PUSH_CALENDAR_CHANGE")).toEqual([
       ["queue.consume", 1, "Unreachable"],

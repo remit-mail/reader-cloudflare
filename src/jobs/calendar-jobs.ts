@@ -1,4 +1,4 @@
-import { runCalendarRefresh } from "@remit/backend/calendar-refresh";
+import { requestCalendarSync, runCalendarRefresh } from "@remit/backend/calendar-refresh";
 import type { RemitClient } from "@remit/backend/client";
 import { type ProcessContext, processEvent } from "@remit/imap-worker/process";
 import { putChangeBack } from "@remit/imap-worker/send-calendar-change";
@@ -33,12 +33,21 @@ export const runConnectedCalendarJob = (
 /**
  * Puts the change of a job that gave up back, also when its last try was cut off before it could.
  * It does nothing when that try did. A newer edit of the event goes back too when it was made while
- * this job was sending. A read has nothing to put back: it kept its old cursor, so the next one
- * brings the same.
+ * this job was sending. The change can have arrived, so a read follows. A read that gave up has
+ * nothing to put back: it kept its old cursor, so the next one brings the same.
  */
 export const settleGivenUpJob = async (
   event: CalendarJobEvent,
   { client }: ProcessContext,
 ): Promise<void> => {
-  if (event.type === "PUSH_CALENDAR_CHANGE") await putChangeBack(client, event);
+  if (event.type !== "PUSH_CALENDAR_CHANGE") return;
+  const calendarId = await putChangeBack(client, event);
+  if (!calendarId) return;
+  const { accountId, accountConfigId } = event;
+  await requestCalendarSync(client.queues.calendar, {
+    accountId,
+    accountConfigId,
+    calendarId,
+    requestedAt: Date.now(),
+  });
 };
