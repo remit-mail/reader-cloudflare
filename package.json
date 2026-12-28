@@ -83,7 +83,7 @@
     "@remit/config-transfer": "4.0.0",
     "@remit/data-ports": "25.0.0",
     "@remit/domain-enums": "0.0.188",
-    "@remit/drizzle-service": "22.0.0",
+    "@remit/drizzle-service": "22.0.1",
     "@remit/drizzle-sqlite-schema": "0.0.195",
     "@remit/electrodb-entities": "0.0.194",
     "@remit/imap-worker": "28.0.0",
