@@ -36,7 +36,7 @@ export class DurableQueue extends WorkerEntrypoint<QueuesEnv, { readonly queue: 
 
   async sendBatch(
     messages: { readonly body: unknown }[],
-    { delaySeconds = 0 }: QueueSendBatchOptions = {},
+    { delaySeconds = 0 }: QueueSendOptions = {},
   ): Promise<void> {
     const { queue } = this.ctx.props;
     if (queue === this.env.SILENT_QUEUE) {

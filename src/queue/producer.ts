@@ -1,4 +1,9 @@
-import type { QueueKind, QueueMessage, QueueProducerOf } from "@remit/data-ports";
+import type {
+  DelayingQueueProducer,
+  QueueKind,
+  QueueMessage,
+  QueueProducerOf,
+} from "@remit/data-ports";
 import type { MailEnv } from "../env";
 import { errorKindOf, messageOf, refuseQuota } from "../error-kind";
 import { currentCorrelationId, log } from "../log";
@@ -46,20 +51,16 @@ const leavesOut = (event: ReaderEvent): boolean => {
   return true;
 };
 
-interface ProducerOptions {
-  readonly restoreOf?: () => string | undefined;
-  /** How long the queue holds back each job. */
-  readonly delaySeconds?: number;
-}
-
 export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
   kind: K,
   env: MailEnv,
   tenantId: string,
-  { restoreOf = () => undefined, delaySeconds = 0 }: ProducerOptions = {},
-): QueueProducerOf<K, QueueMessage<E>> => {
+  restoreOf: () => string | undefined = () => undefined,
+): QueueProducerOf<K, QueueMessage<E>> & Pick<DelayingQueueProducer<E>, "sendLater"> => {
   const stamped = <Event extends ReaderEvent>(event: Event): QueueEnvelope<Event> =>
     envelopeOf({ tenantId, correlationId: currentCorrelationId(), restore: restoreOf() }, event);
+  const putOnQueue = (event: QueuedEvent, options?: QueueSendOptions) =>
+    bindingFor(env, FAMILY_OF[event.type]).send(stamped(event), options).catch(refuseQuota);
   const send = async ({ body }: QueueMessage<ReaderEvent>): Promise<void> => {
     if (leavesOut(body)) return;
     if (!isQueued(body)) {
@@ -77,21 +78,20 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
       );
       return;
     }
-    await bindingFor(env, FAMILY_OF[body.type])
-      .send(stamped(body), { delaySeconds })
-      .catch(refuseQuota);
+    await putOnQueue(body);
   };
   return {
     kind,
     send,
+    sendLater: async ({ body }, delaySeconds) => {
+      if (!isQueued(body)) throw new Error(`no queue can hold back ${body.type}`);
+      await putOnQueue(body, { delaySeconds });
+    },
     sendBatch: async (messages) => {
       const events: ReaderEvent[] = messages.map(({ body }) => body).filter((e) => !leavesOut(e));
       for (const [family, group] of byFamily(events.filter(isQueued))) {
         await bindingFor(env, family)
-          .sendBatch(
-            group.map((event) => ({ body: stamped(event) })),
-            { delaySeconds },
-          )
+          .sendBatch(group.map((event) => ({ body: stamped(event) })))
           .catch(refuseQuota);
       }
       for (const event of events) if (!isQueued(event)) await send({ body: event });

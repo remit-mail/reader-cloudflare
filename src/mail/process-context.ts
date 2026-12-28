@@ -8,8 +8,6 @@ import {
   type ImapWorkerConfig,
   type ImapWorkerQueueName,
   type ProcessContext,
-  RUN_LATER_AFTER_SECONDS,
-  type TriedBefore,
   type WorkerEvent,
   type WorkerMetrics,
   type WorkerQueues,
@@ -70,21 +68,12 @@ const r2AccountObjects = (bucket: R2Bucket): AccountObjectStore => ({
   delete: (keys) => bucket.delete(keys),
 });
 
-const held = { delaySeconds: RUN_LATER_AFTER_SECONDS };
-
 const workerQueues = (env: MailEnv, tenantId: string): WorkerQueues => ({
   mailboxes: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
   messages: queueProducer<"Fifo", ImapEvent>("Fifo", env, tenantId),
   body: queueProducer<"Standard", ImapEvent>("Standard", env, tenantId),
   mailboxManagement: queueProducer<"Standard", ImapEvent>("Standard", env, tenantId),
   messageManagement: queueProducer<"Standard", WorkerEvent>("Standard", env, tenantId),
-  bodyLater: queueProducer<"Standard", WorkerEvent & TriedBefore>("Standard", env, tenantId, held),
-  messageManagementLater: queueProducer<"Standard", WorkerEvent & TriedBefore>(
-    "Standard",
-    env,
-    tenantId,
-    held,
-  ),
 });
 
 /** What queues jobs for the mail server, for the five-minute tick and for a mail job alike. */

@@ -1,4 +1,3 @@
-import { RUN_LATER_AFTER_SECONDS } from "@remit/imap-worker/process";
 import { RefusedForNowError } from "@remit/mailbox-service";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { expect, it } from "vitest";
@@ -78,7 +77,7 @@ it.each(["mutation", "body"] as const)(
 
     const [later] = jobs;
     expect(jobs).toEqual([{ ...job, event: { ...job.event, triedBefore: true } }]);
-    expect(delays).toEqual([RUN_LATER_AFTER_SECONDS]);
+    expect(delays).toEqual([15 * 60]);
     expect(await isMade(person)).toBe(false);
 
     state.refuses = false;

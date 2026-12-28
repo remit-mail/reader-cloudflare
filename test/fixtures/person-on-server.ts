@@ -3,6 +3,7 @@ import { env as testEnv } from "cloudflare:workers";
 import type { ProcessContext } from "@remit/imap-worker/process";
 import type { IImapConnection } from "@remit/mailbox-service";
 import type { FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
+import { expect } from "vitest";
 import { tenantSecrets } from "../../src/crypto/envelope";
 import type { SyncEnv } from "../../src/env";
 import type { QueueEnvelope } from "../../src/queue/routing";
