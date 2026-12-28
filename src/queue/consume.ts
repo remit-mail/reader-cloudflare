@@ -94,8 +94,11 @@ const consumeMessage = async (
   }
   if (report.errorKind !== "otherRelease") {
     // A failed round of the folders or of one folder is over, and the next one does its work. A job
-    // that was cut off has not failed.
-    if (family === "sync" && report.outcome === "Retried") return message.ack();
+    // that was cut off has not failed. Nor has one that broke at its first question to the mail
+    // rows: it did not begin, and until it does its folder counts as queued and gets no other job.
+    if (family === "sync" && report.outcome === "Retried" && report.mailCalls > 1) {
+      return message.ack();
+    }
     return message.retry(retryOptionsOf(family, message.attempts));
   }
   const delaySeconds = OTHER_RELEASE_DELAY_SECONDS;
