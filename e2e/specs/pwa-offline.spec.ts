@@ -480,11 +480,10 @@ test("a sign-out that an earlier release left in the browser is asked for once",
   context.on("request", (request) => {
     if (isSignOut(request, "POST")) posts.push(request.url());
   });
-  const login = `${process.env.E2E_LOGIN_BASE_URL}/sign-out`;
-  await context.route(login, (route) => route.fulfill({ body: "Signed out" }));
 
   await page.goto("/mail/inbox", { waitUntil: "commit" });
-  await page.waitForURL(login);
+  // The login Worker ends its session and hands on to Access.
+  await page.waitForURL("**/cdn-cgi/access/logout?**");
   expect((await context.cookies()).map(({ name }) => name)).not.toContain("remit-signing-out");
 
   // Signed in again, the person stays signed in.
