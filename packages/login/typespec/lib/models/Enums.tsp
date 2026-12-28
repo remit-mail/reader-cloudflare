@@ -63,6 +63,7 @@ enum AuditEventKind {
   FactorReset: "FactorReset",
   Disabled: "Disabled",
   Enabled: "Enabled",
+  Deleted: "Deleted",
   KeysRotated: "KeysRotated",
   KeysRevoked: "KeysRevoked",
   InviteRevoked: "InviteRevoked",

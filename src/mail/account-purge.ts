@@ -38,8 +38,7 @@ const workersDeletion = (
   wipeTenantObject: () => Promise<void>,
 ): DeletionCapabilities => ({
   assertReady: async () => {},
-  // Cloudflare Access owns the session, and content goes out with a private cache-control only.
-  signOut: async () => {},
+  // Content goes out with a private cache-control only.
   invalidateContent: async () => {},
   deleteStoragePrefix: (keyPrefix) => deletePrefix(bucket, keyPrefix),
   cascadeDelete: (entities, log) => runDrizzleCascadeDelete(stores, entities, log),

@@ -66,6 +66,7 @@ const workerEnv = (contentType = "text/html; charset=iso-8859-1"): Env =>
       })),
     },
     ASSETS: { fetch: async () => new Response("shell or asset") },
+    LOGIN_OPERATOR: { isDisabled: async (email: string) => email.startsWith("deleted-") },
   }) as unknown as Env;
 
 beforeAll(async () => {
@@ -344,6 +345,55 @@ describe("tenant directory", () => {
       await token(sub, { email: `${sub}@Remit.test` }),
     );
     expect(response.status).toBe(429);
+    expect(await emailOfTenant(db, sub)).toBe(`${sub}@remit.test`);
+  });
+
+  it.each(["/api/me", "/content/part"])(
+    "refuses a person on %s who has no sign-in",
+    async (path) => {
+      const sub = `deleted-on-${path}`;
+      const assertion = await token(sub, { email: "deleted-person@remit.test" });
+      expect((await get(path, workerEnv(), assertion)).status).toBe(401);
+      expect(await emailOfTenant(db, sub)).toBeUndefined();
+    },
+  );
+
+  it("keeps serving somebody it knows, and never asks the login Worker about them again", async () => {
+    const isDisabled = vi.fn(async () => false);
+    const env = { ...workerEnv(), LOGIN_OPERATOR: { isDisabled } } as unknown as Env;
+    const sub = "known-person";
+    const status = async (email: string) =>
+      (await get("/content/part", env, await token(sub, { email }))).status;
+
+    expect(await status("Known-Person@Remit.test")).toBe(404);
+    isDisabled.mockRejectedValue(new Error("the login Worker is down"));
+    expect(await status("known-person@remit.test")).toBe(404);
+    expect(isDisabled).toHaveBeenCalledOnce();
+  });
+
+  it("lets somebody in for the first time as soon as the login Worker answers", async () => {
+    const isDisabled = vi.fn().mockRejectedValueOnce(new Error("the login Worker is down"));
+    const env = { ...workerEnv(), LOGIN_OPERATOR: { isDisabled } } as unknown as Env;
+    const sub = "first-sign-in";
+    const status = async () =>
+      (await get("/content/part", env, await token(sub, { email: `${sub}@remit.test` }))).status;
+
+    // A 401 would sign them out of the app, and their sign-in is fine.
+    expect(await status()).toBe(500);
+    expect(await emailOfTenant(db, sub)).toBeUndefined();
+    isDisabled.mockResolvedValue(false);
+    expect(await status()).toBe(404);
+    expect(await emailOfTenant(db, sub)).toBe(`${sub}@remit.test`);
+  });
+
+  it("lets somebody back in whose data is gone and whose sign-in is not", async () => {
+    const sub = "data-gone";
+    const assertion = await token(sub, { email: `${sub}@remit.test` });
+    const status = async () => (await get("/content/part", workerEnv(), assertion)).status;
+    expect(await status()).toBe(404);
+    await db.prepare("DELETE FROM tenant_email WHERE tenant_id = ?").bind(sub).run();
+
+    expect(await status()).toBe(404);
     expect(await emailOfTenant(db, sub)).toBe(`${sub}@remit.test`);
   });
 

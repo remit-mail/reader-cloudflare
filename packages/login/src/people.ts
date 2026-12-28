@@ -78,6 +78,26 @@ export const disablePerson = async (env: Env, email: string): Promise<PersonAnsw
   return { ok: true };
 };
 
+/**
+ * What the person deletes with their Remit account. The sessions, the password, the authenticator
+ * app and the passkeys go with the row of the user. Audit events stay until their own end.
+ */
+export const deletePerson = async ({ DB }: Env, address: string): Promise<void> => {
+  const email = normalizeEmail(address);
+  await DB.batch([
+    ...["invite", "onboarding_grant", "reset_link"].map((table) =>
+      DB.prepare(`DELETE FROM ${table} WHERE email = ?`).bind(email),
+    ),
+    DB.prepare("DELETE FROM user WHERE email = ?").bind(email),
+    auditStatement(
+      DB,
+      { actor: "self", email, address: "", event: "Deleted", outcome: "Succeeded" },
+      Date.now(),
+      true,
+    ),
+  ]);
+};
+
 export const enablePerson = async (env: Env, email: string): Promise<PersonAnswer> => {
   const person = await personOf(env.DB, email);
   if (person === null) return noAccount(email);

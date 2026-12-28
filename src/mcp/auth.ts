@@ -30,7 +30,7 @@ const accessIdentity = (env: Env, origin: string): McpIdentity => ({
       const result = await verifyAccessIdentity(new Request(origin, { headers }), env);
       if (!result.ok) return undefined;
       // The disabled check that follows refuses anyone the directory does not hold.
-      const tenant = await enrolTenant(env.DB, result.identity);
+      const tenant = await enrolTenant(env, result.identity);
       return { id: tenant.tenantId };
     },
   },

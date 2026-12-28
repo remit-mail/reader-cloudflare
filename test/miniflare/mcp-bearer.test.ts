@@ -220,7 +220,7 @@ describe("MCP connector token", () => {
       env,
     );
     if (!signedIn.ok) throw new Error(signedIn.reason);
-    expect(await enrolTenant(db, signedIn.identity)).toMatchObject({ tenantId });
+    expect(await enrolTenant(env, signedIn.identity)).toMatchObject({ tenantId });
 
     expect(await tenantOfEmail(db, OWNER)).toBe(tenantId);
     expect((await verifyMcpBearer(bearer, auth, env)).ok).toBe(false);
