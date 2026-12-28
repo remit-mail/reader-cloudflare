@@ -395,7 +395,7 @@ describe("tenant directory", () => {
   });
 
   it.each(["/api/me", "/content/part"])(
-    "refuses a person on %s whose sign-in is deleted while Access still lets them in",
+    "refuses a person on %s who has no sign-in",
     async (path) => {
       const sub = `deleted-on-${path}`;
       const assertion = await token(sub, { email: "deleted-person@remit.test" });

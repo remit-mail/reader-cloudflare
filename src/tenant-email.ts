@@ -39,7 +39,7 @@ export const tenantOf = ({ claimedEmail, ...identity }: VerifiedIdentity): Tenan
   email: claimedEmail ?? identity.tenantId,
 });
 
-/** Access let somebody in who can't sign in any more. */
+/** The login Worker has no sign-in for this person. */
 export class NoSignInError extends Error {
   constructor() {
     super("this sign-in is gone");
@@ -52,9 +52,9 @@ type DirectoryEnv = Pick<Env, "ACCESS_DEV_IDENTITY" | "DB" | "LOGIN_OPERATOR">;
 /**
  * Records a verified person in the tenant directory. A service token, or a
  * person whose assertion names no email, is not recorded: their `email` falls
- * back to the tenant id, which must never reach the directory. A session at
- * Access outlives the sign-in, so somebody new is asked for at the login Worker
- * once. Only a local Worker has an `ACCESS_DEV_IDENTITY`, and no sign-ins.
+ * back to the tenant id, which must never reach the directory. The login Worker
+ * is asked once about somebody new. Only a local Worker has an
+ * `ACCESS_DEV_IDENTITY`, and no sign-ins.
  */
 export const recordIdentity = async (
   { ACCESS_DEV_IDENTITY, DB, LOGIN_OPERATOR }: DirectoryEnv,
