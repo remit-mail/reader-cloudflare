@@ -93,8 +93,8 @@ it("splits the calls of writers whose texts together exceed one call", async () 
   const ids = Array.from({ length: 40 }, (_, i) => String(i));
   for (const id of ids) {
     await mail.db.run(sql`
-      insert into thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, uid, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, created_at, updated_at)
-      values (${id}, 'config', ${id}, ${id}, 'inbox', ${Number(id)}, 0, 0, 0, 1, 0, 'none', 0, 0, 'uncategorized', 0, 0)`);
+      insert into thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, created_at, updated_at)
+      values (${id}, 'config', ${id}, ${id}, 'inbox', 0, 0, 0, 1, 0, 'none', 0, 0, 'uncategorized', 0, 0)`);
     await mail.db.run(sql`
       insert into message_search_text (message_id, text, created_at, updated_at) values (${id}, replace(hex(zeroblob(131072)), '0', 'я '), 0, 0)`);
   }

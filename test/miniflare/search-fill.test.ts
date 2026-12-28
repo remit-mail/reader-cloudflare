@@ -180,7 +180,7 @@ it.each(["AppWorker", "JobsWorker"] as const)(
       mail.inObject(({ storage }) =>
         storage.sql
           .exec(
-            "SELECT category FROM message WHERE uid = 1 UNION SELECT category FROM thread_message WHERE uid = 1",
+            "SELECT category FROM message WHERE uid = 1 UNION SELECT category FROM thread_message WHERE message_id = 'message1'",
           )
           .toArray(),
       );

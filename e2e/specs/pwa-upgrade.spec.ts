@@ -24,7 +24,6 @@ const row = {
   hasStars: true,
   isDeleted: false,
   status: "active",
-  syncStatus: "synced",
   abandonedMutation: "none",
   senderTrust: "unknown",
   muted: false,
