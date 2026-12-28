@@ -229,16 +229,6 @@ test("None leaves no consumer on the mail queues", async () => {
   });
 });
 
-test("the same contract: None takes the consumers off the mail queues", async () => {
-  const cloudflare = account(heldBy("app-sync"));
-  cloudflare.keepContract();
-  await cloudflare.release("None");
-  assert.deepEqual(cloudflare.state(), {
-    paused: [],
-    consumers: { [fanout]: "app", "app-dlq": "app" },
-  });
-});
-
 test("the same contract pauses nothing, also while a send is under way", async () => {
   const cloudflare = account(heldBy("app-sync"));
   cloudflare.keepContract();

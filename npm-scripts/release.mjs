@@ -75,8 +75,6 @@ export const releaseWorkers = async ({
 
   const states = await Promise.all(queues.map(queueState));
   if (states.every(({ paused }) => !paused) && (await sameContract())) {
-    // A queue that no Worker of this release takes keeps its messages.
-    for (const queue of queues) if (consumerOf(queue) === undefined) await freeFromOthers(queue);
     // A queue that changes Workers has no consumer from right before the deploy of its new one.
     for (const worker of workers) {
       try {
