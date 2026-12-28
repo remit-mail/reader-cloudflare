@@ -39,10 +39,6 @@ const PAGE_PATHS: ReadonlySet<string> = new Set([CONSENT_PATH, DEVICE_PATH]);
 
 export const isMcpPagePath = (path: string): boolean => PAGE_PATHS.has(path);
 
-/** A path that a person opens in a browser. */
-export const isMcpBrowserPath = (path: string): boolean =>
-  isMcpPagePath(path) || path === `${AUTH_BASE_PATH}/oauth2/authorize`;
-
 export const isMcpMachinePath = (path: string): boolean =>
   path === MCP_PATH ||
   isApiDoorPath(path) ||

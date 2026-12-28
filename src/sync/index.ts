@@ -14,7 +14,7 @@ export default {
     const role = roleOfQueue(batch.queue);
     if (role.kind !== "consumed" || !isJobFamily(role.family)) return refuseQueue(batch);
     const { family } = role;
-    await consumeBatch(batch, family, (envelope, attempt) =>
+    await consumeBatch(batch, env, family, (envelope, attempt) =>
       tenantSync(env, envelope.tenantId).run(family, envelope, attempt, mailContract),
     );
   },

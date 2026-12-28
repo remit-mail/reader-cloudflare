@@ -1,9 +1,4 @@
-import type {
-  DelayingQueueProducer,
-  QueueKind,
-  QueueMessage,
-  QueueProducerOf,
-} from "@remit/data-ports";
+import type { QueueKind, QueueMessage, QueueProducerOf } from "@remit/data-ports";
 import type { MailEnv } from "../env";
 import { errorKindOf, messageOf, refuseQuota } from "../error-kind";
 import { currentCorrelationId, log } from "../log";
@@ -17,7 +12,7 @@ import {
   type ReaderEvent,
 } from "./routing";
 
-const bindingFor = (env: MailEnv, family: QueueFamily): Queue<QueueEnvelope> => {
+export const bindingFor = (env: MailEnv, family: QueueFamily): Queue<QueueEnvelope> => {
   switch (family) {
     case "sync":
       return env.SYNC;
@@ -48,11 +43,9 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
   env: MailEnv,
   tenantId: string,
   restoreOf: () => string | undefined = () => undefined,
-): QueueProducerOf<K, QueueMessage<E>> & Pick<DelayingQueueProducer<E>, "sendLater"> => {
+): QueueProducerOf<K, QueueMessage<E>> => {
   const stamped = <Event extends ReaderEvent>(event: Event): QueueEnvelope<Event> =>
     envelopeOf({ tenantId, correlationId: currentCorrelationId(), restore: restoreOf() }, event);
-  const putOnQueue = (event: QueuedEvent, options?: QueueSendOptions) =>
-    bindingFor(env, FAMILY_OF[event.type]).send(stamped(event), options).catch(refuseQuota);
   const send = async ({ body }: QueueMessage<ReaderEvent>): Promise<void> => {
     if (!isQueued(body)) {
       await env.CALENDAR_JOBS.create({ id: body.eventId, params: stamped(body) }).catch(
@@ -69,15 +62,11 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
       );
       return;
     }
-    await putOnQueue(body);
+    await bindingFor(env, FAMILY_OF[body.type]).send(stamped(body)).catch(refuseQuota);
   };
   return {
     kind,
     send,
-    sendLater: async ({ body }, delaySeconds) => {
-      if (!isQueued(body)) throw new Error(`no queue can hold back ${body.type}`);
-      await putOnQueue(body, { delaySeconds });
-    },
     sendBatch: async (messages) => {
       const events: ReaderEvent[] = messages.map(({ body }) => body);
       for (const [family, group] of byFamily(events.filter(isQueued))) {

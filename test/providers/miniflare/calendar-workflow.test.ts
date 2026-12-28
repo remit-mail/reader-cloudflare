@@ -36,8 +36,11 @@ let jobs: WorkflowIntrospector;
 
 beforeAll(async () => {
   jobs = await introspectWorkflow(env.CALENDAR_JOBS);
-  // Without the waits between two tries.
-  await jobs.modifyAll((change) => change.disableRetryDelays());
+  // Without the waits between two tries, and before an earlier edit is looked for again.
+  await jobs.modifyAll(async (change) => {
+    await change.disableRetryDelays();
+    await change.disableSleeps();
+  });
 });
 
 afterAll(() => jobs.dispose());
@@ -85,13 +88,11 @@ const signedIn = async (email: string) => {
     inObject((stores) => {
       Object.assign((stores as unknown as { env: object }).env, { CALENDAR_JOBS: { create } });
     });
-  const recordJobs = () =>
-    startJobsWith(async (job) => {
-      const instance = await env.CALENDAR_JOBS.create(job);
-      started.push(job);
-      return { id: instance.id };
-    });
-  await recordJobs();
+  await startJobsWith(async (job) => {
+    const instance = await env.CALENDAR_JOBS.create(job);
+    started.push(job);
+    return { id: instance.id };
+  });
 
   const calendar = async () => {
     const { items } = await (await api("GET", "/calendars")).json<CalendarListResponse>();
@@ -106,7 +107,6 @@ const signedIn = async (email: string) => {
     /** The jobs that this person's requests started since the sign-in. */
     started,
     startJobsWith,
-    recordJobs,
     calendar,
     /** Waits for the end of a read, and expects it to have read all. */
     read: () =>
@@ -166,19 +166,42 @@ it("sends a change while a first read runs and the provider of somebody else han
   expect(await person.openChanges()).toEqual([]);
 });
 
-it("answers 500 to a change whose job can't start, and sends it when it is made again", async () => {
-  const google = madeUpGoogle();
+it("answers 500 to a change whose job can't start, and takes it back", async () => {
+  madeUpGoogle();
   const person = await signedIn("no-job@remit.test");
   const event = newEvent(await person.read());
   await person.startJobsWith(() => Promise.reject(new Error("Too Many Requests")));
 
   expect((await person.api("POST", "/calendar-events", event)).status).toBe(500);
   expect(consoleSpies.flatMap((spy) => spy.mock.calls).join()).toContain("Too Many Requests");
-  expect(await person.summaries()).toEqual(["Made in Remit"]);
+  expect(await person.summaries()).toEqual([]);
+  expect(await person.openChanges()).toEqual([]);
+});
 
-  await person.recordJobs();
-  expect((await person.api("POST", "/calendar-events", event)).status).toBe(200);
-  await soon(() => expect(google.eventsOf("no-job@remit.test").size).toBe(1));
+it("lets an edit wait for the earlier one, and uses up no try", async () => {
+  const google = madeUpGoogle();
+  const person = await signedIn("edits@remit.test");
+  const event = newEvent(await person.read());
+  const answers = Promise.withResolvers<void>();
+  google.slow.by = async ({ what }) => {
+    if (what === "POST events") await answers.promise;
+  };
+  const made = await person.api("POST", "/calendar-events", event);
+  const { calendarObjectId } = await made.json<{ calendarObjectId: string }>();
+  await soon(() => expect(google.calls.at(-1)?.what).toBe("POST events"));
+
+  const path = `/calendar-events/${calendarObjectId}?calendarId=${event.calendarId}`;
+  expect((await person.api("PATCH", path, { summary: "Edited" })).status).toBe(200);
+  const waits = () =>
+    logged("PUSH_CALENDAR_CHANGE").filter(([, , outcome]) => outcome === "Retried");
+  await soon(() => expect(waits().length).toBeGreaterThan(3));
+  answers.resolve();
+
+  await soon(async () => expect(await person.openChanges()).toEqual([]));
+  expect(google.eventsOf("edits@remit.test").get(event.eventId)?.event).toMatchObject({
+    summary: "Edited",
+  });
+  expect(await person.summaries()).toEqual(["Edited"]);
 });
 
 it("tries a change three times, stops each try after 15 minutes, and then puts it back", async () => {
@@ -219,6 +242,10 @@ it("tries a change three times, stops each try after 15 minutes, and then puts i
   expect(beats.length).toBe(last);
   expect(beats.filter((beat, at) => beat !== beats[at - 1])).toEqual(["try 1", "try 2", "try 3"]);
   expect(google.calls.filter(({ what }) => what === "POST events")).toHaveLength(1);
+  // The change can have arrived, so the calendar is read once more.
+  await soon(() =>
+    expect(google.calls.filter(({ what }) => what === "GET events")).toHaveLength(2),
+  );
   await soon(() =>
     expect(logged("PUSH_CALENDAR_CHANGE")).toEqual([
       ["queue.consume", 1, "Unreachable"],

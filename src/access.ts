@@ -62,9 +62,6 @@ const JWKS_TTL_MS = 5 * 60 * 1000;
 const CLOCK_SKEW_S = 60;
 const HEADER = "cf-access-jwt-assertion";
 const COOKIE = "CF_Authorization";
-// The app sets this cookie when a sign-out starts, and the answer to the sign-out removes it.
-const SIGNING_OUT_COOKIE = "remit-signing-out";
-export const SIGNING_OUT_REMOVED = `${SIGNING_OUT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
 
 const keySets = new Map<string, KeySet>();
 const encoder = new TextEncoder();
@@ -122,22 +119,17 @@ const bearerToken = (request: Request): string | undefined => {
   return match?.[1];
 };
 
-const readCookie = (request: Request, name: string): string | undefined => {
-  const cookies = request.headers.get("cookie") ?? "";
-  for (const part of cookies.split(";")) {
-    const at = part.indexOf("=");
-    if (at !== -1 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
-  }
-  return undefined;
-};
-
-export const isSigningOut = (request: Request): boolean =>
-  readCookie(request, SIGNING_OUT_COOKIE) !== undefined;
-
 const readToken = (request: Request): string | undefined => {
   const header = request.headers.get(HEADER);
   if (header) return header;
-  return bearerToken(request) ?? readCookie(request, COOKIE);
+  const bearer = bearerToken(request);
+  if (bearer !== undefined) return bearer;
+  const cookies = request.headers.get("cookie") ?? "";
+  for (const part of cookies.split(";")) {
+    const at = part.indexOf("=");
+    if (at !== -1 && part.slice(0, at).trim() === COOKIE) return part.slice(at + 1).trim();
+  }
+  return undefined;
 };
 
 const fetchKeySet = async (teamDomain: string): Promise<KeySet> => {
@@ -266,7 +258,6 @@ export const verifyAccessIdentity = async (
   request: Request,
   env: AccessEnv,
 ): Promise<IdentityResult> => {
-  if (isSigningOut(request)) return denied("signing out");
   if (env.ACCESS_DEV_IDENTITY !== undefined) {
     return devIdentity(
       request,

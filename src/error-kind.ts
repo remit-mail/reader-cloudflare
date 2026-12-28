@@ -16,6 +16,7 @@ export type ErrorKind =
   | "interrupted"
   | "client"
   | "otherRelease"
+  | "earlierChange"
   | "unknown";
 
 export type HostPort = "oauth";
@@ -56,6 +57,7 @@ const CODE_KINDS: Readonly<Record<string, ErrorKind>> = {
 };
 
 const MESSAGE_KINDS: readonly (readonly [RegExp, ErrorKind])[] = [
+  [/^EarlierChangeError/, "earlierChange"],
   [
     /exceeded allowed|exceeded maximum|exceeded .*limit|quota|too many (?:requests|subrequests)|rate limit|overloaded|concurrent request rate|SQLITE_FULL|disk is full/i,
     "quota",

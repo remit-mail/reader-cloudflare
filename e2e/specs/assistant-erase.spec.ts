@@ -13,7 +13,7 @@ const QUIET_WINDOW_MS = 5_000;
 
 const proxied = { host: "127.0.0.1", port: Number(process.env.E2E_FAULT_IMAP_PORT) };
 
-const proxy = async (method: string, path: string): Promise<{ cuts: number }> =>
+const proxy = async (method: string, path: string): Promise<{ held: boolean }> =>
   answered(
     await fetch(`http://127.0.0.1:${process.env.E2E_FAULT_CONTROL_PORT}${path}`, { method }),
   );
@@ -155,21 +155,20 @@ test.describe("An assistant empties Trash", () => {
 
     // It is on the server before the erase, and the question did not count it.
     await appendMessages(imapUser, [{ subject: "Later" }], "Trash");
-    // This one is on its way at the confirmation and in Trash when the erase runs: its move has to
-    // connect, is cut off, and keeps the account's one connection until it tries again.
-    await proxy("POST", "/cut");
-    await quiet();
-    const { cuts } = await proxy("POST", "/arm?bytes=1");
+    // This one is on its way at the confirmation and in Trash when the erase runs: the server moves
+    // it, and the answer waits until the release.
+    await proxy("POST", "/hold?on=MOVE");
     await json("POST", "/messages/delete", { messageIds: thrownAway });
     await waitFor(
       () => proxy("GET", "/state"),
-      (state) => state.cuts > cuts,
-      { timeoutMs: 20_000, what: "the move to be cut off" },
+      ({ held }) => held,
+      { timeoutMs: 20_000, what: "the move to be held" },
     );
     expect(await emptyTrash(asked.confirmation)).toMatchObject({
       erased: named.length,
       stillArriving: 1,
     });
+    await proxy("POST", "/release");
     await waitForServerMailbox(imapUser, "Trash", (subjects) => !subjects.includes("Named 1"), {
       what: "the named mails to be erased",
     });
