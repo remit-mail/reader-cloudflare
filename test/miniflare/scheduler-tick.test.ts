@@ -49,12 +49,14 @@ const writer = async (tenantId: string) => {
     accountId,
     file,
     abandoned,
-    tick: () =>
+    tick: (now = Date.now()) =>
       env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId)).schedulerTick(
         tenantId,
-        Date.now(),
+        now,
         "tick",
       ),
+    syncedAt: (lastSyncAt: number) =>
+      person.inObject(({ mail }) => mail.account.update(accountId, { lastSyncAt })),
     stored: async () => {
       const { objects } = await env.MAIL.list({ prefix: `accounts/${accountConfigId}/` });
       return objects.map(({ key }) => key).sort();
@@ -77,4 +79,17 @@ it("syncs and clears up for one person only, and leaves the draft files of anoth
 
   expect(await first.stored()).toEqual([first.file]);
   expect(first.synced()).toEqual([first.accountId]);
+});
+
+it("syncs an account again 15 minutes after its last sync, and not before", async () => {
+  const { accountId, syncedAt, synced, tick } = await writer("away");
+  const lastSyncAt = Date.now();
+  const due = lastSyncAt + 15 * 60 * 1000;
+  await syncedAt(lastSyncAt);
+
+  await tick(due - 1);
+  expect(synced()).toEqual([]);
+
+  await tick(due);
+  expect(synced()).toEqual([accountId]);
 });
