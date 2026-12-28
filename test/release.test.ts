@@ -121,6 +121,7 @@ const account = (consumers: Record<string, string> = {}) => {
         backlog: queue === sendQueue ? underWay + waiting : 0,
       }),
       wait: async (ms: number) => pass(ms),
+      migrate: () => step("migrate"),
       awaitRelease: () => step("await the release"),
       sameContract: async () => sameContract,
     });
@@ -165,6 +166,7 @@ for (const from of ["app", consumer]) {
       ...mailJobQueues
         .filter(() => from !== consumer)
         .map((queue) => `queues consumer worker remove ${queue} ${from}`),
+      "migrate",
       "deploy sync.jsonc",
       "deploy jobs.jsonc",
       "deploy app.jsonc",
@@ -234,11 +236,16 @@ test("the same contract pauses nothing, also while a send is under way", async (
   cloudflare.keepContract();
   cloudflare.send(Number.POSITIVE_INFINITY);
   await cloudflare.release("SyncWorker");
-  assert.deepEqual(cloudflare.log, ["deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"]);
+  assert.deepEqual(cloudflare.log, [
+    "migrate",
+    "deploy sync.jsonc",
+    "deploy jobs.jsonc",
+    "deploy app.jsonc",
+  ]);
 });
 
 test("the same contract: a stop leaves the queues running, and the next release finishes", async () => {
-  for (const at of [0, 1, 2]) {
+  for (const at of [0, 1, 2, 3]) {
     const cloudflare = account(heldBy("app-sync"));
     cloudflare.keepContract();
     cloudflare.stop(at);
@@ -248,7 +255,7 @@ test("the same contract: a stop leaves the queues running, and the next release 
     await cloudflare.release("SyncWorker");
     assert.deepEqual(
       cloudflare.log,
-      ["deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"],
+      ["migrate", "deploy sync.jsonc", "deploy jobs.jsonc", "deploy app.jsonc"],
       `at ${at}`,
     );
   }
@@ -261,6 +268,7 @@ const fanoutMoves = [
     consumer: "app-jobs",
     jobsQueues: ["fanout"],
     order: [
+      "migrate",
       "deploy sync.jsonc",
       `queues consumer worker remove ${fanout} app`,
       "deploy jobs.jsonc",
@@ -273,6 +281,7 @@ const fanoutMoves = [
     consumer: "app",
     jobsQueues: [],
     order: [
+      "migrate",
       "deploy sync.jsonc",
       "deploy jobs.jsonc",
       `queues consumer worker remove ${fanout} app-jobs`,

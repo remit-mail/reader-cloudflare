@@ -239,6 +239,7 @@ const release = (): Promise<void> => {
       backlog: backlogOf(queue),
     }),
     wait,
+    migrate: () => undefined,
     awaitRelease: () => undefined,
     sameContract: () => false,
   });
