@@ -2,6 +2,7 @@ import { RefusedForNowError } from "@remit/mailbox-service";
 import { eml, FakeImapServer } from "@remit/mailbox-service/test-helpers/fake-imap";
 import { expect, it } from "vitest";
 import migrations from "../../migrations/mail/migrations";
+import { envelopeOf } from "../../src/queue/routing";
 import { personOn } from "../fixtures/person-on-server";
 import { folderIn, syncFolder } from "../fixtures/tenant-mail";
 
@@ -66,6 +67,29 @@ it.each([
   for (const job of changes) expect(await deliver(job)).toBe("Acked");
   expect(server.uids("INBOX")).toHaveLength(1);
   expect(await listed()).toEqual(asTheServerHasIt);
+});
+
+it("starts the next page of a bulk change once every change before it is done", async () => {
+  const { accountConfigId, accountId, changes, deliver, jobs, tenantId } =
+    await personWhoMoves("next-page");
+  const page = { type: "OrganizeJob", accountConfigId, organizeJobId: "job" } as const;
+  const next = envelopeOf(
+    { tenantId, correlationId: "test" },
+    { type: "ORGANIZE_NEXT", accountId, eventId: "next", timestamp: 1, job: page },
+  );
+  /** What a delivery of the next page leaves on the queues. */
+  const afterNext = async () => {
+    jobs.length = 0;
+    expect(await deliver(next)).toBe("Acked");
+    return jobs.map(({ event }) => event);
+  };
+
+  expect(changes).toHaveLength(2);
+  for (const change of changes) {
+    expect(await afterNext()).toEqual([next.event]);
+    expect(await deliver(change)).toBe("Acked");
+  }
+  expect(await afterNext()).toEqual([page]);
 });
 
 it("ends what waits when this release arrives, and its jobs then do nothing", async () => {
