@@ -66,6 +66,7 @@ const workerEnv = (contentType = "text/html; charset=iso-8859-1"): Env =>
       })),
     },
     ASSETS: { fetch: async () => new Response("shell or asset") },
+    LOGIN_OPERATOR: { isDisabled: async (email: string) => email.startsWith("deleted-") },
   }) as unknown as Env;
 
 beforeAll(async () => {
@@ -392,6 +393,16 @@ describe("tenant directory", () => {
     expect(response.status).toBe(429);
     expect(await emailOfTenant(db, sub)).toBe(`${sub}@remit.test`);
   });
+
+  it.each(["/api/me", "/content/part"])(
+    "refuses a person on %s whose sign-in is deleted while Access still lets them in",
+    async (path) => {
+      const sub = `deleted-on-${path}`;
+      const assertion = await token(sub, { email: "deleted-person@remit.test" });
+      expect((await get(path, workerEnv(), assertion)).status).toBe(401);
+      expect(await emailOfTenant(db, sub)).toBeUndefined();
+    },
+  );
 
   it("records a new person in the MCP browser callback", async () => {
     const env = {

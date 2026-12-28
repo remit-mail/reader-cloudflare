@@ -141,6 +141,7 @@ export const auditEvents = sqliteTable(
         | "FactorReset"
         | "Disabled"
         | "Enabled"
+        | "Deleted"
         | "KeysRotated"
         | "KeysRevoked"
         | "InviteRevoked"

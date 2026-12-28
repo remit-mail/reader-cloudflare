@@ -132,6 +132,32 @@ it.each(WORKERS)(
   },
 );
 
+it("deletes the sign-in in the request, and a request that failed can be sent again", async () => {
+  const tenantId = "sign-in-deleted";
+  const { api, fill, inObject, jobs, signInsDeleted } = await personIn(tenantId, "JobsWorker");
+  await fill("mine");
+  await env.DB.prepare(
+    "INSERT INTO mcp_session (id, expires_at, token, updated_at, user_id) VALUES (?1, 0, ?1, 0, ?1)",
+  )
+    .bind(tenantId)
+    .run();
+  const ask = () => api("DELETE", "/me", { confirmEmail: `${tenantId}@remit.test` });
+  const login = await inObject((stores) => (stores as unknown as { env: Env }).env.LOGIN_OPERATOR);
+
+  const down = vi.spyOn(login, "deletePerson").mockRejectedValue(new Error("no answer"));
+  expect((await ask()).status).toBe(500);
+  down.mockRestore();
+  expect(signInsDeleted).toEqual([]);
+
+  expect((await ask()).status).toBe(202);
+  expect(signInsDeleted).toEqual([`${tenantId}@remit.test`]);
+  expect(jobs.map(({ event }) => event.type)).toEqual(["AccountDelete", "AccountDelete"]);
+  const { results } = await env.DB.prepare("SELECT id FROM mcp_session WHERE user_id = ?")
+    .bind(tenantId)
+    .all();
+  expect(results).toEqual([]);
+});
+
 it("empties a mail database only while its account is being deleted", async () => {
   const tenantId = "wiped";
   const { askRemoval, fill, held } = await personIn(tenantId, "JobsWorker");
