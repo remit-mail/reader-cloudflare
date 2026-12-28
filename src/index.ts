@@ -3,8 +3,6 @@ import { isApiDoorPath } from "@remit/mcp-server/app";
 import {
   identityOf,
   isOperator,
-  isSigningOut,
-  SIGNING_OUT_REMOVED,
   type Tenant,
   type VerifiedIdentity,
   verifyAccessIdentity,
@@ -47,7 +45,6 @@ import {
 } from "./log";
 import { serveLoginMail } from "./login-mail";
 import {
-  isMcpBrowserPath,
   isMcpMachinePath,
   isMcpPagePath,
   MCP_API_PATH,
@@ -326,7 +323,6 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
         location: `${env.LOGIN_ORIGIN}/sign-out`,
         // Keep the login cookie so the login Worker can revoke the session.
         "clear-site-data": '"cache", "storage"',
-        "set-cookie": SIGNING_OUT_REMOVED,
         "cache-control": "no-store",
       },
     });
@@ -334,10 +330,6 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   if (url.pathname === LOGIN_MAIL_PATH) return serveLoginMail(request, env);
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
   if (isMcpUploadPath(url.pathname)) return serveMcpUpload(request, env);
-  // Only the app finishes a sign-out, so these pages hand over to it.
-  if (isMcpBrowserPath(url.pathname) && isSigningOut(request)) {
-    return Response.redirect(`${url.origin}/`, 303);
-  }
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);
   if (isMcpPagePath(url.pathname)) {
     return authenticated(request, env, url.pathname, serveMcpPage);
@@ -461,7 +453,7 @@ export default {
     const role = roleOfQueue(batch.queue);
     if (role.kind === "consumed" && (role.family === "smtp" || role.family === "fanout")) {
       const { family } = role;
-      await consumeBatch(batch, family, (envelope, attempt) =>
+      await consumeBatch(batch, env, family, (envelope, attempt) =>
         tenantMail(env, envelope.tenantId).consume(family, envelope, attempt),
       );
       return;

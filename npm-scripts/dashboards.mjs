@@ -116,13 +116,13 @@ const queries = [
   {
     name: "scheduler ticks per tenant",
     description:
-      "Cron scheduler ticks per tenant and outcome: accounts scanned, syncs enqueued, erases listed again as not deleted.",
+      "Cron scheduler ticks per tenant and outcome: accounts scanned, syncs enqueued, moves and erases that got lost and were undone.",
     filters: [eq("event", "scheduler.tick")],
     calculations: [
       count,
       of("sum", "scanned"),
       of("sum", "enqueued"),
-      of("sum", "notErased"),
+      of("sum", "undone"),
       of("sum", "lostChangesFailed"),
       of("sum", "sweepFailed"),
       of("p95", "durationMs"),

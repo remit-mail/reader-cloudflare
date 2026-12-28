@@ -240,7 +240,7 @@ test.describe("IMAP faults", () => {
     expect(deadLettersOf(tenant.identity)).toEqual([]);
   });
 
-  test("a folder recreated under a new UIDVALIDITY lists its new mail beside the old, each with its own text", async () => {
+  test("a folder recreated under a new UIDVALIDITY lists only its new mail, each with its own text", async () => {
     const tenant = newTenant();
     const { json } = tenant;
     const account = await connectImapAccount(json, proxied);
@@ -278,14 +278,10 @@ test.describe("IMAP faults", () => {
       json,
       account,
       FOLDER,
-      (threads) => threads.length === before.length + onServer.length,
-      `the recreated ${FOLDER}'s mail beside the old`,
+      (threads) => threads.length === onServer.length,
+      `only the mail of the recreated ${FOLDER}`,
     );
-    // The host leaves reader's search for mail that left its folder out, so the old mail stays.
-    expect(subjectsOf(newThreads)).toEqual([...subjectsOf(oldThreads), ...onServer].sort());
-    expect(newThreads.map(({ messageId }) => messageId)).toEqual(
-      expect.arrayContaining(oldThreads.map(({ messageId }) => messageId)),
-    );
+    expect(subjectsOf(newThreads)).toEqual(onServer);
 
     for (const thread of newThreads) {
       const served = await waitFor(

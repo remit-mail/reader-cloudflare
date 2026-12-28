@@ -144,27 +144,6 @@ it("does not send again what waited at that point and went out since", async () 
   expect(await mailsSent()).toBe(1);
 });
 
-it("does not send again what waited for a password at that point, when a password is saved later", async () => {
-  const owner = await person("password");
-  const savePassword = () =>
-    owner.api("PATCH", `/accounts/${owner.accountId}`, { password: "password" });
-  await owner.inObject(({ account }) => account.update(owner.accountId, {}, ["passwordHash"]));
-  const id = await owner.writeAndSend();
-  await owner.deliver(owner.jobOf(id));
-  expect(await owner.mail(id)).toMatchObject({ status: "blocked" });
-  const point = await owner.remember();
-  await savePassword();
-  await owner.deliver(owner.jobOf(id));
-  expect(await mailsSent()).toBe(1);
-
-  expect(await owner.restore(point)).toMatchObject({ stoppedMails: 1 });
-
-  await savePassword();
-  await owner.deliver(owner.jobOf(id));
-  expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
-  expect(await mailsSent()).toBe(1);
-});
-
 it("stops every mail but those that are finished or in the person's hands, also in a state it doesn't know", async () => {
   const owner = await person("every-state");
   const after = {

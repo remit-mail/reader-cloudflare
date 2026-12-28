@@ -1,7 +1,6 @@
 import { type ProcessContext, processEvent } from "@remit/imap-worker/process";
 import { UnservedEventError } from "../mail/reported-job";
-import { attemptsOn, type JobFamily, type ReaderEvent } from "../queue/routing";
-import { likeToday } from "./earlier-folder-change";
+import type { JobFamily, ReaderEvent } from "../queue/routing";
 
 const consumeSync = (
   event: ReaderEvent,
@@ -11,7 +10,7 @@ const consumeSync = (
   switch (event.type) {
     case "SYNC_MAILBOXES":
     case "SYNC_MESSAGES":
-      return processEvent(event, context, attempts, async () => attemptsOn("sync"));
+      return processEvent(event, context, attempts);
     default:
       throw new UnservedEventError("sync", event.type);
   }
@@ -24,13 +23,13 @@ const consumeBody = (
 ): Promise<void> => {
   switch (event.type) {
     case "SYNC_MESSAGE_BODY":
-      return processEvent(event, context, attempts, async () => attemptsOn("body"));
+      return processEvent(event, context, attempts);
     default:
       throw new UnservedEventError("body", event.type);
   }
 };
 
-const consumeMutation = async (
+const consumeMutation = (
   event: ReaderEvent,
   context: ProcessContext,
   attempts: number,
@@ -39,15 +38,12 @@ const consumeMutation = async (
     case "FLAG_PUSH":
     case "MOVE_MAIL":
     case "ERASE_MAIL":
-    case "APPEND_SENT_MESSAGE":
-    case "DELETE_ACCOUNT_OBJECTS":
-      return processEvent(event, context, attempts, async () => attemptsOn("mutation"));
     case "MAILBOX_CREATE":
     case "MAILBOX_RENAME":
     case "MAILBOX_DELETE":
-      return processEvent(await likeToday(event, context.client), context, attempts, async () =>
-        attemptsOn("mutation"),
-      );
+    case "APPEND_SENT_MESSAGE":
+    case "DELETE_ACCOUNT_OBJECTS":
+      return processEvent(event, context, attempts);
     default:
       throw new UnservedEventError("mutation", event.type);
   }

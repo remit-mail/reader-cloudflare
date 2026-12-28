@@ -3,7 +3,12 @@ import type { JobsEnv } from "../env";
 import { messageOf } from "../error-kind";
 import { log, withLogContext } from "../log";
 import { deliverOnce } from "../queue/consume";
-import { type CalendarJobEvent, type QueueEnvelope, retryDelaySeconds } from "../queue/routing";
+import {
+  type CalendarJobEvent,
+  OTHER_RELEASE_DELAY_SECONDS,
+  type QueueEnvelope,
+  retryDelaySeconds,
+} from "../queue/routing";
 import { CALENDAR_JOB_TRIES } from "./calendar-jobs";
 import { handOver } from "./hand-over";
 
@@ -16,7 +21,8 @@ const family = "calendar";
 type CalendarEnvelope = QueueEnvelope<CalendarJobEvent>;
 
 /**
- * Hands a job to a run and waits for its end. It fails with the kind of the error alone, because the
+ * Hands a job to a run and waits for its end. The answer says whether it has to wait for an earlier
+ * edit of the same event, and that is no failure. It fails with the kind of the error alone, because the
  * Workflow keeps what a step throws. The log has the rest.
  */
 const runOnce = async (
@@ -24,12 +30,14 @@ const runOnce = async (
   kind: "InWorkflow" | "GivenUp",
   job: CalendarEnvelope,
   attempt: number,
-): Promise<void> => {
+): Promise<boolean> => {
   const report = await deliverOnce(family, job, attempt, (envelope) =>
     // The end of this call ends the run too. A step that runs out of time leaves its run going.
     handOver(env, { kind, family, envelope, attempt }, AbortSignal.timeout(RUN_MAX_MS)),
   );
-  if (report.outcome !== "Acked") throw new Error(report.errorKind);
+  if (report.outcome === "Acked") return false;
+  if (report.errorKind === "earlierChange") return true;
+  throw new Error(report.errorKind);
 };
 
 /** One job of a connected calendar, on no queue: a long one holds up nobody else's. */
@@ -40,20 +48,22 @@ export class CalendarJob extends WorkflowEntrypoint<JobsEnv, CalendarEnvelope> {
   ): Promise<void> {
     const { correlationId, tenantId, event } = payload;
     try {
-      await step.do(
-        "run the job",
-        {
-          retries: {
-            limit: CALENDAR_JOB_TRIES - 1,
-            // The default backoff would multiply what this function answers.
-            delay: ({ ctx, error }) =>
-              `${retryDelaySeconds(family, ctx.attempt, messageOf(error))} seconds`,
-            backoff: "constant",
+      const run = () =>
+        step.do(
+          "run the job",
+          {
+            retries: {
+              limit: CALENDAR_JOB_TRIES - 1,
+              // The default backoff would multiply what this function answers.
+              delay: ({ ctx, error }) =>
+                `${messageOf(error) === "otherRelease" ? OTHER_RELEASE_DELAY_SECONDS : retryDelaySeconds(family, ctx.attempt)} seconds`,
+              backoff: "constant",
+            },
+            timeout: STEP_MAX_MS,
           },
-          timeout: STEP_MAX_MS,
-        },
-        ({ attempt }) => runOnce(this.env, "InWorkflow", payload, attempt),
-      );
+          ({ attempt }) => runOnce(this.env, "InWorkflow", payload, attempt),
+        );
+      while (await run()) await step.sleep("wait for the earlier edit", "10 seconds");
     } catch (error) {
       // A step of its own, because the next one can be tried again.
       await step.do("log that it gave up", async () => {

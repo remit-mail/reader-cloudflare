@@ -4,12 +4,11 @@ import { expect, inject, it, vi } from "vitest";
 import migrations from "../../migrations/mail/migrations";
 import type { TenantRepositories } from "../../src/mail/memory-mailbox-lock";
 import { workersSmtpSocket } from "../../src/mail/smtp-connect";
-import { attemptsOn, type QueueEnvelope } from "../../src/queue/routing";
+import type { QueueEnvelope } from "../../src/queue/routing";
 import { personWith } from "../fixtures/person";
 
 const { smtpPort, control } = inject("mailServers").sendOnce;
 
-const LAST = attemptsOn("smtp");
 const MAY_HAVE_ARRIVED = expect.stringContaining("may already have been delivered");
 const UNFILED = { status: "unfiled", lastError: MAY_HAVE_ARRIVED };
 
@@ -112,7 +111,7 @@ it("sends one mail when the object stops in the middle of a send, and says that 
 
 it("lets the dead letter settle a send that stopped in its last delivery", async () => {
   const mail = await sender("stopped-last");
-  const cutOff = mail.delivery(LAST);
+  const cutOff = mail.delivery(1);
   await tookTheMail();
   await mail.stop();
   expect(await cutOff).toBe("Retried");
@@ -176,11 +175,11 @@ it.each(["sent", "sending"])(
 );
 
 it.each([
-  ["delivery", (mail: Mail) => mail.delivery(LAST)],
+  ["delivery", (mail: Mail) => mail.delivery(2)],
   ["dead letter", (mail: Mail) => mail.deadLetter()],
 ] as const)("keeps a second %s waiting while the first still sends", async (name, second) => {
   const mail = await sender(`overlap-${name}`);
-  const first = mail.delivery(LAST - 1);
+  const first = mail.delivery(1);
   await tookTheMail();
   const ended = vi.fn();
   const later = second(mail).finally(ended);
@@ -305,8 +304,8 @@ it.each(MOMENTS)(
 
     if (moment === "at once") {
       expect(status).toBe("queued");
-      expect(await mail.outbox()).toMatchObject({ status: "sent" });
-      expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
+      expect(await mail.outbox()).toMatchObject({ status: "failed" });
+      expect(await mailServer("GET")).toEqual({ connections: 0, mails: 0 });
       return;
     }
     expect(status).toBe("sending");
