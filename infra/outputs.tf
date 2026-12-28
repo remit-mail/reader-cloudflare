@@ -79,14 +79,6 @@ output "agent_client_secret" {
   sensitive   = true
 }
 
-output "microsoft_oauth" {
-  description = "MSOAUTH_CLIENT_ID and the MSOAUTH_CLIENT_SECRET binding in the rendered wrangler.deploy.jsonc; null when the deploy config sets no Microsoft app."
-  value = local.microsoft_oauth ? {
-    client_id   = nonsensitive(var.msoauth.client_id)
-    secret_name = cloudflare_secrets_store_secret.msoauth_client_secret[0].name
-  } : null
-}
-
 output "classification_default" {
   description = "CLASSIFICATION_DEFAULT_PRESET, CLASSIFICATION_DEFAULT_MODEL, CLASSIFICATION_DEFAULT_BASE_URL and the CLASSIFICATION_DEFAULT_API_KEY binding in the rendered configs of the three Workers; null when the deploy secrets set no classifier, and model or base_url is null when they leave it out."
   value = local.classification_default ? {

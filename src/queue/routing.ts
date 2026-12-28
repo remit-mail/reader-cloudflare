@@ -41,7 +41,6 @@ export const FAMILY_OF = {
   MAILBOX_DELETE: "mutation",
   MESSAGE_MOVE: "mutation",
   MESSAGE_DELETE: "mutation",
-  MESSAGE_COPY: "mutation",
   EMPTY_TRASH: "mutation",
   APPEND_SENT_MESSAGE: "mutation",
   DELETE_ACCOUNT_OBJECTS: "mutation",
@@ -70,10 +69,6 @@ export const MAX_RETRIES = {
 } as const satisfies Record<QueueFamily, number>;
 
 export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] + 1;
-
-// How long Cloudflare keeps a job on the mutation queue: the retention period of the queue, which
-// infra/main.tf leaves at the default of four days.
-export const MUTATION_JOB_KEPT_MS = 345_600 * 1000;
 
 // As long as a running object may keep its old code. A refusal uses up a try, so when such
 // releases follow each other closely, a job is refused once for each: a mutation and a fanout job

@@ -7,21 +7,19 @@ import {
   configLiterals,
   parseDeployConfig,
   readDeploySecrets,
-  stageConfig,
+  signInSecretsOf,
   tofuVars,
 } from "./deploy-config.mjs";
 import { PROJECT } from "./env.mjs";
 import { mailContractOf } from "./mail-contract.mjs";
 import { oauthClientUpsertSql } from "./oauth-client.mjs";
 import { releaseWorkers } from "./release.mjs";
-import { repairFilterFromDomain } from "./repair-filter-from-domain.mjs";
 import { grantRunner } from "./runner-grant.mjs";
 import { failOnHits, scanRepo } from "./scan-no-config.mjs";
 import { DEV, PAUSED_FAMILIES, PROD } from "./stages.mjs";
 import { ensureStoreSecret, hasStoreSecret } from "./store-secret.mjs";
 import { BUILDER_SECRETS_BUCKET, requireEnv, tofuEnv, tofuInit, tofuRunner } from "./tofu.mjs";
 import {
-  GOOGLE_CLIENT_SECRETS,
   JOBS_WRANGLER_DEPLOY_CONFIG,
   LOGIN_WRANGLER_DEPLOY_CONFIG,
   loginAuthSecretName,
@@ -179,14 +177,11 @@ const deployStage = async (stage) => {
       comment: `better-auth secret of ${PROJECT}; delete it and deploy to rotate`,
     });
   }
-  if (stageConfig(config, stage).google_services) {
-    const found = await Promise.all(
-      GOOGLE_CLIENT_SECRETS.map((name) => hasStoreSecret(store, name)),
-    );
-    outputs.google_client_in_store = found.every(Boolean);
-    console.log(
-      `deploy: Google is on; ${GOOGLE_CLIENT_SECRETS.join(" and ")} are ${outputs.google_client_in_store ? "in" : "not both in"} the Secrets Store`,
-    );
+  const wanted = signInSecretsOf(config, stage);
+  const found = await Promise.all(wanted.map((name) => hasStoreSecret(store, name)));
+  outputs.sign_in_secrets = wanted.filter((_name, at) => found[at]);
+  for (const [at, name] of wanted.entries()) {
+    console.log(`deploy: ${name} is ${found[at] ? "" : "not "}in the Secrets Store`);
   }
 
   const rendered = writeWranglerDeploy(outputs, config, stage);
@@ -206,7 +201,6 @@ const deployStage = async (stage) => {
   );
 
   exitOnFailure(migrate(WRANGLER_DEPLOY_CONFIG, outputs.d1_database_name));
-  exitOnFailure(repairFilterFromDomain(WRANGLER_DEPLOY_CONFIG, outputs.d1_database_name));
   exitOnFailure(migrate(LOGIN_WRANGLER_DEPLOY_CONFIG, outputs.login_d1_database_name));
   exitOnFailure(upsertOAuthClient(outputs));
   exitOnFailure(wrangler(["deploy", "--config", LOGIN_WRANGLER_DEPLOY_CONFIG]));

@@ -12,14 +12,13 @@ import {
   spamPipelineFromEnv,
 } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { MailboxSyncStatus, OutboxMessageStatus } from "@remit/domain-enums";
+import { OutboxMessageStatus } from "@remit/domain-enums";
 import {
   composeSqliteRepositories,
   SearchIndex,
   type SqliteStores,
   syncStore,
 } from "@remit/drizzle-service";
-import { recordCreateOutcome } from "@remit/imap-worker/mailbox-management";
 import { createConnectionPool, readSentMessage } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
@@ -61,13 +60,11 @@ import { OtherReleaseError } from "../error-kind";
 import { withPartition, withTenantWork } from "../http";
 import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
-import type { LargeMailCheck, MailPoints } from "../operator-settings-contract";
+import type { MailPoints } from "../operator-settings-contract";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
-import { waitingFlagChanges } from "../waiting-flag-changes";
 import { purgeContext } from "./account-purge";
 import { runFanoutJob } from "./fanout-jobs";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
-import { checkLargeMail } from "./large-mail-check";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
 import { queueingContext, sendContext } from "./process-context";
@@ -371,16 +368,6 @@ export class TenantMail extends DurableObject<Env> {
     return restore === undefined || restore === last ? undefined : { state: "PutBack" };
   }
 
-  failFolderCreate(accountId: string, mailboxId: string): Promise<void> {
-    return recordCreateOutcome(
-      this.mail.mailbox,
-      accountId,
-      mailboxId,
-      MailboxSyncStatus.failed,
-      "the create was cut off before its result was saved",
-    );
-  }
-
   /** Settles the mail of a send job the queue gave up on. It never sends. */
   async settleDeadSend(
     tenantId: string,
@@ -420,13 +407,6 @@ export class TenantMail extends DurableObject<Env> {
     });
   }
 
-  /** Sends a draft to a mail server in memory, for `smoke:dev`. Only dev sets the var. */
-  async checkLargeMail(tenantId: string, outboxMessageId: string): Promise<LargeMailCheck> {
-    if (this.env.DEV_MAINTENANCE === undefined) throw new Error("only dev checks a large mail");
-    const { client, send } = await this.compose(tenantId);
-    return checkLargeMail(client, send, deriveAccountConfigId(tenantId), outboxMessageId);
-  }
-
   async bodyReadMiss(tenantId: string, input: BodyReadMissInput): Promise<BodyReadMiss> {
     return resolveBodyReadMiss((await this.compose(tenantId)).client, input);
   }
@@ -452,11 +432,6 @@ export class TenantMail extends DurableObject<Env> {
         undoableSince(restoredOf(this.ctx.storage)) !== undefined,
       );
     });
-  }
-
-  /** How many read and star changes wait here for the mail server. It changes nothing. */
-  waitingFlagChanges(): ReturnType<typeof waitingFlagChanges> {
-    return waitingFlagChanges(this.ctx.storage.sql, Date.now());
   }
 
   /** The points this database can go back to around a time. It changes nothing. */

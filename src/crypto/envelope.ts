@@ -26,9 +26,7 @@ const decodeBase64 = (value: string): Uint8Array =>
 const wrapContext = (tenantId: string, keyVersion: number): Uint8Array =>
   encoder.encode(`tenant_key:${tenantId}:${keyVersion}`);
 
-type MasterKeyEnv = Pick<MailEnv, "MASTER_KEY">;
-
-const importMasterKey = async (env: MasterKeyEnv): Promise<CryptoKey> => {
+const importMasterKey = async (env: MailEnv): Promise<CryptoKey> => {
   const raw = decodeBase64(await env.MASTER_KEY.get());
   if (raw.byteLength !== MASTER_KEY_BYTES) {
     throw new Error(`MASTER_KEY must decode to ${MASTER_KEY_BYTES} bytes`);
@@ -121,44 +119,3 @@ const tenantDataKeys = (env: MailEnv, tenantId: string): DataKeyProvider => ({
 
 export const tenantSecrets = (env: MailEnv, tenantId: string): SecretsService =>
   createSecretsService(createCachedDataKeyProvider(tenantDataKeys(env, tenantId)));
-
-export interface SealedSecret {
-  readonly sealed: Uint8Array;
-  readonly iv: Uint8Array;
-  readonly keyVersion: number;
-}
-
-export type SecretPurpose = "sign_in_client:google";
-
-const secretContext = (purpose: SecretPurpose, keyVersion: number): Uint8Array =>
-  encoder.encode(`${purpose}:${keyVersion}`);
-
-export const sealSecret = async (
-  env: MasterKeyEnv,
-  purpose: SecretPurpose,
-  value: string,
-): Promise<SealedSecret> => {
-  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
-  const sealed = await crypto.subtle.encrypt(
-    { name: AES_GCM, iv, additionalData: secretContext(purpose, MASTER_KEY_VERSION) },
-    await importMasterKey(env),
-    encoder.encode(value),
-  );
-  return { sealed: new Uint8Array(sealed), iv, keyVersion: MASTER_KEY_VERSION };
-};
-
-export const openSecret = async (
-  env: MasterKeyEnv,
-  purpose: SecretPurpose,
-  secret: SealedSecret,
-): Promise<string> => {
-  if (secret.keyVersion !== MASTER_KEY_VERSION) {
-    throw new Error(`no master key for key_version ${secret.keyVersion}`);
-  }
-  const plaintext = await crypto.subtle.decrypt(
-    { name: AES_GCM, iv: secret.iv, additionalData: secretContext(purpose, secret.keyVersion) },
-    await importMasterKey(env),
-    secret.sealed,
-  );
-  return new TextDecoder().decode(plaintext);
-};

@@ -77,7 +77,6 @@ export const syncFolder = (
     mail.mailbox,
     mail.mailboxSpecialUse,
     mail.message,
-    mail.envelope,
     mail.address,
     mail.threadMessage,
     new SyncWarningService(mail.syncWarning),

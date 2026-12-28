@@ -2,8 +2,8 @@ import { env as testEnv } from "cloudflare:workers";
 import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { expect, it, vi } from "vitest";
 import type { Env } from "../../src/env";
-import { addMadeUpMails } from "../../src/made-up-mails";
 import type { QueueEnvelope } from "../../src/queue/routing";
+import { addMadeUpMails } from "../fixtures/made-up-mails";
 import { personWith } from "../fixtures/person";
 import { accountIn } from "../fixtures/tenant-mail";
 

@@ -103,10 +103,6 @@ const FILTERED: Message = {
   body: "Rope, two shackles and a fender.",
 };
 const FILTERED_WORD = "chandlery";
-const COPIED: Message = {
-  subject: "Copied to Archive, then deleted from INBOX",
-  body: "The Archive copy keeps this body.",
-};
 const TRASHED: Message[] = [
   { subject: "Trashed with the others: tide notice", body: "Low water at 12:24." },
   { subject: "Trashed with the others: berth change", body: "Moved to berth seven." },
@@ -370,7 +366,7 @@ test.describe("reader on a local Worker", () => {
 
     await page.goto("/");
     await page.getByRole("button", { name: "Add your first account" }).click();
-    await page.getByRole("button", { name: /^Another mail account/ }).click();
+    await page.getByRole("button", { name: /^Another mail provider/ }).click();
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.locator("#onboarding-email").fill(imapUser);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -818,56 +814,6 @@ test.describe("reader on a local Worker", () => {
     );
   });
 
-  test("a copy keeps its body in R2 after its original is deleted for good", async () => {
-    await appendMessages(imapUser, [COPIED]);
-    await api.triggerSync(shared.accountId);
-    const originalId = await api.messageIdForSubject(shared.inboxId, COPIED.subject);
-    await storedObjectsOf(originalId, `the body of "${COPIED.subject}" in R2`);
-    // The object lands in R2 before its key is on the row, and a copy made in between gets a body of its own.
-    expect(await api.getRawMessage(originalId)).toContain(COPIED.body);
-    const archiveId = await mailboxIdByPath("Archive");
-    const copied = await api.request("POST", "/messages/copy", {
-      messageIds: [originalId],
-      destinationMailboxId: archiveId,
-    });
-    expect(copied.status).toBe(200);
-    expect(await copied.json()).toEqual({ successCount: 1, failureCount: 0 });
-    await waitForServerMailbox(
-      imapUser,
-      "Archive",
-      (subjects) => subjects.includes(COPIED.subject),
-      {
-        what: `"${COPIED.subject}" copied into Archive`,
-      },
-    );
-    const copyId = await api.messageIdForSubject(archiveId, COPIED.subject);
-    const onServer = await serverRawSourceForSubject(imapUser, "Archive", COPIED.subject);
-    expect(onServer).toContain(COPIED.body);
-    expect(await api.getRawMessage(copyId)).toBe(onServer);
-
-    expect(await api.deleteMessages([originalId])).toMatchObject({
-      successCount: 1,
-      failureCount: 0,
-    });
-    await waitForServerMailbox(imapUser, "Trash", (subjects) => subjects.includes(COPIED.subject), {
-      what: `"${COPIED.subject}" in Trash`,
-    });
-    expect((await api.emptyTrash(shared.accountId)).deletedCount).toBeGreaterThan(0);
-    await waitForServerMailbox(imapUser, "Trash", (subjects) => subjects.length === 0, {
-      what: "an empty Trash",
-    });
-    await waitFor(
-      async () => (await api.request("GET", `/messages/${originalId}`)).status,
-      (status) => status === 404,
-      { timeoutMs: 60_000, what: `the original "${COPIED.subject}" gone from the read model` },
-    );
-    await new Promise((settle) => setTimeout(settle, QUEUE_SETTLE_MS));
-
-    expect(r2ObjectsOf(originalId)).toBe(1);
-    expect(await api.getRawMessage(copyId)).toBe(onServer);
-    expect(await plainTextOf(copyId)).toContain(COPIED.body);
-  });
-
   test("emptying a Trash of several messages takes every one of their objects off R2", async () => {
     await appendMessages(imapUser, TRASHED);
     await api.triggerSync(shared.accountId);
@@ -1038,7 +984,7 @@ test.describe("reader on a local Worker", () => {
     ]);
     expect((await fetch(shared.exportUrl)).status).toBe(404);
     expect(d1RowsIn("filter")).toBe(0);
-    expect(d1RowsIn("account_config")).toBe(0);
+    expect(d1RowsIn("account_config")).toBe(others.length);
     expect(tenantsIn("tenant_key")).toEqual(others);
     expect(tenantsIn("tenant_account_config")).toEqual(others);
 

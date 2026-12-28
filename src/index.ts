@@ -20,12 +20,13 @@ import { commit, mailContract } from "./commit";
 import { isContentPath, isExportPath, serveContent } from "./content/route";
 import { isUploadPath, serveUpload } from "./content/upload";
 import { d1Queries, withD1Meter } from "./db/client";
-import { isDevMaintenancePath, serveDevMaintenance, serveHangingFeed } from "./dev-maintenance";
+import { serveHangingFeed } from "./dev-maintenance";
 import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import {
   apiError,
   dropTenantWork,
+  notFound,
   quotaExceeded,
   rateLimited,
   refusedApiBody,
@@ -58,6 +59,7 @@ import {
   callbackTenant,
   feedNotFound,
   feedRateLimited,
+  isProviderPath,
   loggedPath,
   oauthRefused,
   reportedTenant,
@@ -65,7 +67,7 @@ import {
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
 import { consumeBatch, refuseQueue } from "./queue/consume";
-import { parkDeadLetter, settleDeadFolderChange } from "./queue/dead-letter";
+import { parkDeadLetter } from "./queue/dead-letter";
 import { FAMILY_OF, parseEnvelope, roleOfQueue } from "./queue/routing";
 import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
@@ -107,14 +109,10 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
   if (parsed.ok) {
     const { envelope } = parsed;
     const { tenantId, event } = envelope;
-    // The last delivery of a folder change, a send or a copy for Sent can die before it
-    // writes its outcome, and nothing after the dead letter would settle the folder or the
-    // mail. One store being down must not keep the other from its write.
+    // The last delivery of a send or a copy for Sent can die before it writes its outcome,
+    // and nothing after the dead letter would settle the mail. One store being down must not
+    // keep the other from its write.
     const results = await Promise.allSettled([
-      event.type === "MAILBOX_CREATE" &&
-        tenantMail(env, tenantId).failFolderCreate(event.accountId, event.mailboxId),
-      (event.type === "MAILBOX_RENAME" || event.type === "MAILBOX_DELETE") &&
-        settleDeadFolderChange(env, envelope, event),
       event.type === "SEND_MESSAGE" &&
         tenantMail(env, tenantId).settleDeadSend(
           tenantId,
@@ -308,6 +306,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     if (reported.state === "Nothing") return new Response(null, { status: 204 });
     return servePublic(request, env, reported.tenantId);
   }
+  if (isProviderPath(url.pathname)) return notFound("sign-in provider");
   // Access bypasses /signout and every path under it; only the exact path answers.
   if (url.pathname.startsWith("/signout/")) return new Response(null, { status: 404 });
   if (url.pathname === "/signout") {
@@ -325,7 +324,6 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     });
   }
   if (url.pathname === LOGIN_MAIL_PATH) return serveLoginMail(request, env);
-  if (isDevMaintenancePath(url.pathname)) return serveDevMaintenance(request, env, url.pathname);
   if (url.pathname === MCP_API_PATH) return serveMcpApi(request, env);
   if (isMcpUploadPath(url.pathname)) return serveMcpUpload(request, env);
   if (isMcpMachinePath(url.pathname)) return serveMcpMachine(request, env);
