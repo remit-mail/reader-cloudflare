@@ -236,8 +236,12 @@ const loginSignOut = async (page: Page) => {
   return page.waitForRequest(url);
 };
 
+// The app first asks with a GET whether the Worker is there.
 const signOutResponse = (page: Page) =>
-  page.waitForResponse((response) => new URL(response.url()).pathname === "/signout");
+  page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/signout" && response.request().method() === "POST",
+  );
 
 const expectSignedOut = async (response: Response) => {
   expect(response.status()).toBe(303);

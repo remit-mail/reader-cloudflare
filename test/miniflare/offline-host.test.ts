@@ -171,6 +171,51 @@ describe("offline host contract", () => {
     }
   });
 
+  it("refuses every signed-in request while a sign-out is under way", async () => {
+    const cookie = `other=1; remit-signing-out=true; CF_Authorization=${await token()}`;
+    for (const assertion of [undefined, await token()]) {
+      for (const path of [
+        "/api/session",
+        "/api/me",
+        `/content/${bodyKey}`,
+        `/${buildExportArchiveKey(PARTITION, "job")}`,
+      ]) {
+        const env = workerEnv();
+        const response = await get(path, env, assertion, { headers: { cookie } });
+        expect(response.status, path).toBe(401);
+        expect(response.headers.has("X-Remit-Partition")).toBe(false);
+        expect(env.MAIL.get).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it.each(["/consent?client_id=x", "/device?user_code=ABCD", "/auth/oauth2/authorize?client_id=x"])(
+    "sends %s to the app while a sign-out is under way",
+    async (path) => {
+      const response = await get(path, workerEnv(), await token(), {
+        headers: { cookie: "remit-signing-out=true" },
+        redirect: "manual",
+      });
+      expect(response.status).toBe(303);
+      expect(response.headers.get("Location")).toBe(`${ORIGIN}/`);
+    },
+  );
+
+  it("still serves the app and the sign-out itself while a sign-out is under way", async () => {
+    const cookie = "remit-signing-out=true";
+    const env = { ...workerEnv(), LOGIN_ORIGIN: "https://login.remit.test" };
+    for (const path of ["/", "/mail/inbox", "/config.js", "/sw.js"]) {
+      expect((await get(path, env, undefined, { headers: { cookie } })).status, path).toBe(200);
+    }
+    expect((await get("/signout", env, undefined, { headers: { cookie } })).status).toBe(403);
+    const signedOut = await get("/signout", env, undefined, {
+      method: "POST",
+      headers: { cookie, origin: ORIGIN },
+    });
+    expect(signedOut.status).toBe(303);
+    expect(signedOut.headers.get("Location")).toBe("https://login.remit.test/sign-out");
+  });
+
   it("names the web bundle's build on accepted, refused and failed API answers", async () => {
     const webBuild = inject("webBuild");
     expect(webBuild).toMatch(/^[0-9a-f]{40}$/);

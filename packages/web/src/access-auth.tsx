@@ -37,7 +37,11 @@ const renewOnce = (): boolean => {
   return true;
 };
 
-const signOut = (): void => {
+// The form leaves the page before its answer comes, so ask first whether the Worker is there:
+// it refuses a GET with 403. `sessionFetch` lets nothing through while the app signs out.
+const signOut = async (): Promise<void> => {
+  const { status } = await fetch("/signout", { cache: "no-store" });
+  if (status !== 403) throw new Error(`Sign-out answered ${status}`);
   const form = document.createElement("form");
   form.method = "post";
   form.action = "/signout";
