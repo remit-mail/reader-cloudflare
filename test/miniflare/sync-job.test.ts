@@ -126,15 +126,31 @@ it("sends a sync out again that met the other release, however far it was", asyn
   expect(message.retry).not.toHaveBeenCalled();
 });
 
-it("tries a sync once more, at once, only when it was cut off", async () => {
+it("tries a sync once more, at once, only when it was cut off or did not begin", async () => {
+  const call = callOver(tenantObject);
   const failed = await deliver(
-    callOver(tenantObject),
-    () => Promise.reject(new Error("the mail server said no")),
+    call,
+    async () => {
+      await readOver(call);
+      throw new Error("the mail server said no");
+    },
     1,
     "sync",
   );
   expect(failed.message.ack).toHaveBeenCalledOnce();
   expect(failed.message.retry).not.toHaveBeenCalled();
+
+  const lost = { mailSql: () => Promise.reject(new Error("Network connection lost.")) };
+  const handle = vi.fn();
+  const notBegun = await deliver(
+    callOver(() => lost as unknown as MailSqlStub),
+    handle,
+    1,
+    "sync",
+  );
+  expect(handle).not.toHaveBeenCalled();
+  expect(notBegun.message.ack).not.toHaveBeenCalled();
+  expect(notBegun.message.retry).toHaveBeenCalledExactlyOnceWith(undefined);
 
   const cutOff = { attempts: 1, body: failed.message.body, ack: vi.fn(), retry: vi.fn() };
   await consumeBatch(
