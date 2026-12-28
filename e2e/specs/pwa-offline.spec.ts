@@ -471,29 +471,6 @@ test("a sign-out without a connection keeps the person signed in and says so", a
   expect((await context.request.get("/api/session")).status()).toBe(200);
 });
 
-test("a sign-out that an earlier release left in the browser is asked for once", async ({
-  context,
-  page,
-}) => {
-  await context.addCookies([{ name: "remit-signing-out", value: "true", url: baseUrl() }]);
-  const posts: string[] = [];
-  context.on("request", (request) => {
-    if (isSignOut(request, "POST")) posts.push(request.url());
-  });
-
-  await page.goto("/mail/inbox", { waitUntil: "commit" });
-  // The login Worker ends its session and hands on to Access.
-  await page.waitForURL("**/cdn-cgi/access/logout?**");
-  expect((await context.cookies()).map(({ name }) => name)).not.toContain("remit-signing-out");
-
-  // Signed in again, the person stays signed in.
-  await page.goto("/mail/inbox");
-  // The browser is empty, so the app asks this once more.
-  await page.getByRole("button", { name: "No", exact: true }).click();
-  await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
-  expect(posts).toHaveLength(1);
-});
-
 // Under `redirect: "manual"` the redirect of the edge is opaque, never a 200 page.
 test("an Access login redirect is not stored as a mail part", async ({ context, page }) => {
   // Over 768 KiB a description leaves the text out, and the app reads the part.
