@@ -46,6 +46,7 @@ import {
   withLogContext,
 } from "./log";
 import { serveLoginMail } from "./login-mail";
+import { endBulkChange } from "./mail-port/end-bulk-change";
 import {
   isMcpMachinePath,
   isMcpPagePath,
@@ -125,6 +126,8 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
         ),
       event.type === "APPEND_SENT_MESSAGE" &&
         tenantMail(env, tenantId).settleDeadFiling(tenantId, event, envelope.correlationId),
+      event.type === "OrganizeJob" && endBulkChange(env, tenantId, event.organizeJobId),
+      event.type === "ORGANIZE_NEXT" && endBulkChange(env, tenantId, event.job.organizeJobId),
       parkDeadLetter(env.DB, message.id, message.attempts, envelope),
     ]);
     const failure = results.find((result) => result.status === "rejected");

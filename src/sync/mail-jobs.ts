@@ -1,4 +1,5 @@
 import { type ProcessContext, processEvent } from "@remit/imap-worker/process";
+import { LOST_AFTER_MILLIS } from "@remit/mailbox-service";
 import { EarlierChangesWaitError } from "../error-kind";
 import { UnservedEventError } from "../mail/reported-job";
 import type { JobFamily, ReaderEvent } from "../queue/routing";
@@ -63,6 +64,10 @@ const consumeMutation = async (
     // whether the changes of the page before are done.
     case "ORGANIZE_NEXT":
       if (await hasWaitingChange(context.client, event.accountId)) {
+        // Then one of them has no job any more, and the dead letter ends the bulk change.
+        if (event.timestamp < Date.now() - LOST_AFTER_MILLIS) {
+          throw new Error("changes of this account waited for more than an hour");
+        }
         throw new EarlierChangesWaitError();
       }
       return processEvent(event, context, attempts);
