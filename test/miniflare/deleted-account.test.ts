@@ -5,9 +5,9 @@ import { mailContract } from "../../src/commit";
 import { openAppStore } from "../../src/db/client";
 import { eraseTenantRows } from "../../src/db/tenant-erase";
 import type { Env } from "../../src/env";
-import { addMadeUpMails } from "../../src/made-up-mails";
 import { askObject, newMailJob } from "../../src/mail-port/mail-call";
 import type { QueueEnvelope } from "../../src/queue/routing";
+import { addMadeUpMails } from "../fixtures/made-up-mails";
 import { personWith } from "../fixtures/person";
 
 const env = testEnv as unknown as Env;

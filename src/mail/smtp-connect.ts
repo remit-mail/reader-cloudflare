@@ -3,7 +3,7 @@ import tls from "node:tls";
 import type { SendMessageContext } from "@remit/smtp-worker/process";
 import { allowsPlaintext } from "./plaintext";
 
-export type SmtpGetSocket = SendMessageContext["getSocket"];
+type SmtpGetSocket = SendMessageContext["getSocket"];
 
 export const workersSmtpSocket: SmtpGetSocket = (options, callback) => {
   const { host } = options;

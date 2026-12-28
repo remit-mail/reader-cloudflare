@@ -11,7 +11,7 @@ interface MailServer {
 declare module "vitest" {
   interface ProvidedContext {
     // One for each test file, because files run side by side and share no count.
-    mailServers: Record<"sendOnce" | "mailRestore" | "forwardFiles" | "devMaintenance", MailServer>;
+    mailServers: Record<"sendOnce" | "mailRestore" | "forwardFiles", MailServer>;
   }
 }
 
@@ -102,12 +102,10 @@ export default async ({ provide }: TestProject): Promise<() => void> => {
   const { close: closeSendOnce, ...sendOnce } = await startMailServer();
   const { close: closeMailRestore, ...mailRestore } = await startMailServer();
   const { close: closeForwardFiles, ...forwardFiles } = await startMailServer();
-  const { close: closeDevMaintenance, ...devMaintenance } = await startMailServer();
-  provide("mailServers", { sendOnce, mailRestore, forwardFiles, devMaintenance });
+  provide("mailServers", { sendOnce, mailRestore, forwardFiles });
   return () => {
     closeSendOnce();
     closeMailRestore();
     closeForwardFiles();
-    closeDevMaintenance();
   };
 };

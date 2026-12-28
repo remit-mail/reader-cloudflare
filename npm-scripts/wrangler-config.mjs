@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CALENDAR_FAMILY, queueFamilyOf } from "../src/queue/routing.ts";
-import { stageConfig } from "./deploy-config.mjs";
+import { signInSecretsOf, signInsOf } from "./deploy-config.mjs";
 import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, STAGES } from "./stages.mjs";
 
 const root = join(import.meta.dirname, "..");
@@ -167,9 +167,6 @@ const opensDevMaintenance = (stage) => {
 export const mcpAuthSecretName = (stage) =>
   stage === PROD ? "MCP_AUTH_SECRET" : `${stage.toUpperCase()}_MCP_AUTH_SECRET`;
 
-// The operator puts both in the Secrets Store by hand, once for all stages. The deploy only binds them.
-export const GOOGLE_CLIENT_SECRETS = ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"];
-
 const jobsWorkerOf = ({ worker_name }) => `${worker_name}-jobs`;
 
 // What all three Workers bind to the same resource.
@@ -186,15 +183,14 @@ const renderShared = (base, outputs, config, stage, consumers) => {
     throw new Error(`${base.name} must carry a Secrets Store secret bound as MASTER_KEY`);
   }
   const workflow = only(base.workflows, "CALENDAR_JOBS", "Workflow");
-  const microsoft = outputs.microsoft_oauth;
-  const { google_services: googleServices } = stageConfig(config, stage);
   return {
     account_id: config.account_id,
     vars: {
       ...base.vars,
       PUBLIC_ORIGIN: `https://${outputs.app_hostname}`,
-      ...(microsoft && { MSOAUTH_CLIENT_ID: microsoft.client_id }),
-      ...(googleServices && { GOOGLE_OAUTH_SERVICES: googleServices.join(",") }),
+      ...Object.fromEntries(
+        signInsOf(config, stage).map(({ start, services }) => [`${start}_SERVICES`, services]),
+      ),
     },
     d1_databases: [
       { ...database, database_name: outputs.d1_database_name, database_id: outputs.d1_database_id },
@@ -227,23 +223,13 @@ const renderShared = (base, outputs, config, stage, consumers) => {
         store_id: outputs.secrets_store_id,
         secret_name: outputs.master_key_secret_name,
       },
-      ...(microsoft
-        ? [
-            {
-              binding: "MSOAUTH_CLIENT_SECRET",
-              store_id: outputs.secrets_store_id,
-              secret_name: microsoft.secret_name,
-            },
-          ]
-        : []),
-      // Without them the Workers read the client that was stored in the database earlier.
-      ...(googleServices && outputs.google_client_in_store
-        ? GOOGLE_CLIENT_SECRETS.map((name) => ({
-            binding: name,
-            store_id: outputs.secrets_store_id,
-            secret_name: name,
-          }))
-        : []),
+      ...signInSecretsOf(config, stage)
+        .filter((name) => outputs.sign_in_secrets.includes(name))
+        .map((name) => ({
+          binding: name,
+          store_id: outputs.secrets_store_id,
+          secret_name: name,
+        })),
     ],
   };
 };

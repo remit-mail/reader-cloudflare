@@ -15,8 +15,4 @@ export const calendarReportPath = (providerKey: string): string =>
 
 export const LOGIN_MAIL_PATH = `${API_ROOT}/dev/login-mail`;
 
-export const LARGE_MAIL_CHECK_PATH = `${API_ROOT}/dev/large-mail-check`;
-
-export const MADE_UP_MAILS_PATH = `${API_ROOT}/dev/made-up-mails`;
-
 export const CLIENT_ERROR_PATH = `${API_ROOT}/client-errors`;

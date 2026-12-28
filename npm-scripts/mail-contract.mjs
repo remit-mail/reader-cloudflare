@@ -8,7 +8,7 @@ const root = join(import.meta.dirname, "..");
 const migrations = join(root, "migrations", "mail");
 
 // Raise this when the mail jobs of two releases may not mix and nothing else below changed.
-const RULE = 1;
+const RULE = 2;
 
 // What a mail job and the tenant object it works on must agree on: the tables, the form of
 // the SQL calls, the events on the queues and the Worker that runs the jobs. A calendar job

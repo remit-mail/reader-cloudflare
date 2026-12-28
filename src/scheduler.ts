@@ -6,7 +6,6 @@ import type { Env } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import { log, withLogContext } from "./log";
 import { tenantMail } from "./stubs";
-import { logWaitingFlagChanges } from "./waiting-flag-changes";
 
 /** Everybody who has a mail database. */
 const tenantsOf = async (env: Env): Promise<readonly string[]> => {
@@ -44,6 +43,5 @@ const tickTenant = (env: Env, tenantId: string, now: number): Promise<void> => {
 export const tickEveryTenant = async (env: Env, now: number): Promise<void> => {
   const tenantIds = await tenantsOf(env);
   for (const tenantId of tenantIds) await tickTenant(env, tenantId, now);
-  await logWaitingFlagChanges(env, tenantIds, now);
   await logAccountsBeingRemoved(env, now);
 };

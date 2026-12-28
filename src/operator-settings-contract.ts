@@ -33,21 +33,6 @@ export type MailRestore =
       readonly message: string;
     };
 
-/** What the largest mail of `smoke:dev` came to. Only dev has it. */
-export interface LargeMailCheck {
-  /** The size of each mail the server took. The mail is offered twice, so one is right. */
-  readonly sent: readonly number[];
-}
-
-/** The mails that `smoke:dev` has moved, exported and removed. Only dev has them. */
-export interface MadeUpMails {
-  readonly mails: number;
-  /** What every subject starts with. */
-  readonly subject: string;
-  /** An empty folder of the same mailbox. */
-  readonly emptyFolderId: string;
-}
-
 export interface OperatorSettingsService {
   /** The login Worker calls this one. The other two are for `npm run operator`. */
   revokePersonCredentials(email: string, disabled: boolean): Promise<void>;

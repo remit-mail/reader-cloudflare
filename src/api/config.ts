@@ -1,70 +1,25 @@
 import { env } from "cloudflare:workers";
-import { readableClient } from "@remit/backend/providers-from-env";
 import type { ApiConfig } from "@remit/backend/serve";
-import { AccountService } from "@remit/domain-enums";
-import { logger } from "@remit/logger";
-import { createAccessTokenService, type ProviderList } from "@remit/mail-oauth-service";
+import { type LogBindings, type Logger, logger, normalizeLogArguments } from "@remit/logger";
+import { createAccessTokenService, providersFromSettings } from "@remit/mail-oauth-service";
 import { API_PATH } from "@remit/mcp-server/app";
-import { googleProvider } from "@remit/provider-google";
-import { type MicrosoftOverrides, microsoftProvider } from "@remit/provider-microsoft";
-import { z } from "zod";
 import { commit } from "../commit";
-import { googleClient } from "../google-sign-in";
+import { messageOf } from "../error-kind";
+import { providerPlugins } from "../providers";
 import { CALENDAR_FEED_MAX_BYTES, TEXT_MEMORY_BYTES } from "./host-limits";
-import { oauthCallbackPath } from "./paths";
 
 const NO_UPDATE_CONTROL = "";
 
-const mailServer = z.object({
-  host: z.string(),
-  port: z.number().int(),
-  tls: z.boolean(),
-  startTls: z.boolean(),
-});
-
-const overridesSchema = z.strictObject({
-  tokenEndpoint: z.url().optional(),
-  imapServer: mailServer.optional(),
-  smtpServer: mailServer.optional(),
-});
-
-const microsoftOverrides = (): MicrosoftOverrides => {
-  if (env.MSOAUTH_OVERRIDES === undefined) return {};
-  const { tokenEndpoint, imapServer, smtpServer } = overridesSchema.parse(
-    JSON.parse(env.MSOAUTH_OVERRIDES),
-  );
-  return {
-    ...(tokenEndpoint !== undefined && { tokenEndpoint }),
-    ...(imapServer !== undefined && { imapServer }),
-    ...(smtpServer !== undefined && { smtpServer }),
-  };
+// The log leaves out the message of an Error, because it can hold a folder or an address. Here only
+// the message says why a client can't be read, and no plugin or store puts a value of the client in it.
+const saysWhy: Pick<Logger, "error"> = {
+  error: (first: LogBindings | string, second?: LogBindings | string) => {
+    const [fields, message] = normalizeLogArguments(first, second);
+    logger.error({ ...fields, error: messageOf(fields.error) }, message);
+  },
 };
 
-const readGoogleClient = googleClient(env, `${env.PUBLIC_ORIGIN}${oauthCallbackPath("google")}`);
-
-// Listed without a client too: reader reads the list to know what holds for an account there.
-const google = async () => {
-  const client = await readGoogleClient();
-  return googleProvider({ ...(client !== undefined && { client }) });
-};
-
-const microsoft = async () => {
-  const clientId = env.MSOAUTH_CLIENT_ID;
-  const clientSecret = env.MSOAUTH_CLIENT_SECRET;
-  const overrides = microsoftOverrides();
-  if (clientId === undefined || clientSecret === undefined) {
-    return microsoftProvider({ overrides });
-  }
-  const client = await readableClient("microsoft", async () => ({
-    clientId,
-    clientSecret: await clientSecret.get(),
-    redirectUri: `${env.PUBLIC_ORIGIN}${oauthCallbackPath("microsoft")}`,
-    services: Object.values(AccountService),
-  }));
-  return microsoftProvider({ ...(client !== undefined && { client }), overrides });
-};
-
-const providers: ProviderList = () => Promise.all([microsoft(), google()]);
+const providers = providersFromSettings(providerPlugins, env, saysWhy);
 
 export const apiConfig: ApiConfig = {
   auth: { mode: "GatewayAuthorizer" },

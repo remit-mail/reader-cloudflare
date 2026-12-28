@@ -73,6 +73,10 @@ export const reportedTenant = async (
 
 const CALLBACK_PATH = new RegExp(`^${oauthCallbackPath("([^/]+)")}$`);
 
+/** Access lets these paths through for every key, also for one that isn't listed or has no client. */
+export const isProviderPath = (path: string): boolean =>
+  CALLBACK_PATH.test(path) || REPORT_PATH.test(path);
+
 export interface CallbackProvider {
   readonly key: string;
   readonly client: SignInClient;

@@ -1,19 +1,18 @@
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { buildMessageBodyKey } from "@remit/storage-service";
-import { mailContract } from "./commit";
-import type { MailEnv } from "./env";
-import { mailCaller } from "./mail-port/mail-call";
-import { openRepositories } from "./mail-port/repositories";
-import type { MadeUpMails } from "./operator-settings-contract";
-import { tenantMail } from "./stubs";
+import { mailContract } from "../../src/commit";
+import type { MailEnv } from "../../src/env";
+import { mailCaller } from "../../src/mail-port/mail-call";
+import { openRepositories } from "../../src/mail-port/repositories";
+import { tenantMail } from "../../src/stubs";
 
-/** Gives a mailbox of dev, which never syncs, a folder of mail and an empty one. */
+/** Gives a mailbox a folder of mail and an empty one. */
 export const addMadeUpMails = async (
   env: MailEnv,
   tenantId: string,
   accountId: string,
   mails: number,
-): Promise<MadeUpMails> => {
+) => {
   const { call, restored } = mailCaller({
     stub: () => tenantMail(env, tenantId),
     tenantId,
@@ -41,9 +40,8 @@ export const addMadeUpMails = async (
     if (created.outcome !== "Created") throw new Error(`the mailbox has a folder ${fullPath}`);
     return created.mailbox.mailboxId;
   };
-  // A smoke test that broke off leaves its folders and mails, and the next one goes on beside them.
-  const folderId = await folder(`Made-up ${Date.now()}`);
-  const emptyFolderId = await folder(`Made-up, moved ${Date.now()}`);
+  const folderId = await folder("Made-up");
+  const emptyFolderId = await folder("Made-up, moved");
   const subject = `Made-up mail ${folderId}`;
 
   const accountConfigId = deriveAccountConfigId(tenantId);

@@ -29,7 +29,7 @@ export default defineConfig(async () => ({
   test: {
     // The build the web bundle carries, for the test of the Worker's build header.
     provide: { webBuild: JSON.parse(web.define?.__APP_SHA__) },
-    include: ["test/miniflare/*.test.ts"],
+    include: ["test/miniflare/*.test.ts", "test/providers/miniflare/*.test.ts"],
     globalSetup: ["./test/fixtures/mail-server.ts"],
     setupFiles: ["./test/miniflare-setup.ts"],
   },
