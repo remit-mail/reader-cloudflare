@@ -33,6 +33,11 @@ const pauseSends = async ({ sendQueue, pause, resume, queueState, wait }) => {
 
 // Deploys the three Workers. A release that keeps the mail contract pauses nothing. For any other,
 // the queues stand still until the new release answers, so no job starts while the Workers differ.
+//
+// The app Worker goes last, always. A new job may meet an older tenant object, and never the
+// reverse. And its deploy starts the mail migrations: a mail job of the old release that is still at
+// work then could erase a mail that the new one gives back. The sync Worker's deploy ends it first.
+//
 // Every step can be repeated, so the next deploy finishes one that stopped.
 //
 // `queues` are the queues that can stand still, and `consumes` of a Worker is what its config takes.
@@ -70,7 +75,6 @@ export const releaseWorkers = async ({
 
   const states = await Promise.all(queues.map(queueState));
   if (states.every(({ paused }) => !paused) && (await sameContract())) {
-    // The app Worker goes last: a new job may meet an older tenant object, and never the reverse.
     // A queue that changes Workers has no consumer from right before the deploy of its new one.
     for (const worker of workers) {
       try {
@@ -95,7 +99,7 @@ export const releaseWorkers = async ({
     }
     for (const queue of [sendQueue, ...others]) await pause(queue);
     for (const queue of queues) await freeFromOthers(queue);
-    for (const worker of [app, sync, jobs]) await deploy(worker);
+    for (const worker of workers) await deploy(worker);
     await awaitRelease();
     for (const queue of [...others, sendQueue]) await resume(queue);
   } catch (error) {

@@ -37,10 +37,8 @@ const consumeMutation = async (
 ): Promise<void> => {
   switch (event.type) {
     case "FLAG_PUSH":
-    case "PLACEMENT_MOVE_PUSH":
-    case "MESSAGE_MOVE":
-    case "MESSAGE_DELETE":
-    case "EMPTY_TRASH":
+    case "MOVE_MAIL":
+    case "ERASE_MAIL":
     case "APPEND_SENT_MESSAGE":
     case "DELETE_ACCOUNT_OBJECTS":
       return processEvent(event, context, attempts, async () => attemptsOn("mutation"));

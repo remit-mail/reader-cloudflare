@@ -473,7 +473,12 @@ test.describe("reader on a local Worker", () => {
       (ticks) => ticks.length > 0,
       { timeoutMs: 30_000, what: "a scheduler.tick line in the wrangler log" },
     );
-    expect(tick).toMatchObject({ outcome: "Ticked", scanned: 1, enqueued: 0, redriveFailed: 0 });
+    expect(tick).toMatchObject({
+      outcome: "Ticked",
+      scanned: 1,
+      enqueued: 0,
+      lostChangesFailed: 0,
+    });
     await new Promise((settle) => setTimeout(settle, QUEUE_SETTLE_MS));
     expect((await syncSnapshot(shared.accountId)).mailboxes).toEqual(before.mailboxes);
   });

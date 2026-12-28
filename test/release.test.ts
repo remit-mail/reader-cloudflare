@@ -165,9 +165,9 @@ for (const from of ["app", consumer]) {
       ...mailJobQueues
         .filter(() => from !== consumer)
         .map((queue) => `queues consumer worker remove ${queue} ${from}`),
-      "deploy app.jsonc",
       "deploy sync.jsonc",
       "deploy jobs.jsonc",
+      "deploy app.jsonc",
       "await the release",
       ...[...others, sendQueue].map((queue) => `queues resume-delivery ${queue}`),
     ]);
