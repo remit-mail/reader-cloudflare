@@ -104,9 +104,6 @@ const signOutPost = async (page: Page) => {
   await page.waitForRequest((request) => isSignOut(request, "POST"));
 };
 
-const signingOut = async (context: BrowserContext) =>
-  (await context.cookies()).some(({ name }) => name === "remit-signing-out");
-
 const wiped = async (page: Page) => {
   expect(await stored(page)).toEqual({ records: [], caches: [] });
   expect(await page.evaluate(() => localStorage.length)).toBe(0);
@@ -458,31 +455,43 @@ test("a different server partition wipes the previous tenant before it signs out
   await wiped(observer);
 });
 
-test("a sign-out without a connection purges downloads and finishes when the app opens again", async ({
+test("a sign-out without a connection keeps the person signed in and says so", async ({
   context,
   page,
 }) => {
   await downloaded(page);
-  const observer = await openObserver(context);
   await page.goto("/mail/inbox");
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await context.setOffline(true);
-  const asked = page.waitForRequest((request) => isSignOut(request, "GET"));
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-  await asked;
-  await wiped(observer);
-  expect(await signingOut(context)).toBe(true);
+  await expect(page.getByText("You are still signed in.")).toBeVisible();
+  expect((await stored(page)).records).not.toEqual([]);
 
   await context.setOffline(false);
-  expect((await context.request.get("/api/session")).status()).toBe(401);
-  const lost = signOutPost(page);
-  await page.goto("/mail/inbox", { waitUntil: "commit" });
-  await lost;
-  expect(await signingOut(context)).toBe(true);
+  expect((await context.request.get("/api/session")).status()).toBe(200);
+});
 
-  await context.unroute("**/signout");
+test("a sign-out that an earlier release left in the browser is asked for once", async ({
+  context,
+  page,
+}) => {
+  await context.addCookies([{ name: "remit-signing-out", value: "true", url: baseUrl() }]);
+  const posts: string[] = [];
+  context.on("request", (request) => {
+    if (isSignOut(request, "POST")) posts.push(request.url());
+  });
+  const login = `${process.env.E2E_LOGIN_BASE_URL}/sign-out`;
+  await context.route(login, (route) => route.fulfill({ body: "Signed out" }));
+
   await page.goto("/mail/inbox", { waitUntil: "commit" });
-  await expect.poll(() => signingOut(context), poll).toBe(false);
+  await page.waitForURL(login);
+  expect((await context.cookies()).map(({ name }) => name)).not.toContain("remit-signing-out");
+
+  // Signed in again, the person stays signed in.
+  await page.goto("/mail/inbox");
+  await shellReady(page);
+  await expect(page.getByText(SUBJECT, { exact: true }).first()).toBeVisible();
+  expect(posts).toHaveLength(1);
 });
 
 // Under `redirect: "manual"` the redirect of the edge is opaque, never a 200 page.

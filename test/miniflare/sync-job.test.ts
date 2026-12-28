@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { mailContract } from "../../src/commit";
+import type { SyncEnv } from "../../src/env";
 import { reportedJob } from "../../src/mail/reported-job";
 import {
   type MailCall,
@@ -43,11 +44,17 @@ const deliver = async (call: MailCall, handle: () => Promise<void>) => {
     retry: vi.fn(),
   };
   const batch = { messages: [message] } as unknown as MessageBatch<unknown>;
-  await consumeBatch(batch, "sync", (envelope, attempt) => {
-    const job = newMailJob();
-    return reportedJob("sync", envelope, attempt, job, () => runOverMail(job, call, handle));
-  });
-  return message;
+  const send = vi.fn();
+  await consumeBatch(
+    batch,
+    { SYNC: { send } } as unknown as SyncEnv,
+    "sync",
+    (envelope, attempt) => {
+      const job = newMailJob();
+      return reportedJob("sync", envelope, attempt, job, () => runOverMail(job, call, handle));
+    },
+  );
+  return { message, send };
 };
 
 const readOver = (call: MailCall) =>
@@ -68,11 +75,13 @@ it("never starts a job against an object that has another contract", async () =>
   const call = callOver(tenantObject, "another contract");
   const handle = vi.fn(async () => {});
 
-  const message = await deliver(call, handle);
+  const { message, send } = await deliver(call, handle);
 
   expect(handle).not.toHaveBeenCalled();
-  expect(message.ack).not.toHaveBeenCalled();
-  expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 300 });
+  // A new message, so that its next delivery is a first one.
+  expect(send).toHaveBeenCalledExactlyOnceWith(message.body, { delaySeconds: 300 });
+  expect(message.ack).toHaveBeenCalledOnce();
+  expect(message.retry).not.toHaveBeenCalled();
 });
 
 it("sends a job back that was refused halfway, although its handler hid the error", async () => {
@@ -80,15 +89,17 @@ it("sends a job back that was refused halfway, although its handler hid the erro
   const call = callOver(() => (switched ? refusing : tenantObject()));
   const hidden = vi.fn();
 
-  const message = await deliver(call, async () => {
+  const { message, send } = await deliver(call, async () => {
     await readOver(call);
     switched = true;
     await readOver(call).catch(hidden);
   });
 
   expect(hidden).toHaveBeenCalledOnce();
-  expect(message.ack).not.toHaveBeenCalled();
-  expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 300 });
+  // A new message, so that its next delivery is a first one.
+  expect(send).toHaveBeenCalledExactlyOnceWith(message.body, { delaySeconds: 300 });
+  expect(message.ack).toHaveBeenCalledOnce();
+  expect(message.retry).not.toHaveBeenCalled();
 });
 
 // Runs the jobs up to the point where each asks for its unit in the same turn.

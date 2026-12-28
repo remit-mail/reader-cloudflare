@@ -85,13 +85,11 @@ const signedIn = async (email: string) => {
     inObject((stores) => {
       Object.assign((stores as unknown as { env: object }).env, { CALENDAR_JOBS: { create } });
     });
-  const recordJobs = () =>
-    startJobsWith(async (job) => {
-      const instance = await env.CALENDAR_JOBS.create(job);
-      started.push(job);
-      return { id: instance.id };
-    });
-  await recordJobs();
+  await startJobsWith(async (job) => {
+    const instance = await env.CALENDAR_JOBS.create(job);
+    started.push(job);
+    return { id: instance.id };
+  });
 
   const calendar = async () => {
     const { items } = await (await api("GET", "/calendars")).json<CalendarListResponse>();
@@ -106,7 +104,6 @@ const signedIn = async (email: string) => {
     /** The jobs that this person's requests started since the sign-in. */
     started,
     startJobsWith,
-    recordJobs,
     calendar,
     /** Waits for the end of a read, and expects it to have read all. */
     read: () =>
@@ -166,19 +163,16 @@ it("sends a change while a first read runs and the provider of somebody else han
   expect(await person.openChanges()).toEqual([]);
 });
 
-it("answers 500 to a change whose job can't start, and sends it when it is made again", async () => {
-  const google = madeUpGoogle();
+it("answers 500 to a change whose job can't start, and takes it back", async () => {
+  madeUpGoogle();
   const person = await signedIn("no-job@remit.test");
   const event = newEvent(await person.read());
   await person.startJobsWith(() => Promise.reject(new Error("Too Many Requests")));
 
   expect((await person.api("POST", "/calendar-events", event)).status).toBe(500);
   expect(consoleSpies.flatMap((spy) => spy.mock.calls).join()).toContain("Too Many Requests");
-  expect(await person.summaries()).toEqual(["Made in Remit"]);
-
-  await person.recordJobs();
-  expect((await person.api("POST", "/calendar-events", event)).status).toBe(200);
-  await soon(() => expect(google.eventsOf("no-job@remit.test").size).toBe(1));
+  expect(await person.summaries()).toEqual([]);
+  expect(await person.openChanges()).toEqual([]);
 });
 
 it("tries a change three times, stops each try after 15 minutes, and then puts it back", async () => {
