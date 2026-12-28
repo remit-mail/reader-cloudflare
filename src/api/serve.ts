@@ -5,6 +5,7 @@ import {
   type AccessLine,
   type ApiConfig,
   type ApiRegistry,
+  type DeleteSignIn,
   type HandlerIdentity,
   serveApi,
 } from "@remit/backend/serve";
@@ -38,6 +39,12 @@ const servedApi = (): ReturnType<typeof serveApi<QueueName>> => {
 
 export const ANONYMOUS: HandlerIdentity = { kind: "anonymous" };
 
+/** What only the signed-in person in the app gets, and no assistant or command line. */
+export interface InApp {
+  readonly connectedApps: ConnectedApps;
+  readonly deleteSignIn: DeleteSignIn;
+}
+
 export const serveRequest = (
   request: Request,
   identity: HandlerIdentity,
@@ -45,7 +52,7 @@ export const serveRequest = (
   client: RemitClient,
   correlationId: string,
   accessLine: AccessLine,
-  connectedApps: ConnectedApps | null,
+  inApp: InApp | null,
   config: ApiConfig = apiConfig,
 ): Promise<Response> => {
   const url = new URL(request.url);
@@ -58,7 +65,8 @@ export const serveRequest = (
       client: async () => client,
       identity: async () => identity,
       operator: async () => operator,
-      connectedApps: async () => connectedApps,
+      connectedApps: async () => inApp?.connectedApps ?? null,
+      deleteSignIn: inApp?.deleteSignIn ?? null,
     },
     correlationId,
   );

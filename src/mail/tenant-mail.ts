@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { AccountPurgeContext } from "@remit/account-worker/process";
 import { createClient } from "@remit/api-http-client/client/index.js";
-import { type ConnectedApps, createConnectedApps } from "@remit/auth-service/connected-apps";
+import { createConnectedApps } from "@remit/auth-service/connected-apps";
 import type { RemitClient } from "@remit/backend/client";
 import { createRemitClient } from "@remit/backend/create-remit-client";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
@@ -49,12 +49,13 @@ import migrations from "../../migrations/mail/migrations";
 import { apiConfig, COMMAND_LINE_ORIGIN, commandLineConfig } from "../api/config";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../api/host-limits";
 import { API_ROOT } from "../api/paths";
-import { ANONYMOUS, serveRequest } from "../api/serve";
+import { ANONYMOUS, type InApp, serveRequest } from "../api/serve";
 import { r2Storage } from "../api/storage";
 import { mailContract } from "../commit";
 import { bootstrapTenant } from "../crypto/envelope";
 import { d1Queries, openAppDb, openAppStore, withD1Meter } from "../db/client";
 import { migrateDurableObject } from "../db/durable-migrate";
+import { signInDeletion } from "../delete-sign-in";
 import type { Env } from "../env";
 import { OtherReleaseError } from "../error-kind";
 import { withPartition, withTenantWork } from "../http";
@@ -192,7 +193,7 @@ export class TenantMail extends DurableObject<Env> {
     );
   }
 
-  /** Serves the signed-in person in the app, the only caller that gets their connected apps. */
+  /** Serves the signed-in person in the app, the only caller that gets what is in `InApp`. */
   async api(
     request: Request,
     identity: UserIdentity,
@@ -201,15 +202,10 @@ export class TenantMail extends DurableObject<Env> {
     correlationId: string,
     accessLine: AccessLine,
   ): Promise<Response> {
-    return this.serveApi(
-      request,
-      identity,
-      operator,
-      mailTenantId,
-      correlationId,
-      accessLine,
-      createConnectedApps(openAppDb(this.env.DB)),
-    );
+    return this.serveApi(request, identity, operator, mailTenantId, correlationId, accessLine, {
+      connectedApps: createConnectedApps(openAppDb(this.env.DB)),
+      deleteSignIn: signInDeletion(this.env),
+    });
   }
 
   private serveApi(
@@ -219,22 +215,14 @@ export class TenantMail extends DurableObject<Env> {
     mailTenantId: string,
     correlationId: string,
     accessLine: AccessLine,
-    connectedApps: ConnectedApps | null,
+    inApp: InApp | null,
   ): Promise<Response> {
     return withLogContext({ correlationId, tenantId: identity.sub }, () =>
       served(async () => {
         await this.bootstrap(mailTenantId);
         const { client } = await this.compose(mailTenantId);
         return withPartition(
-          await serveRequest(
-            request,
-            identity,
-            operator,
-            client,
-            correlationId,
-            accessLine,
-            connectedApps,
-          ),
+          await serveRequest(request, identity, operator, client, correlationId, accessLine, inApp),
           deriveAccountConfigId(mailTenantId),
         );
       }),

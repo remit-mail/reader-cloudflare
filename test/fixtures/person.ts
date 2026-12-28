@@ -47,6 +47,11 @@ export const personWith = async (
       void jobs.push(...batch.map(({ body }) => body)),
   };
 
+  const signInsDeleted: string[] = [];
+  const LOGIN_OPERATOR = {
+    deletePerson: async (email: string) => void signInsDeleted.push(email),
+  };
+
   const queues = {
     SYNC: queue,
     BODY_QUEUE: queue,
@@ -70,6 +75,7 @@ export const personWith = async (
     runInDurableObject(stub(), (object: TenantMail, state) => {
       Object.assign((object as unknown as { env: object }).env, {
         ...queues,
+        LOGIN_OPERATOR,
         MCP_AUTH_SECRET: SIGNING_SECRET,
       });
       return run(storesOf(object), state);
@@ -85,6 +91,8 @@ export const personWith = async (
     jobs,
     queues,
     jobsEnv,
+    /** The addresses whose sign-in the login Worker was asked to delete. */
+    signInsDeleted,
     /** The arguments of each `message.retry` a delivery ended with. */
     retries,
     inObject,

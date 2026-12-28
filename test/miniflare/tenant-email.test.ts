@@ -40,7 +40,7 @@ describe("tenant email join", () => {
       workerEnv(email),
     );
     if (!verified.ok) throw new Error(verified.reason);
-    const { tenantId } = await enrolTenant(db, verified.identity);
+    const { tenantId } = await enrolTenant(workerEnv(email), verified.identity);
     await db
       .prepare(
         "INSERT INTO tenant_key (tenant_id, key_version, wrapped_key, iv) VALUES (?, 1, ?, ?)",
