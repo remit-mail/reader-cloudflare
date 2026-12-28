@@ -41,8 +41,12 @@ export const personWith = async (
   };
   const jobs: QueueEnvelope[] = [];
   const retries: Parameters<Message["retry"]>[] = [];
+  const delays: (number | undefined)[] = [];
   const queue = {
-    send: async (job: QueueEnvelope) => void jobs.push(job),
+    send: async (job: QueueEnvelope, options?: QueueSendOptions) => {
+      jobs.push(job);
+      delays.push(options?.delaySeconds);
+    },
     sendBatch: async (batch: { body: QueueEnvelope }[]) =>
       void jobs.push(...batch.map(({ body }) => body)),
   };
@@ -83,6 +87,9 @@ export const personWith = async (
     tenantId,
     accountConfigId,
     jobs,
+    /** How long the queue holds back each job that was sent alone. */
+    delays,
+    queues,
     jobsEnv,
     /** The arguments of each `message.retry` a delivery ended with. */
     retries,
