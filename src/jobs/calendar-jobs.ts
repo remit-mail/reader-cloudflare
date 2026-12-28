@@ -28,7 +28,7 @@ export const runConnectedCalendarJob = (
   event: CalendarJobEvent,
   context: ProcessContext,
   attempt: number,
-): Promise<void> => processEvent(event, context, attempt, async () => CALENDAR_JOB_TRIES);
+): Promise<void> => processEvent(event, context, attempt);
 
 /**
  * Puts the change of a job that gave up back, also when its last try was cut off before it could.

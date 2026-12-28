@@ -35,6 +35,5 @@ export const schedulerTick = (
     tickIntervalMs: TICK_INTERVAL_MS,
     now,
     ...(!keepsDraftFiles && { sweepAttachments: buildAttachmentSweep(client, context.log) }),
-    endLostChanges: (account, tickNow) =>
-      endLostChangesOf({ client, queue: context.queues.mailboxes }, account, tickNow),
+    endLostChanges: (account, tickNow) => endLostChangesOf(client, account, tickNow),
   });

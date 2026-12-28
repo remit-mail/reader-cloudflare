@@ -3,7 +3,12 @@ import type { JobsEnv } from "../env";
 import { messageOf } from "../error-kind";
 import { log, withLogContext } from "../log";
 import { deliverOnce } from "../queue/consume";
-import { type CalendarJobEvent, type QueueEnvelope, retryDelaySeconds } from "../queue/routing";
+import {
+  type CalendarJobEvent,
+  OTHER_RELEASE_DELAY_SECONDS,
+  type QueueEnvelope,
+  retryDelaySeconds,
+} from "../queue/routing";
 import { CALENDAR_JOB_TRIES } from "./calendar-jobs";
 import { handOver } from "./hand-over";
 
@@ -47,7 +52,7 @@ export class CalendarJob extends WorkflowEntrypoint<JobsEnv, CalendarEnvelope> {
             limit: CALENDAR_JOB_TRIES - 1,
             // The default backoff would multiply what this function answers.
             delay: ({ ctx, error }) =>
-              `${retryDelaySeconds(family, ctx.attempt, messageOf(error))} seconds`,
+              `${messageOf(error) === "otherRelease" ? OTHER_RELEASE_DELAY_SECONDS : retryDelaySeconds(family, ctx.attempt)} seconds`,
             backoff: "constant",
           },
           timeout: STEP_MAX_MS,

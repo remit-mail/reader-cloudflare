@@ -32,15 +32,11 @@ import { attemptsOn } from "../queue/routing";
 import type { TenantRepositories } from "./memory-mailbox-lock";
 import { workersSmtpSocket } from "./smtp-connect";
 
-const mutationAttempts = attemptsOn("mutation");
-
 const config: ImapWorkerConfig = {
   ...defaultImapWorkerConfig,
   attempts: {
     body: attemptsOn("body"),
-    flagPush: mutationAttempts,
-    appendSent: mutationAttempts,
-    mailChange: mutationAttempts,
+    appendSent: attemptsOn("mutation"),
   },
   bodyBatchSize: BODY_BATCH_SIZE,
   bodyProcessConcurrency: BODY_PROCESS_CONCURRENCY,
@@ -124,7 +120,6 @@ export const sendContext = (
   tokenService: accessTokens,
   providers: apiConfig.providers,
   getSocket: workersSmtpSocket,
-  maxAttempts: attemptsOn("smtp"),
   turns: new Map(),
   recordSmtpFailure,
 });

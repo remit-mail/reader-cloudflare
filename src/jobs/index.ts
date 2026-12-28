@@ -29,7 +29,7 @@ export default {
     if (role.kind !== "consumed" || !isJobsFamily(role.family)) return refuseQueue(batch);
     const { family } = role;
     const consume = () =>
-      consumeBatch(batch, family, (envelope, attempt) =>
+      consumeBatch(batch, env, family, (envelope, attempt) =>
         handOver(env, { kind: "Queued", family, envelope, attempt }),
       );
     // Cloudflare starts no second consumer while a batch is open, so everybody behind a feed that

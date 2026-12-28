@@ -109,7 +109,7 @@ On the first scheduler tick of each hour, after its other work, the app Worker l
 | imap failures                 | `event = imap.failure`                                        | Sum `count`                                                                                    | `operation`, `failureKind`                                |
 | queue consumes by family      | `event = queue.consume`                                       | Count, P95 `durationMs`, `poolWaitMs`, `slowestMailCallMs`, Median `medianMailCallMs`          | `place`, `$metadata.service`, `family`, `type`, `outcome` |
 | queue dead letters            | `event = queue.dlq`                                           | Count                                                                                          | `family`, `type`                                          |
-| scheduler ticks per tenant    | `event = scheduler.tick`                                      | Count, Sum `scanned`, `enqueued`, `notErased`, `lostChangesFailed`, `sweepFailed`, P95 `durationMs` | `tenantId`, `outcome`                                     |
+| scheduler ticks per tenant    | `event = scheduler.tick`                                      | Count, Sum `scanned`, `enqueued`, `undone`, `lostChangesFailed`, `sweepFailed`, P95 `durationMs` | `tenantId`, `outcome`                                     |
 | errors by kind                | `errorKind exists`                                            | Count                                                                                          | `errorKind`, `event`                                      |
 
 ## GraphQL
