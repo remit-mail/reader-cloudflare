@@ -31,21 +31,30 @@ export const personOn = async (
     await mail.account.update(id, { passwordHash });
     return id;
   });
-  await runInDurableObject(nearTenantSync(env, tenantId), async (object: TenantSync) => {
-    const { process } = await (
-      object as unknown as { compose(tenantId: string): Promise<{ process: ProcessContext }> }
-    ).compose(tenantId);
-    Object.assign((object as unknown as { env: object }).env, person.queues);
-    Object.assign(process, {
-      pool: {
-        borrow: () => ({
-          getConnection: async () => connect(),
-          release: async () => {},
-        }),
-      },
+  /** Starts the object that runs the mail jobs, and gives what its jobs run with. */
+  const startSync = async (): Promise<ProcessContext> => {
+    const near = nearTenantSync(env, tenantId);
+    return runInDurableObject(near, async (object: TenantSync) => {
+      const { env: own, compose } = object as unknown as {
+        env: object;
+        compose(tenantId: string): Promise<{ process: ProcessContext }>;
+      };
+      Object.assign(own, person.queues);
+      const { process } = await compose.call(object, tenantId);
+      return Object.assign(process, {
+        pool: {
+          borrow: () => ({
+            getConnection: async () => connect(),
+            release: async () => {},
+          }),
+        },
+      });
     });
-  });
+  };
+  const stopSync = () =>
+    runInDurableObject(nearTenantSync(env, tenantId), (_, state) => state.abort()).catch(() => {});
+  await startSync();
   const jobOf = (type: QueueEnvelope["event"]["type"]) =>
     person.jobs.find(({ event }) => event.type === type) as QueueEnvelope;
-  return { ...person, accountId, jobOf };
+  return { ...person, accountId, jobOf, startSync, stopSync };
 };

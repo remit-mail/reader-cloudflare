@@ -10,8 +10,8 @@ import { CALENDAR_FEED_MAX_BYTES, TEXT_MEMORY_BYTES } from "./host-limits";
 
 const NO_UPDATE_CONTROL = "";
 
-// The log drops the message of an Error, and only that says why a client can't be read. No plugin
-// and no store puts a value of the client in it.
+// The log leaves out the message of an Error, because it can hold a folder or an address. Here only
+// the message says why a client can't be read, and no plugin or store puts a value of the client in it.
 const saysWhy: Pick<Logger, "error"> = {
   error: (first: LogBindings | string, second?: LogBindings | string) => {
     const [fields, message] = normalizeLogArguments(first, second);
