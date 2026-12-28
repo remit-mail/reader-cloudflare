@@ -12,6 +12,7 @@ declare module "vitest" {
   interface ProvidedContext {
     // One for each test file, because files run side by side and share no count.
     mailServers: Record<"sendOnce" | "mailRestore" | "forwardFiles", MailServer>;
+    imapPort: number;
   }
 }
 
@@ -98,14 +99,27 @@ const startMailServer = async (): Promise<MailServer & { close: () => void }> =>
   };
 };
 
+/** An IMAP server that lets everybody in. */
+const imapServer = createServer((socket) => {
+  socket.on("error", () => {});
+  socket.on("data", (chunk) => {
+    for (const line of chunk.toString("latin1").trim().split("\r\n")) {
+      socket.write(`${line.split(" ")[0]} OK done\r\n`);
+    }
+  });
+  socket.write("* OK [CAPABILITY IMAP4rev1 AUTH=XOAUTH2 SASL-IR] ready\r\n");
+});
+
 export default async ({ provide }: TestProject): Promise<() => void> => {
   const { close: closeSendOnce, ...sendOnce } = await startMailServer();
   const { close: closeMailRestore, ...mailRestore } = await startMailServer();
   const { close: closeForwardFiles, ...forwardFiles } = await startMailServer();
   provide("mailServers", { sendOnce, mailRestore, forwardFiles });
+  provide("imapPort", await portOf(imapServer));
   return () => {
     closeSendOnce();
     closeMailRestore();
     closeForwardFiles();
+    imapServer.close();
   };
 };
