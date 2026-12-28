@@ -4,6 +4,7 @@ const LOGIN_ORIGIN: string = import.meta.env.VITE_LOGIN_ORIGIN;
 export const SECURITY_URL = `${LOGIN_ORIGIN}/security`;
 const RENEWAL_KEY = "remit-access-renewal-at";
 const RENEWAL_GUARD_MS = 60_000;
+const SIGN_OUT_ANSWER_MS = 30_000;
 
 const renewalUrl = (): string => {
   const url = new URL(window.location.href);
@@ -47,9 +48,11 @@ const signOut = async (): Promise<void> => {
   form.action = "/signout";
   document.body.append(form);
   form.submit();
-  // The app would remove `remit-signing-out` when this resolves. The answer to the form does it,
-  // so without that answer the next start signs out again.
-  await new Promise<never>(() => {});
+  // The answer to the form removes `remit-signing-out`, and the app would too if this resolved.
+  // Safari stays on this page when the connection drops, so then let the app try again.
+  await new Promise((_, reject) =>
+    setTimeout(reject, SIGN_OUT_ANSWER_MS, new Error("Sign-out got no answer")),
+  );
 };
 
 export const accessAuthProvider: AuthProvider = {
