@@ -39,11 +39,10 @@ export const tenantOf = ({ claimedEmail, ...identity }: VerifiedIdentity): Tenan
   email: claimedEmail ?? identity.tenantId,
 });
 
-/** The login Worker has no sign-in for this person. */
-export class NoSignInError extends Error {
+export class SignInRefusedError extends Error {
   constructor() {
-    super("this sign-in is gone");
-    this.name = "NoSignInError";
+    super("this sign-in is deleted or disabled");
+    this.name = "SignInRefusedError";
   }
 }
 
@@ -63,7 +62,7 @@ export const recordIdentity = async (
   if (service || claimedEmail === undefined) return;
   if ((await emailOfTenant(DB, tenantId)) === normalizedEmail(claimedEmail)) return;
   if (ACCESS_DEV_IDENTITY === undefined && (await LOGIN_OPERATOR.isDisabled(claimedEmail))) {
-    throw new NoSignInError();
+    throw new SignInRefusedError();
   }
   await recordTenantEmail(DB, tenantId, claimedEmail);
 };

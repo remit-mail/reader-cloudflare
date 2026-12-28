@@ -73,7 +73,7 @@ import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
 import { tenantOfFeedToken } from "./tenant-directory";
-import { enrolTenant, NoSignInError, recordIdentity, tenantOf } from "./tenant-email";
+import { enrolTenant, recordIdentity, SignInRefusedError, tenantOf } from "./tenant-email";
 
 export { TenantMail as TenantMailV3 } from "./mail/tenant-mail";
 export { OperatorSettings } from "./operator-settings";
@@ -146,7 +146,7 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
 const failed =
   (method: string, path: string) =>
   (error: unknown): Response => {
-    if (error instanceof NoSignInError) {
+    if (error instanceof SignInRefusedError) {
       log.warn("access denied", { path, reason: error.message });
       return unauthorized(error.message);
     }
