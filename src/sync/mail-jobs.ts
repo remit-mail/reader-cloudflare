@@ -1,4 +1,5 @@
 import { type ProcessContext, processEvent } from "@remit/imap-worker/process";
+import { EarlierChangesWaitError } from "../error-kind";
 import { UnservedEventError } from "../mail/reported-job";
 import type { JobFamily, ReaderEvent } from "../queue/routing";
 
@@ -29,7 +30,21 @@ const consumeBody = (
   }
 };
 
-const consumeMutation = (
+/** Whether the mail server still has to follow a move, an erase or a mark in this account. */
+const hasWaitingChange = async (
+  { flagPush, mailbox, message }: ProcessContext["client"],
+  accountId: string,
+): Promise<boolean> => {
+  if ((await flagPush.listByAccountId(accountId)).length > 0) return true;
+  const folders = await mailbox.listAllByAccount(accountId);
+  const waiting = await message.listWaiting(
+    folders.map(({ mailboxId }) => mailboxId),
+    Number.MAX_SAFE_INTEGER,
+  );
+  return waiting.length > 0;
+};
+
+const consumeMutation = async (
   event: ReaderEvent,
   context: ProcessContext,
   attempts: number,
@@ -43,6 +58,13 @@ const consumeMutation = (
     case "MAILBOX_DELETE":
     case "APPEND_SENT_MESSAGE":
     case "DELETE_ACCOUNT_OBJECTS":
+      return processEvent(event, context, attempts);
+    // Reader counts on a queue that keeps its order. This one keeps none, so the rows say
+    // whether the changes of the page before are done.
+    case "ORGANIZE_NEXT":
+      if (await hasWaitingChange(context.client, event.accountId)) {
+        throw new EarlierChangesWaitError();
+      }
       return processEvent(event, context, attempts);
     default:
       throw new UnservedEventError("mutation", event.type);

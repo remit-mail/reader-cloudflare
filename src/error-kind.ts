@@ -38,6 +38,14 @@ export class OtherReleaseError extends Error {
   }
 }
 
+/** The next page of a bulk change came while changes of the page before it still wait. */
+export class EarlierChangesWaitError extends Error {
+  constructor() {
+    super("changes of this account still wait for the mail server");
+    this.name = "EarlierChangesWaitError";
+  }
+}
+
 /** The mail database went back to an earlier point after this job began. */
 export class PutBackError extends Error {
   constructor() {
@@ -91,6 +99,7 @@ export const errorKindOf = (thrown: unknown): ErrorKind => {
   if (error instanceof HostRefusedError) return "quota";
   if (error instanceof OtherReleaseError) return "otherRelease";
   if (error instanceof PutBackError) return "interrupted";
+  if (error instanceof EarlierChangesWaitError) return "earlierChange";
   // What `AbortSignal.timeout` ends a call with.
   if (error instanceof DOMException && error.name === "TimeoutError") return "interrupted";
   if (error instanceof NotComposedError) return "notImplemented";

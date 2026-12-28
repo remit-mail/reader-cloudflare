@@ -3,6 +3,7 @@ import { errorKindOf, messageOf } from "../error-kind";
 import { type ConsumeReport, log, logQueueConsume, noMailCalls, withLogContext } from "../log";
 import { bindingFor } from "./producer";
 import {
+  EARLIER_CHANGE_DELAY_SECONDS,
   OTHER_RELEASE_DELAY_SECONDS,
   parseEnvelope,
   type QueuedEvent,
@@ -84,6 +85,13 @@ const consumeMessage = async (
   }
   const report = await deliverOnce(family, parsed.envelope, message.attempts, deliver);
   if (report.outcome === "Acked") return message.ack();
+  if (report.errorKind === "earlierChange") {
+    // It has not failed, so it uses up no try.
+    await bindingFor(env, family).send(parsed.envelope, {
+      delaySeconds: EARLIER_CHANGE_DELAY_SECONDS,
+    });
+    return message.ack();
+  }
   if (report.errorKind !== "otherRelease") {
     return message.retry(retryOptionsOf(family, message.attempts));
   }
