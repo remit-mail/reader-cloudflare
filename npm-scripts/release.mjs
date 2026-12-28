@@ -4,7 +4,8 @@ const READS_PER_PAUSE = 15;
 const RUN_BETWEEN_PAUSES_MS = 10_000;
 const PAUSES = 8;
 
-class SendUnderWay extends Error {}
+// The deploy ended before it touched the app, sync or jobs Worker, and the queues run.
+class NotReleased extends Error {}
 
 // Pauses the send queue at a moment when no send is under way. A Worker that resets during a
 // send never sends that mail again, but can then only say that it may have arrived. A message stays in its queue until its job ends, so a paused queue that is empty has no send
@@ -26,7 +27,7 @@ const pauseSends = async ({ sendQueue, pause, resume, queueState, wait }) => {
     console.log(`deploy: a send is under way in ${sendQueue}, pause ${paused} of ${PAUSES}`);
     await wait(RUN_BETWEEN_PAUSES_MS);
   }
-  throw new SendUnderWay(
+  throw new NotReleased(
     `deploy: NOT STARTED. ${sendQueue} still holds a send after about five minutes, and a reset now would leave that mail at "May have been sent". Every Worker still runs the old release and the queues run. Cloudflare ends a delivery after 15 minutes and the queue gives up after its last try, so run npm run builds:retry later. When that fails too, npm run logs -- 60 shows what the send waits for.`,
   );
 };
@@ -39,7 +40,8 @@ const pauseSends = async ({ sendQueue, pause, resume, queueState, wait }) => {
 // work then could erase a mail that the new one gives back. The sync Worker's deploy ends it first.
 //
 // `migrate` changes the app database. The old release can fail on what it writes, and a job has only
-// a few tries, so with another contract it waits until the queues stand still.
+// a few tries, so with another contract it waits until the queues stand still. When it fails, the
+// queues run again, unless a deploy before this one stopped halfway.
 //
 // Every step can be repeated, so the next deploy finishes one that stopped.
 //
@@ -64,6 +66,19 @@ export const releaseWorkers = async ({
   const onQueues = (...args) => ["queues", ...args, "--config", app.config];
   const pause = (queue) => run(onQueues("pause-delivery", queue));
   const resume = (queue) => run(onQueues("resume-delivery", queue));
+  const resumeAll = async () => {
+    for (const queue of [...others, sendQueue]) await resume(queue);
+  };
+  const migrateFirst = async () => {
+    try {
+      await migrate();
+    } catch (cause) {
+      throw new NotReleased(
+        "deploy: STOPPED AT THE APP DATABASE. The app, sync and jobs Workers are as they were, and the queues run. The login Worker is already on this release. A migration that Cloudflare refused changed nothing. Those before it in the log above stay, and the Workers now run on them. Merge a fix or run npm run builds:retry.",
+        { cause },
+      );
+    }
+  };
   const deploy = ({ config }) => run(["deploy", "--config", config]);
   const consumersOf = async (queue) =>
     JSON.parse(await output(onQueues("consumer", "worker", "list", queue, "--json"))).map(
@@ -79,7 +94,7 @@ export const releaseWorkers = async ({
 
   const states = await Promise.all(queues.map(queueState));
   if (states.every(({ paused }) => !paused) && (await sameContract())) {
-    await migrate();
+    await migrateFirst();
     // A queue that changes Workers has no consumer from right before the deploy of its new one.
     for (const worker of workers) {
       try {
@@ -103,13 +118,19 @@ export const releaseWorkers = async ({
       await pauseSends({ sendQueue, pause, resume, queueState, wait });
     }
     for (const queue of [sendQueue, ...others]) await pause(queue);
+    // Before a queue loses its consumer, so that the queues can run again when this fails.
+    if (stopped) await migrate();
+    else
+      await migrateFirst().catch(async (error) => {
+        await resumeAll();
+        throw error;
+      });
     for (const queue of queues) await freeFromOthers(queue);
-    await migrate();
     for (const worker of workers) await deploy(worker);
     await awaitRelease();
-    for (const queue of [...others, sendQueue]) await resume(queue);
+    await resumeAll();
   } catch (error) {
-    if (error instanceof SendUnderWay) throw error;
+    if (error instanceof NotReleased) throw error;
     console.error(
       `deploy: STOPPED, AND MAIL MAY STAND STILL. These queues can still be paused: ${queues.join(", ")}. Mail waits in them until a deploy finishes, and a queue drops what it holds longer than its retention period. Merge a fix or run npm run builds:retry. Do not revert to a release whose deploy has no release.mjs, or one that knows fewer queues: it would leave them paused and still turn green.`,
     );
