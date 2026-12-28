@@ -11,6 +11,7 @@ import type { Env } from "./env";
 import { json, notFound, text } from "./http";
 import { log } from "./log";
 import {
+  deletePerson,
   disablePerson,
   enablePerson,
   invitePerson,
@@ -233,6 +234,10 @@ export class LoginOperator extends WorkerEntrypoint<Env> implements LoginOperato
   async isDisabled(email: string): Promise<boolean> {
     const row = await this.banOf(email);
     return row === null || Boolean(row.banned);
+  }
+
+  deletePerson(email: string): Promise<void> {
+    return deletePerson(this.env, email);
   }
 
   // The rest is for `npm run operator`. Neither Worker calls it.

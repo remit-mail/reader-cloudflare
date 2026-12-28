@@ -3,6 +3,7 @@ import type { Tenant, VerifiedIdentity } from "./access";
 import { openAppDb } from "./db/client";
 import { personCredentialDeletes } from "./db/person-credentials";
 import { tenantEmails, tenantKeys } from "./db/schema";
+import type { Env } from "./env";
 import type { LoginOperatorService } from "./login-operator-contract";
 
 export const normalizedEmail = (email: string): string => email.trim().toLowerCase();
@@ -13,7 +14,6 @@ export const recordTenantEmail = async (
   email: string,
 ): Promise<void> => {
   const normalized = normalizedEmail(email);
-  if ((await emailOfTenant(binding, tenantId)) === normalized) return;
   const db = openAppDb(binding);
   const unenrolled = notExists(
     db.select({ one: sql`1` }).from(tenantEmails).where(eq(tenantEmails.tenantId, tenantId)),
@@ -39,25 +39,41 @@ export const tenantOf = ({ claimedEmail, ...identity }: VerifiedIdentity): Tenan
   email: claimedEmail ?? identity.tenantId,
 });
 
+/** The login Worker has no sign-in for this person. */
+export class NoSignInError extends Error {
+  constructor() {
+    super("this sign-in is gone");
+    this.name = "NoSignInError";
+  }
+}
+
+type DirectoryEnv = Pick<Env, "ACCESS_DEV_IDENTITY" | "DB" | "LOGIN_OPERATOR">;
+
 /**
  * Records a verified person in the tenant directory. A service token, or a
  * person whose assertion names no email, is not recorded: their `email` falls
- * back to the tenant id, which must never reach the directory.
+ * back to the tenant id, which must never reach the directory. The login Worker
+ * is asked once about somebody new. Only a local Worker has an
+ * `ACCESS_DEV_IDENTITY`, and no sign-ins.
  */
 export const recordIdentity = async (
-  binding: D1Database,
+  { ACCESS_DEV_IDENTITY, DB, LOGIN_OPERATOR }: DirectoryEnv,
   { claimedEmail, service, tenantId }: VerifiedIdentity,
 ): Promise<void> => {
   if (service || claimedEmail === undefined) return;
-  await recordTenantEmail(binding, tenantId, claimedEmail);
+  if ((await emailOfTenant(DB, tenantId)) === normalizedEmail(claimedEmail)) return;
+  if (ACCESS_DEV_IDENTITY === undefined && (await LOGIN_OPERATOR.isDisabled(claimedEmail))) {
+    throw new NoSignInError();
+  }
+  await recordTenantEmail(DB, tenantId, claimedEmail);
 };
 
 /** Records a verified person first, then returns their tenant. */
 export const enrolTenant = async (
-  binding: D1Database,
+  env: DirectoryEnv,
   identity: VerifiedIdentity,
 ): Promise<Tenant> => {
-  await recordIdentity(binding, identity);
+  await recordIdentity(env, identity);
   return tenantOf(identity);
 };
 

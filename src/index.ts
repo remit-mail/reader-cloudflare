@@ -76,7 +76,7 @@ import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
 import { tenantOfFeedToken } from "./tenant-directory";
-import { enrolTenant, recordIdentity, tenantOf } from "./tenant-email";
+import { enrolTenant, NoSignInError, recordIdentity, tenantOf } from "./tenant-email";
 
 export { TenantMail as TenantMailV3 } from "./mail/tenant-mail";
 export { OperatorSettings } from "./operator-settings";
@@ -149,6 +149,10 @@ const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> =>
 const failed =
   (method: string, path: string) =>
   (error: unknown): Response => {
+    if (error instanceof NoSignInError) {
+      log.warn("access denied", { path, reason: error.message });
+      return unauthorized(error.message);
+    }
     const kind = errorKindOf(error);
     const response =
       kind === "quota"
@@ -235,7 +239,7 @@ const authenticated = (
   serve: Serve<Tenant>,
 ): Promise<Response> =>
   admitted(request, env, path, async (identity) =>
-    limited(request, env, path, await enrolTenant(env.DB, identity), serve),
+    limited(request, env, path, await enrolTenant(env, identity), serve),
   );
 
 // Records who asks beside the read and answers when both are done. A write would
@@ -247,7 +251,7 @@ const authenticatedRead = (
   serveBeside: (recorded: Promise<void>) => Serve<Tenant>,
 ): Promise<Response> =>
   admitted(request, env, path, async (identity) => {
-    const recorded = recordIdentity(env.DB, identity);
+    const recorded = recordIdentity(env, identity);
     const answered = limited(request, env, path, tenantOf(identity), serveBeside(recorded));
     await Promise.allSettled([recorded, answered]);
     await recorded;
