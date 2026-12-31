@@ -340,16 +340,11 @@ it("starts no job of a calendar in a scheduler tick", async () => {
   const person = await signedIn("ticks@remit.test");
   await person.read();
   expect((await person.api("POST", "/calendars/refresh")).status).toBe(202);
-  const [
-    {
-      params: { tenantId },
-    } = { params: { tenantId: "" } },
-  ] = person.started.splice(0);
+  person.started.length = 0;
 
-  const object = env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
-  expect(await object.schedulerTick(tenantId, Date.now(), "tick")).toMatchObject({
-    lostChangesFailed: 0,
-  });
+  for (const tickedBy of ["AppWorker", "JobsWorker"] as const) {
+    expect(await person.tick(tickedBy)).toMatchObject({ lostChangesFailed: 0 });
+  }
 
   expect(person.started).toEqual([]);
 });

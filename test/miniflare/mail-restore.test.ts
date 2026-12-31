@@ -94,6 +94,7 @@ const person = async (tenantId: string) => {
     connect,
     inObject,
     deliver: signedIn.deliver,
+    tick: signedIn.tick,
     jobOf: (outboxMessageId: string): QueueEnvelope => {
       const job = signedIn.jobs.findLast(
         ({ event }) => event.type === "SEND_MESSAGE" && event.outboxMessageId === outboxMessageId,
@@ -114,12 +115,11 @@ const person = async (tenantId: string) => {
   };
 };
 
-const everyTick = (tenantId: string) =>
-  env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId)).schedulerTick(
-    tenantId,
-    Date.now() + 60 * 60_000,
-    "tick",
-  );
+/** Both timers, one after the other, once everything is due. */
+const everyTick = async ({ tick }: Awaited<ReturnType<typeof person>>) => {
+  const now = Date.now() + 60 * 60_000;
+  return [await tick("AppWorker", now), await tick("JobsWorker", now)];
+};
 
 it("does not send again what waited at that point and went out since", async () => {
   const owner = await person("waited");
@@ -135,7 +135,7 @@ it("does not send again what waited at that point and went out since", async () 
   const stopped = await owner.mail(id);
   expect(stopped).toMatchObject(MAY_HAVE_BEEN_SENT);
   expect(stopped.sentAt).toBeUndefined();
-  await everyTick(owner.tenantId);
+  await everyTick(owner);
   await owner.inObject((_, { storage }) => storage.setAlarm(Date.now()));
   for (let attempt = 1; attempt <= attemptsOn("smtp"); attempt += 1) {
     expect(await owner.deliver(job, attempt)).toBe("Acked");
@@ -643,9 +643,8 @@ it("sets the alarm once the database went back, also when nobody checks it", asy
   expect(setAlarm).toHaveBeenCalledOnce();
 });
 
-const sweepOf = async ({ tenantId, inObject }: Awaited<ReturnType<typeof person>>) => {
-  await inObject(() => {});
-  expect(await everyTick(tenantId)).toMatchObject({ sweepFailed: 0 });
+const sweepOf = async (owner: Awaited<ReturnType<typeof person>>) => {
+  expect(await everyTick(owner)).toMatchObject([{ sweepFailed: 0 }, { sweepFailed: 0 }]);
 };
 
 interface DraftWithFiles {

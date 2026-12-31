@@ -70,12 +70,7 @@ const personWithMail = async (tenantId: string) => {
       const answer = await api("PATCH", `/accounts/${accountId}`, { syncedServices });
       expect(await answer.json()).toMatchObject({ syncedServices });
     },
-    tick: () =>
-      env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId)).schedulerTick(
-        tenantId,
-        Date.now(),
-        "tick",
-      ),
+    tick: () => person.tick("JobsWorker"),
     readFolder: () =>
       envelopeOf(
         { tenantId, correlationId: "test" },

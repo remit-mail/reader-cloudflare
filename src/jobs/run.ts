@@ -39,31 +39,29 @@ export type HandedJob =
       readonly attempt: number;
     };
 
+/** What one run works with: reader's client, with the mail rows of one person behind the mail port. */
+export const openRun = async (env: JobsEnv, tenantId: string) => {
+  const connection = { tenantId, contract: mailContract };
+  const stub = () => tenantMail(env, tenantId);
+  const { call, restored } = mailCaller({ ...connection, stub });
+  const { repositories, storage, stores } = openRepositories(env, call, restored);
+  const transport = await loadWorkersTransport();
+  const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
+  const client = createRemitClient({
+    ...clientDeps(env, tenantId, repositories, storage, transport, pool, spamPipelineFromEnv(env)),
+    queues: clientQueues(env, tenantId, () => restored()?.attempt),
+  });
+  const caller = () => ({ ...connection, restore: restored()?.attempt ?? null });
+  return { call, restored, caller, stub, stores, pool, client };
+};
+
 /** Runs one job over the mail port. All it holds ends with the job. */
 export const runJob = (env: JobsEnv, handed: HandedJob): Promise<ConsumeReport> => {
   const job = newMailJob();
   const { family, envelope, attempt } = handed;
   const { tenantId } = envelope;
   return reportedJob(family, envelope, attempt, job, async () => {
-    const connection = { tenantId, contract: mailContract };
-    const stub = () => tenantMail(env, tenantId);
-    const { call, restored } = mailCaller({ ...connection, stub });
-    const caller = () => ({ ...connection, restore: restored()?.attempt ?? null });
-    const { repositories, storage, stores } = openRepositories(env, call, restored);
-    const transport = await loadWorkersTransport();
-    const pool = meteredPool({ size: 1, overflow: "Wait" }, connectImap(transport));
-    const client = createRemitClient({
-      ...clientDeps(
-        env,
-        tenantId,
-        repositories,
-        storage,
-        transport,
-        pool,
-        spamPipelineFromEnv(env),
-      ),
-      queues: clientQueues(env, tenantId, () => restored()?.attempt),
-    });
+    const { call, caller, stub, stores, pool, client } = await openRun(env, tenantId);
     // The calendars are in D1, so these ask the mail object for nothing.
     if (handed.kind === "Queued" && handed.family === "calendar") {
       return runCalendarJob(handed.envelope.event, client);

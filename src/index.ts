@@ -68,7 +68,7 @@ import {
   isProviderPath,
   loggedPath,
   oauthRefused,
-  reportedTenant,
+  reportedPeople,
   reportingProvider,
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
@@ -313,11 +313,16 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   if (reporting !== undefined) {
     const call = await withinBodyLimit(request, API_BODY_MAX_BYTES);
     if (call === undefined) return payloadTooLarge("A calendar report", API_BODY_MAX_BYTES);
-    const reported = await reportedTenant(env, call.clone(), reporting);
+    const reported = await reportedPeople(env, call, reporting);
     if (reported.state === "AddressCheck") return addressChecked(reported.answer);
     if (reported.state === "Forged") return unauthorized("remit didn't sign this report");
-    if (reported.state === "Nothing") return new Response(null, { status: 204 });
-    return servePublic(call, env, reported.tenantId);
+    // One call to each person's object, with only the reports about that person.
+    await Promise.all(
+      reported.people.map(({ tenantId, reports }) =>
+        tenantMail(env, tenantId).readReported(reports, tenantId, currentCorrelationId()),
+      ),
+    );
+    return new Response(null, { status: 204 });
   }
   if (isProviderPath(url.pathname)) return notFound("sign-in provider");
   // Access bypasses /signout and every path under it; only the exact path answers.
@@ -469,6 +474,12 @@ export default {
   },
 
   scheduled(controller: ScheduledController, env: Env): Promise<void> {
-    return tickEveryTenant(env, controller.scheduledTime);
+    return tickEveryTenant(
+      env,
+      controller.scheduledTime,
+      "AppWorker",
+      (tenantId, now, correlationId) =>
+        tenantMail(env, tenantId).schedulerTick(tenantId, now, correlationId),
+    );
   },
 } satisfies ExportedHandler<Env, unknown>;
