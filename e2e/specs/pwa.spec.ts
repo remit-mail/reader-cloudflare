@@ -253,6 +253,22 @@ test("a session that a renewal did not bring back signs out", async ({ page }) =
   await login;
 });
 
+test("a renewal that finds the sign-in page down signs nobody out", async ({ page }) => {
+  await signedIn(page, () => true);
+  await page.route("**/*reauth=1*", (route) => route.fulfill({ status: 503 }));
+  const left: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/signout") left.push(request.method());
+  });
+  // The person tries again within a minute, in the same tab.
+  for (const path of ["/downloads", "/mail/inbox"]) {
+    const renewal = page.waitForResponse((response) => response.url().includes("reauth=1"));
+    await page.goto(path);
+    expect((await renewal).status()).toBe(503);
+  }
+  expect(left).toEqual([]);
+});
+
 test.describe("first visit", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
