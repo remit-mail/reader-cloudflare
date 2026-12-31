@@ -16,3 +16,5 @@ export const calendarReportPath = (providerKey: string): string =>
 export const LOGIN_MAIL_PATH = `${API_ROOT}/dev/login-mail`;
 
 export const CLIENT_ERROR_PATH = `${API_ROOT}/client-errors`;
+
+export const IMAGE_PROXY_PATH = `${API_ROOT}/image-proxy`;
