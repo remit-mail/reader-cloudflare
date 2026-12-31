@@ -8,6 +8,7 @@ import {
 import { buildOutboxAttachmentKey, type StorageService } from "@remit/storage-service";
 import { and, eq, inArray, max, notInArray, or, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { log } from "../log";
 import type { MailPoint, MailPoints } from "../operator-settings-contract";
 
 export interface PreparedRestore {
@@ -62,6 +63,20 @@ export const restoredOf = ({ kv }: DurableObjectStorage): Restored | undefined =
 /** Its id, stamped on every job that sends a mail. */
 export const lastRestoreOf = (storage: DurableObjectStorage): string | undefined =>
   restoredOf(storage)?.attempt;
+
+/**
+ * Whether a send job is from before the last restore. Its mail may have gone out already, and the
+ * database forgot it. Its last try or its dead letter would also fail a mail that the person sent
+ * again since.
+ */
+export const isFromBeforeRestore = (
+  stamped: string | undefined,
+  lastRestore: string | undefined,
+): boolean => {
+  if (stamped === lastRestore) return false;
+  log.info("send from before a restore dropped", { event: "mail.restore" });
+  return true;
+};
 
 /**
  * When the last restore happened, as long as it can still be undone. Until then a

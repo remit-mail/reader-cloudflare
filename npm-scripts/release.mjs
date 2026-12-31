@@ -95,6 +95,10 @@ export const releaseWorkers = async ({
   const states = await Promise.all(queues.map(queueState));
   if (states.every(({ paused }) => !paused) && (await sameContract())) {
     await migrateFirst();
+    // A queue that no Worker of this release takes: the one that had it would go on with it.
+    for (const queue of queues) {
+      if (consumerOf(queue) === undefined) await freeFromOthers(queue);
+    }
     // A queue that changes Workers has no consumer from right before the deploy of its new one.
     for (const worker of workers) {
       try {

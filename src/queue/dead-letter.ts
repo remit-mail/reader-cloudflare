@@ -1,12 +1,11 @@
-import type { AppendSentMessageEvent } from "@remit/smtp-worker/process";
+import type { AppendSentMessageEvent, SendMessageEvent } from "@remit/smtp-worker/process";
 import { openAppDb } from "../db/client";
 import { deadLetters } from "../db/schema";
 import type { MailEnv } from "../env";
 import { type ConsumeReport, logQueueDeadLetter } from "../log";
 import { reportedJob } from "../mail/reported-job";
-import { callFor, type MailJob, newMailJob } from "../mail-port/mail-call";
+import { type MailJob, newMailJob } from "../mail-port/mail-call";
 import { endBulkChange } from "../mail-port/settle-dead-letter";
-import { tenantMail } from "../stubs";
 import { deliverOnce } from "./consume";
 import { DEAD_LETTER_SUFFIX, FAMILY_OF, parseEnvelope, type QueueEnvelope } from "./routing";
 
@@ -17,7 +16,11 @@ export interface DeadLetter {
   readonly attempt: number;
 }
 
-export type SettleFiling = (event: AppendSentMessageEvent, job: MailJob) => Promise<void>;
+/** How a Worker settles the mail of a letter: over the mail port, or in the mail object. */
+export interface SettleMail {
+  readonly send: (event: SendMessageEvent, job: MailJob) => Promise<void>;
+  readonly filing: (event: AppendSentMessageEvent, job: MailJob) => Promise<void>;
+}
 
 const ID_FIELD = /Ids?$/;
 
@@ -43,18 +46,15 @@ const park = async (binding: D1Database, { id, envelope, attempt }: DeadLetter):
 // outcome, and nothing after the dead letter would settle it.
 const settle = async (
   env: MailEnv,
-  { tenantId, correlationId, restore, event }: QueueEnvelope,
-  settleFiling: SettleFiling,
+  { tenantId, event }: QueueEnvelope,
+  settleMail: SettleMail,
   job: MailJob,
 ): Promise<void> => {
   switch (event.type) {
-    // Only the mail object knows whether that send still runs there, and then this waits for it.
     case "SEND_MESSAGE":
-      return callFor([job], () =>
-        tenantMail(env, tenantId).settleDeadSend(tenantId, event, correlationId, restore),
-      );
+      return settleMail.send(event, job);
     case "APPEND_SENT_MESSAGE":
-      return settleFiling(event, job);
+      return settleMail.filing(event, job);
     case "OrganizeJob":
       return endBulkChange(env, tenantId, event.organizeJobId, job);
     case "ORGANIZE_NEXT":
@@ -66,14 +66,14 @@ const settle = async (
 export const settleDeadLetter = (
   env: MailEnv,
   letter: DeadLetter,
-  settleFiling: SettleFiling,
+  settleMail: SettleMail,
 ): Promise<ConsumeReport> => {
   const job = newMailJob();
   const { envelope, attempt } = letter;
   return reportedJob(DEAD_LETTER_SUFFIX, envelope, attempt, job, async () => {
     // One store being down must not keep the other from its write.
     const results = await Promise.allSettled([
-      settle(env, envelope, settleFiling, job),
+      settle(env, envelope, settleMail, job),
       park(env.DB, letter),
     ]);
     const failure = results.find((result) => result.status === "rejected");

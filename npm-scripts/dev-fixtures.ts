@@ -18,6 +18,18 @@ export const ACCOUNT: RemitImapCreateAccountInput = {
   smtpEnabled: false,
 };
 
+// The one that sends. The jobs Worker of dev never asks for its server, and refuses each mail itself.
+export const SENDING_ACCOUNT: RemitImapCreateAccountInput = {
+  ...ACCOUNT,
+  email: "dev-sends@example.com",
+  displayName: "Dev sends",
+  smtpEnabled: true,
+  smtpHost: "smtp.example.invalid",
+  smtpPort: 465,
+  smtpTls: true,
+  smtpStartTls: false,
+};
+
 export const LABEL: RemitImapCreateLabelInput = { name: "Dev fixtures", color: "Blue" };
 
 export const DRAFTS: readonly Omit<RemitImapCreateOutboxMessageInput, "accountId">[] = [

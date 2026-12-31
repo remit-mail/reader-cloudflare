@@ -61,7 +61,7 @@ export const checkMailRestore = async (target: Target, accountId: string): Promi
     console.log(`${STEP}: ${when}: ok`);
   };
 
-  // Dev has no consumer for sends, so this mail waits and never goes out.
+  // This account can't send, so the mail stays at "queued" or turns "blocked". A restore stops both.
   const waiting = await write("waiting mail");
   await must(
     "send the waiting mail",

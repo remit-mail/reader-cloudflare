@@ -28,6 +28,8 @@ export interface SyncEnv extends MailEnv {
 
 export interface JobsEnv extends MailEnv {
   readonly SELF: Fetcher;
+  /** Set on a stage without real mailboxes: a server in memory gets every mail, and refuses it. */
+  readonly REFUSING_MAIL_SERVER?: string;
 }
 
 export interface Env extends MailEnv {
