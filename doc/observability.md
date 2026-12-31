@@ -70,6 +70,8 @@ A try of a job in the Workflow `<project>-calendar-jobs` is logged as `queue.con
 
 `tenantMs` and `tenantD1Queries` come with TenantMail's answer to an API, calendar feed, Microsoft OAuth callback or MCP request. A request that the Worker refused or on which TenantMail threw has neither. Nor has a content read, even one that asked TenantMail for a missing part.
 
+The `http.response` line of a picture that the image proxy refused or could not get has no `errorKind`: its `image.refused` line has the `reason`. The 405 of `/api/session` has none either.
+
 The Worker has no CPU clock, so per-batch CPU is read from `$workers.cpuTimeMs` on the invocation.
 
 ## Actions of the operator command

@@ -1,10 +1,7 @@
-import { deriveAccountConfigId } from "@remit/data-ports/id";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { d1Queries } from "../db/client";
 import type { JobsEnv } from "../env";
 import { annotateLog } from "../log";
-import { queueingContext } from "../mail/process-context";
-import { undoableSince } from "../mail/restore";
 import { schedulerTick } from "../mail/scheduler-tick";
 import { newMailJob, runOverMail } from "../mail-port/mail-call";
 import type { placeOf } from "./place";
@@ -27,14 +24,7 @@ export const tickOverMail = async (
   try {
     const { call, restored, client } = await openRun(env, tenantId);
     return await runOverMail(job, call, () =>
-      schedulerTick(
-        client,
-        queueingContext(env, tenantId),
-        deriveAccountConfigId(tenantId),
-        now,
-        // The sweep would report the files that an undo needs as deleted, on every tick.
-        undoableSince(restored()) !== undefined,
-      ),
+      schedulerTick(client, env, tenantId, now, restored()),
     );
   } finally {
     const { mailCalls, slowestMailCallMs, medianMailCallMs } = job;

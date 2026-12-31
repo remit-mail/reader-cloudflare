@@ -2,8 +2,10 @@ import { DurableObject } from "cloudflare:workers";
 import type { AccountPurgeContext } from "@remit/account-worker/process";
 import { createClient } from "@remit/api-http-client/client/index.js";
 import { createConnectedApps } from "@remit/auth-service/connected-apps";
+import { requestReportedCalendars } from "@remit/backend/calendar-watch";
 import type { RemitClient } from "@remit/backend/client";
 import { createRemitClient } from "@remit/backend/create-remit-client";
+import { withPartition } from "@remit/backend/partition";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
 import {
   APPENDED_UID_BY_SERVER,
@@ -58,17 +60,18 @@ import { migrateDurableObject } from "../db/durable-migrate";
 import { personCredentialDeletes } from "../db/person-credentials";
 import type { Env } from "../env";
 import { OtherReleaseError } from "../error-kind";
-import { withPartition, withTenantWork } from "../http";
+import { withTenantWork } from "../http";
 import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import type { MailPoints } from "../operator-settings-contract";
+import type { ReportedPerson } from "../public-api";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { purgeContext } from "./account-purge";
 import { runFanoutJob } from "./fanout-jobs";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
-import { queueingContext, sendContext } from "./process-context";
+import { sendContext } from "./process-context";
 import { clientDeps, clientQueues } from "./remit-client";
 import { reportedJob, UnservedEventError } from "./reported-job";
 import {
@@ -313,6 +316,18 @@ export class TenantMail extends DurableObject<Env> {
     );
   }
 
+  /** Queues a read of each calendar that a provider reports a change in. */
+  async readReported(
+    reports: ReportedPerson["reports"],
+    tenantId: string,
+    correlationId: string,
+  ): Promise<void> {
+    await withLogContext({ correlationId, tenantId }, async () => {
+      const { client } = await this.compose(tenantId);
+      for (const report of reports) await requestReportedCalendars(client, report, Date.now());
+    });
+  }
+
   async consume(
     family: Exclude<QueueFamily, "calendar">,
     envelope: QueueEnvelope,
@@ -415,14 +430,7 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const { client } = await this.compose(tenantId);
-      return schedulerTick(
-        client,
-        queueingContext(this.env, tenantId),
-        deriveAccountConfigId(tenantId),
-        now,
-        // The sweep would report the files that an undo needs as deleted, on every tick.
-        undoableSince(restoredOf(this.ctx.storage)) !== undefined,
-      );
+      return schedulerTick(client, this.env, tenantId, now, restoredOf(this.ctx.storage));
     });
   }
 
