@@ -11,8 +11,10 @@ import { vi } from "vitest";
 import type { Env, JobsEnv, SyncEnv } from "../../src/env";
 import worker from "../../src/index";
 import jobsWorker from "../../src/jobs/index";
+import { tickOverMail } from "../../src/jobs/tick";
 import type { TenantMail } from "../../src/mail/tenant-mail";
 import { FAMILY_OF, isJobFamily, type QueueEnvelope, roleOfQueue } from "../../src/queue/routing";
+import type { TickedBy } from "../../src/scheduler";
 import syncWorker from "../../src/sync/index";
 import { storesOf, type TenantStores } from "./tenant-mail";
 
@@ -123,6 +125,13 @@ export const personWith = async (
         "test",
         "Host",
       ),
+    /** This person's part of a five-minute tick, as the timer of one Worker or the other runs it. */
+    tick: async (tickedBy: TickedBy, now = Date.now()) => {
+      await bindQueues();
+      return tickedBy === "AppWorker"
+        ? stub().schedulerTick(tenantId, now, "tick")
+        : tickOverMail(jobsEnv, tenantId, now, { seen: undefined });
+    },
     deliver: async (
       job: QueueEnvelope,
       attempts = 1,
