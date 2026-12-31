@@ -26,7 +26,6 @@ and nothing of the address:
 | `Port`             | An address or a redirect names a port other than 80 and 443                                           |
 | `Credentials`      | An address or a redirect carries a user name or password                                              |
 | `Hostname`         | The address cannot be read, or an address or a redirect names a refused host                          |
-| `Address`          | The `fetch` of a self-hosted server refused the address. A Worker never logs it                       |
 | `TooManyRedirects` | More than 20 redirects                                                                                |
 | `Upstream`         | Another status, a redirect without a usable `Location`, ten failed attempts, or a body that broke off |
 | `MediaType`        | The answer is not an image, or is SVG                                                                 |
