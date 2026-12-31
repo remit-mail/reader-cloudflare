@@ -1,29 +1,26 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
+import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import {
-  composeSqliteRepositories,
-  messageObjectsInMemory,
-  syncStore,
-} from "@remit/drizzle-service";
+import { SearchIndex, syncStore } from "@remit/drizzle-service";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { expect, it, vi } from "vitest";
 import migrations from "../../migrations/mail/migrations";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
-import { openAppStore } from "../../src/db/client";
 import { migrateDurableObject } from "../../src/db/durable-migrate";
 import type { Env, JobsEnv } from "../../src/env";
 import { runJob } from "../../src/jobs/run";
-import { SEARCH_FILL_KEY, SEARCH_LAYOUT } from "../../src/mail/search-fill";
-import type { TenantMail } from "../../src/mail/tenant-mail";
+import type { MailSqlStub } from "../../src/mail-port/mail-call";
 import { envelopeOf, type QueueEnvelope } from "../../src/queue/routing";
+import { addMadeUpMails } from "../fixtures/made-up-mails";
+import { personWith } from "../fixtures/person";
+import { accountIn } from "../fixtures/tenant-mail";
 
-const { DB, MAIL, TENANT_MAIL } = env as unknown as Env;
+const env = testEnv as unknown as Env;
 
-const MESSAGES = 130;
+const MAILS = 130;
 
-const HOUR_MS = 60 * 60 * 1000;
+const WORKERS = ["AppWorker", "JobsWorker"] as const;
 
 // The schema of the release before the date-ordered index.
 const olderRelease = {
@@ -34,177 +31,322 @@ const olderRelease = {
   ),
 };
 
-const tenant = (name: string) => {
-  const stub = TENANT_MAIL.get(TENANT_MAIL.idFromName(name));
-  const accountConfigId = deriveAccountConfigId(name);
-  const inObject = <T>(
-    run: (state: DurableObjectState, object: TenantMail) => T | Promise<T>,
-  ): Promise<T> => runInDurableObject(stub, (object: TenantMail, state) => run(state, object));
+/** Mails that share a second three by three, half of them with a text, newer than `after` seconds. */
+const addMails = ({ sql }: DurableObjectStorage, accountConfigId: string, mails: number) => {
+  sql.exec(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+    INSERT INTO thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, subject, from_name, from_email, created_at, updated_at)
+    SELECT 'row-' || i, ?, 'thread' || i, 'message' || i, 'inbox', 0, i, (100 + i / 3) * 1000 + i % 3, 1, 0, 'none', 0, 0, 'uncategorized', 'edition ' || i, iif(i % 2, 'Sender', NULL), 'sender@example.test', 0, 0 FROM n`,
+    mails,
+    accountConfigId,
+  );
+  sql.exec(
+    `INSERT INTO message_search_text (message_id, text, created_at, updated_at)
+    SELECT message_id, 'words of ' || message_id, 0, 0 FROM thread_message WHERE internal_date % 2 = 0`,
+  );
+};
 
-  const fill = () => inObject(({ storage }) => storage.get<{ state: string }>(SEARCH_FILL_KEY));
+const ENTRIES = `SELECT rowid / 1048576 AS second, thread_message_id, account_config_id, mailbox_id,
+  sent_date, list_id, subject, sender, body FROM thread_message_fts ORDER BY thread_message_id, rowid`;
 
+const place = ({ sql }: DurableObjectStorage) =>
+  sql.exec("SELECT state, position, indexed FROM search_fill").one();
+
+/** As a migration does that empties the index. */
+const emptyIndex = ({ sql }: DurableObjectStorage) => {
+  sql.exec("DELETE FROM thread_message_fts");
+  sql.exec("UPDATE search_fill SET state = 'Filling', position = NULL, indexed = 0");
+};
+
+const mailObject = (tenantId: string) => {
+  const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
+  const accountConfigId = deriveAccountConfigId(tenantId);
+  const inStorage = <T>(run: (storage: DurableObjectStorage) => T | Promise<T>): Promise<T> =>
+    runInDurableObject(stub(), (_, { storage }) => run(storage));
+  const queued: QueueEnvelope[] = [];
+  const queue = { send: async (job: QueueEnvelope) => void queued.push(job) };
+  const job = envelopeOf(
+    { tenantId, correlationId: "fill" },
+    { type: "SearchFill", eventId: "fill", timestamp: 0, accountConfigId },
+  );
   return {
     accountConfigId,
-    inObject,
-    fill,
-    restart: () => evictDurableObject(stub),
-    filled: () =>
-      vi.waitFor(async () => expect(await fill()).toMatchObject({ state: "Filled" }), 20_000),
-    // The object as the release before the date-ordered index left it, with mail
-    // and an index in the old layout.
-    beforeRelease: () =>
-      inObject(async ({ storage }) => {
-        await storage.deleteAll();
-        await migrateDurableObject(drizzle(storage), olderRelease);
-        drizzle(storage).run(sql`
-          with recursive n(i) as (select 1 union all select i + 1 from n where i < ${MESSAGES})
-          insert into thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, uid, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, subject, created_at, updated_at)
-          select 'row' || i, ${accountConfigId}, 'thread' || i, 'message' || i, 'inbox', i, 0, i, (i / 3) * 1000, 1, 0, 'none', 0, 0, 'uncategorized', 'edition ' || i, 0, 0 from n`);
-        storage.sql.exec(
-          "INSERT INTO thread_message_fts (rowid, thread_message_id, account_config_id, subject) SELECT uid, thread_message_id, account_config_id, subject FROM thread_message",
-        );
-      }),
-    tables: () =>
-      inObject(({ storage }) =>
-        storage.sql
-          .exec("SELECT name FROM sqlite_master")
-          .toArray()
-          .map(({ name }) => name),
+    stub,
+    inStorage,
+    queued,
+    entries: () => inStorage(({ sql }) => sql.exec(ENTRIES).toArray()),
+    /** Runs the job in the jobs Worker. `around` stands between the job and the mail object. */
+    fill: (
+      around: (call: () => ReturnType<MailSqlStub["mailSql"]>) => unknown = (call) => call(),
+    ) =>
+      runJob(
+        {
+          ...env,
+          FANOUT_QUEUE: queue,
+          TENANT_MAIL: {
+            idFromName: (name: string) => name,
+            get: () => ({
+              mailSql: (...call: Parameters<MailSqlStub["mailSql"]>) =>
+                around(() => stub().mailSql(...call)),
+            }),
+          },
+        } as unknown as JobsEnv,
+        { kind: "Queued", family: "fanout", envelope: job, attempt: 1 },
       ),
-    found: () =>
-      inObject(async ({ storage }) => {
+    /** What reader's own index holds for the mail as it is now. */
+    entriesOfReader: () =>
+      inStorage(async (storage) => {
+        const before = storage.sql.exec("SELECT rowid AS id, * FROM thread_message_fts").toArray();
         const mail = syncStore(drizzle(storage), CLOUDFLARE_SQLITE_LIMITS, (work) =>
           storage.transactionSync(work),
         );
-        const { threadMessage } = composeSqliteRepositories(
-          { app: openAppStore(DB, CLOUDFLARE_SQLITE_LIMITS), mail, search: mail },
-          messageObjectsInMemory(),
-        );
-        const { items } = await threadMessage.searchByDate(
-          accountConfigId,
-          { query: "e" },
-          { limit: 200 },
-        );
-        return items.map((item) => item.internalDate).sort((a, b) => a - b);
+        await new SearchIndex(mail.db, mail).rebuild();
+        const entries = storage.sql.exec(ENTRIES).toArray();
+        storage.sql.exec("DELETE FROM thread_message_fts");
+        for (const { id, ...entry } of before) {
+          storage.sql.exec(
+            `INSERT INTO thread_message_fts (rowid, ${Object.keys(entry).join(", ")}) VALUES (?${", ?".repeat(Object.keys(entry).length)})`,
+            id,
+            ...Object.values(entry),
+          );
+        }
+        return entries;
       }),
   };
 };
 
-const everyMail = Array.from({ length: MESSAGES }, (_, index) => index + 1);
-
-it("fills the new index from the mail that an older release stored", async () => {
-  const mail = tenant("older-release");
-  await mail.beforeRelease();
-
-  await mail.restart();
-  await mail.filled();
-
-  expect(await mail.found()).toEqual(everyMail);
-  expect(await mail.tables()).not.toContain("replaced_thread_message_fts");
-});
-
-it("finishes a fill that was cut off after a page and lost its alarm", async () => {
-  const mail = tenant("cut-off");
-  await mail.beforeRelease();
-  await mail.restart();
-  await mail.filled();
-  await mail.inObject(async ({ storage }, object) => {
-    storage.sql.exec("DELETE FROM thread_message_fts");
-    await storage.put(SEARCH_FILL_KEY, { layout: SEARCH_LAYOUT, state: "Filling", indexed: 0 });
-    await object.alarm();
-    await storage.deleteAlarm();
+it("fills the index over the mail that an older release stored, with the entries that reader writes", async () => {
+  const { accountConfigId, entries, entriesOfReader, fill, inStorage, queued, stub } =
+    mailObject("older-release");
+  await inStorage(async (storage) => {
+    await storage.deleteAll();
+    await migrateDurableObject(drizzle(storage), olderRelease);
+    drizzle(storage).run(sql`
+      with recursive n(i) as (select 1 union all select i + 1 from n where i < ${MAILS})
+      insert into thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, uid, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, subject, created_at, updated_at)
+      select 'row' || i, ${accountConfigId}, 'thread' || i, 'message' || i, 'inbox', i, 0, i, (i / 3) * 1000, 1, 0, 'none', 0, 0, 'uncategorized', 'edition ' || i, 0, 0 from n`);
   });
-  expect(await mail.fill()).toMatchObject({ state: "Filling", indexed: 50 });
-  expect(await mail.found()).toEqual(everyMail.slice(-50));
+  await evictDurableObject(stub());
 
-  await mail.restart();
-  await mail.filled();
+  expect(await fill()).toMatchObject({ outcome: "Acked" });
 
-  expect(await mail.found()).toEqual(everyMail);
+  expect(await entries()).toHaveLength(MAILS);
+  expect(await entries()).toEqual(await entriesOfReader());
+  expect(await inStorage(place)).toEqual({ state: "Filled", position: null, indexed: MAILS });
+  expect(
+    await inStorage(({ sql }) =>
+      sql.exec("SELECT 1 FROM sqlite_master WHERE name LIKE 'replaced_%'").toArray(),
+    ),
+  ).toEqual([]);
+  expect(queued).toEqual([]);
 });
 
-it.each(["AppWorker", "JobsWorker"] as const)(
-  "keeps a job that changes the mail it finds until the index is filled, in the %s",
+it("ends complete after a cut at any of its calls, before the call arrives and after it", async () => {
+  const { accountConfigId, entries, entriesOfReader, fill, inStorage } = mailObject("cut-off");
+  await inStorage((storage) => {
+    emptyIndex(storage);
+    addMails(storage, accountConfigId, MAILS);
+  });
+  const { mailCalls } = await fill();
+  const whole = await entries();
+  expect(whole).toHaveLength(MAILS);
+  expect(whole).toEqual(await entriesOfReader());
+  expect(mailCalls).toBeGreaterThan(9);
+
+  for (let cut = 1; cut <= mailCalls; cut += 1) {
+    for (const arrives of [false, true]) {
+      await inStorage(emptyIndex);
+      let calls = 0;
+      const stopped = await fill(async (call) => {
+        calls += 1;
+        if (calls < cut) return call();
+        if (calls === cut && arrives) await call();
+        throw new Error("cut off");
+      });
+      expect(stopped).toMatchObject({ outcome: "Retried" });
+      expect(await fill()).toMatchObject({ outcome: "Acked" });
+      expect(await entries()).toEqual(whole);
+      expect(await inStorage(place)).toMatchObject({ state: "Filled", indexed: MAILS });
+    }
+  }
+}, 60_000);
+
+it("keeps the move and the text that come between any two of its calls, beside a second run", async () => {
+  const { accountConfigId, entries, entriesOfReader, fill, inStorage, stub } =
+    mailObject("changes-meanwhile");
+  await inStorage((storage) => {
+    emptyIndex(storage);
+    addMails(storage, accountConfigId, MAILS);
+  });
+  // The way reader changes a mail: the row first, and then its entry.
+  const change = () =>
+    runInDurableObject(stub(), async (object, { storage }) => {
+      storage.sql.exec("UPDATE message_search_text SET text = text || ' more'");
+      const { threadMessage } = (
+        object as unknown as {
+          mail: { threadMessage: { update(...change: unknown[]): Promise<unknown> } };
+        }
+      ).mail;
+      for (const id of ["row-1", "row-60", "row-129"]) {
+        const mailboxId = `folder-${crypto.randomUUID()}`;
+        await threadMessage.update(accountConfigId, id, { mailboxId });
+      }
+    });
+  const both = [1, 2].map(() =>
+    fill(async (call) => {
+      await change();
+      const answer = await (call() as Promise<unknown>);
+      await change();
+      return answer;
+    }),
+  );
+  expect(await Promise.all(both)).toMatchObject([{ outcome: "Acked" }, { outcome: "Acked" }]);
+
+  const folders = ({ mailbox_id, thread_message_id }: Record<string, unknown>) => [
+    thread_message_id,
+    mailbox_id,
+  ];
+  expect(await entries()).toHaveLength(MAILS);
+  expect((await entries()).map(folders)).toEqual((await entriesOfReader()).map(folders));
+  expect(await inStorage(place)).toMatchObject({ state: "Filled", indexed: MAILS });
+}, 60_000);
+
+const personWithOldMail = async (tenantId: string, worker: (typeof WORKERS)[number]) => {
+  const person = await personWith(tenantId, worker);
+  const { accountConfigId, api, inObject, jobs } = person;
+  expect((await api("GET", "/config")).status).toBe(200);
+  const accountId = await inObject(({ mail }) => accountIn(mail, accountConfigId));
+  // Of the first milliseconds of 1970, so a fill comes to them last.
+  const oldest = await addMadeUpMails(env, tenantId, accountId, 3);
+  return {
+    ...person,
+    askMove: async (): Promise<QueueEnvelope> => {
+      jobs.length = 0;
+      const asked = await api("POST", `/accounts/${accountId}/organize`, {
+        matchOperator: "And",
+        literalClauses: [{ field: "Subject", value: oldest.subject }],
+        actionLabelId: "None",
+        actionMailboxId: oldest.emptyFolderId,
+      });
+      expect(asked.status).toBe(202);
+      return jobs.splice(0)[0] as QueueEnvelope;
+    },
+    moved: () =>
+      inObject(
+        (_, { storage }) =>
+          storage.sql
+            .exec(
+              "SELECT count(*) AS mails FROM thread_message WHERE mailbox_id = ?",
+              oldest.emptyFolderId,
+            )
+            .one().mails,
+      ),
+  };
+};
+
+it.each(WORKERS)(
+  "moves the oldest mail too when a bulk move comes during a fill, in the %s",
   async (worker) => {
-    const tenantId = `waiting-job-${worker}`;
-    const mail = tenant(tenantId);
-    await mail.beforeRelease();
-    await mail.restart();
-    await mail.filled();
-    const setAt = 1;
-    const handedBack: QueueEnvelope[] = [];
-    await mail.inObject(async ({ storage }, object) => {
-      let isDown = true;
-      Object.defineProperty(object, "env", {
-        value: {
-          MAIL,
-          FANOUT_QUEUE: {
-            send: async (envelope: QueueEnvelope) => {
-              if (!isDown) return void handedBack.push(envelope);
-              isDown = false;
-              throw new Error("the queue is down");
-            },
+    const { accountConfigId, askMove, deliver, inObject, jobs, moved } = await personWithOldMail(
+      `move-in-fill-${worker}`,
+      worker,
+    );
+    // One run fills 100 pages of 50 mails, so this takes two.
+    await inObject((_, { storage }) => {
+      addMails(storage, accountConfigId, 5_010);
+      emptyIndex(storage);
+    });
+    const move = await askMove();
+
+    expect(await deliver(move)).toBe("Acked");
+    expect(jobs.splice(0)).toEqual([move]);
+    expect(await inObject((_, { storage }) => place(storage))).toMatchObject({
+      state: "Filling",
+      indexed: 5_000,
+    });
+    expect(await moved()).toBe(0);
+
+    expect(await deliver(move)).toBe("Acked");
+    expect(await inObject((_, { storage }) => place(storage))).toMatchObject({ state: "Filled" });
+    expect(await moved()).toBe(3);
+  },
+  60_000,
+);
+
+it("does a bulk move on its next try when the first was cut off in the fill", async () => {
+  const { askMove, inObject, jobsEnv, moved } = await personWithOldMail(
+    "move-cut-off",
+    "JobsWorker",
+  );
+  await inObject((_, { storage }) => emptyIndex(storage));
+  const move = await askMove();
+  const handed = { kind: "Queued", family: "fanout", envelope: move } as const;
+  let calls = 0;
+  const cutOff = {
+    ...jobsEnv,
+    TENANT_MAIL: {
+      idFromName: (name: string) => name,
+      get: (name: string) => ({
+        mailSql: (...call: Parameters<MailSqlStub["mailSql"]>) => {
+          calls += 1;
+          if (calls > 4) throw new Error("cut off");
+          return env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(name)).mailSql(...call);
+        },
+      }),
+    },
+  } as unknown as JobsEnv;
+
+  expect(await runJob(cutOff, { ...handed, attempt: 1 })).toMatchObject({ outcome: "Retried" });
+  expect(await moved()).toBe(0);
+  expect(await runJob(jobsEnv, { ...handed, attempt: 2 })).toMatchObject({ outcome: "Acked" });
+  expect(await moved()).toBe(3);
+});
+
+it("rings the bell at each start until the index is full, and hands over what the release before kept", async () => {
+  const { accountConfigId, fill, inStorage, stub } = mailObject("bell");
+  const rung: QueueEnvelope[][] = [];
+  let isDown = true;
+  /** Starts the object again and lets its alarm run. */
+  const start = async () => {
+    await evictDurableObject(stub());
+    await runInDurableObject(stub(), async (object, { storage }) => {
+      Object.assign((object as unknown as { env: object }).env, {
+        FANOUT_QUEUE: {
+          sendBatch: async (batch: { body: QueueEnvelope }[]) => {
+            if (isDown) throw new Error("the queue is down");
+            rung.push(batch.map(({ body }) => body));
           },
         },
       });
-      storage.sql.exec(
-        "INSERT INTO address (address_id, account_config_id, local_part, domain, normalized_email, normalized_compound, flags, created_at, updated_at) VALUES ('address', ?, 'sender', 'example.test', 'sender@example.test', 'sender@example.test', ?, 0, 0)",
-        mail.accountConfigId,
-        JSON.stringify({ category: { value: "newsletter", setAt } }),
-      );
-      storage.sql.exec(
-        "INSERT INTO message (message_id, mailbox_id, uid, sequence_number, rfc822_size, internal_date, envelope_id, root_body_part_id, created_at, updated_at) VALUES ('message1', 'inbox', 1, 1, 1, 0, '', '', 0, 0)",
-      );
-      storage.sql.exec(
-        "UPDATE thread_message SET from_email = 'sender@example.test' WHERE message_id = 'message1'",
-      );
-      storage.sql.exec("DELETE FROM thread_message_fts");
-      await storage.put(SEARCH_FILL_KEY, {
-        layout: SEARCH_LAYOUT,
-        state: "Filling",
-        startedAt: 0,
-        indexed: 0,
-      });
-      await storage.setAlarm(Date.now() + HOUR_MS);
+      if ((await storage.getAlarm()) === null) return;
+      await storage.deleteAlarm();
+      await object.alarm();
     });
-    const deliver = (envelope: QueueEnvelope) =>
-      worker === "AppWorker"
-        ? mail.inObject((_, object) => object.consume("fanout", envelope, 1))
-        : runJob(env as unknown as JobsEnv, {
-            kind: "Queued",
-            family: "fanout",
-            envelope,
-            attempt: 1,
-          });
-    const category = () =>
-      mail.inObject(({ storage }) =>
-        storage.sql
-          .exec(
-            "SELECT category FROM message WHERE uid = 1 UNION SELECT category FROM thread_message WHERE message_id = 'message1'",
-          )
-          .toArray(),
-      );
-    const job = envelopeOf(
-      { tenantId, correlationId: "job" },
-      {
-        type: "SenderCategoryBackApply",
-        accountConfigId: mail.accountConfigId,
-        addressId: "address",
-        normalizedEmail: "sender@example.test",
-        category: "newsletter",
-        categorySetAt: setAt,
-      },
-    );
+  };
+  const kept = envelopeOf(
+    { tenantId: "bell", correlationId: "kept" },
+    { type: "OrganizeJob", accountConfigId, organizeJobId: "kept" },
+  );
+  await inStorage((storage) => {
+    emptyIndex(storage);
+    storage.kv.put("searchFill", { layout: "date-ordered", state: "Filled" });
+    storage.kv.put("searchFillWaitingJobs", [kept]);
+  });
+  const bell = expect.objectContaining({
+    tenantId: "bell",
+    event: expect.objectContaining({ type: "SearchFill", accountConfigId }),
+  });
 
-    expect(await deliver(job)).toMatchObject({ outcome: "Acked" });
-    expect(await category()).toEqual([{ category: "uncategorized" }]);
+  await expect(start()).rejects.toThrow("the queue is down");
+  isDown = false;
+  await start();
+  await start();
+  expect(rung).toEqual([[bell, kept], [bell]]);
+  expect(await inStorage(({ kv }) => kv.get("searchFill"))).toBeUndefined();
 
-    await mail.inObject(({ storage }) => storage.setAlarm(Date.now()));
-    await vi.waitFor(() => expect(handedBack).toEqual([job]), 20_000);
-    expect(await category()).toEqual([{ category: "uncategorized" }]);
-
-    expect(await deliver(job)).toMatchObject({ outcome: "Acked" });
-    expect(await category()).toEqual([{ category: "newsletter" }]);
-  },
-  30_000,
-);
+  expect(await fill()).toMatchObject({ outcome: "Acked" });
+  await vi.waitFor(async () => {
+    await start();
+    expect(rung).toHaveLength(2);
+  });
+});
