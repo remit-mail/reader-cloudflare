@@ -91,9 +91,13 @@ Before a restore, ask the person to stop sending, and to stop scripts that use t
 
 Find them with `npm run logs -- 30 "restore"`. Workers Logs keeps a line for a few days only, and the undo works for 30 days, so write the bookmark down.
 
+## Which Worker ticks
+
+The app Worker and the jobs Worker both run the five-minute tick. Each line `scheduler tick` or `scheduler tick failed` (event `scheduler.tick`) is one person's tick, and `tickedBy` says whose timer started it: `AppWorker` or `JobsWorker`. A line of the jobs Worker also holds `mailCalls`, `slowestMailCallMs`, `medianMailCallMs`, `d1Queries` and `place`, the data center it ran in. The first person's line can lack `place`, when that tick ended before the answer was there. Find them with `npm run logs -- 15 "scheduler tick"`. The jobs Worker has to log one line for each person every five minutes before the timer of the app Worker may go.
+
 ## Count of accounts being removed
 
-On the first scheduler tick of each hour, after its other work, the app Worker logs one line, `accounts being removed` (event `account-removals.counted`), also when the numbers are 0. It only reads. `accounts` counts the people whose Remit account has to go and isn't gone yet, not mailboxes. `longerThanOneDay` is the part of them that asked more than a day ago; asking again starts that day over. `accounts being removed not counted` (event `account-removals.failed`) comes instead when the count failed. Find both with `npm run logs -- 60 "accounts being removed"`. Dev has no scheduler, so it logs neither.
+On the first scheduler tick of each hour, after its other work, a Worker logs one line, `accounts being removed` (event `account-removals.counted`), also when the numbers are 0. It only reads. `accounts` counts the people whose Remit account has to go and isn't gone yet, not mailboxes. `longerThanOneDay` is the part of them that asked more than a day ago; asking again starts that day over. `accounts being removed not counted` (event `account-removals.failed`) comes instead when the count failed. Find both with `npm run logs -- 60 "accounts being removed"`. The app Worker and the jobs Worker each have a timer, so the line comes twice. Dev has no scheduler, so it logs neither.
 
 ## Saved queries
 
@@ -111,7 +115,7 @@ On the first scheduler tick of each hour, after its other work, the app Worker l
 | imap failures                 | `event = imap.failure`                                        | Sum `count`                                                                                    | `operation`, `failureKind`                                |
 | queue consumes by family      | `event = queue.consume`                                       | Count, P95 `durationMs`, `poolWaitMs`, `slowestMailCallMs`, Median `medianMailCallMs`          | `place`, `$metadata.service`, `family`, `type`, `outcome` |
 | queue dead letters            | `event = queue.dlq`                                           | Count                                                                                          | `family`, `type`                                          |
-| scheduler ticks per tenant    | `event = scheduler.tick`                                      | Count, Sum `scanned`, `enqueued`, `undone`, `lostChangesFailed`, `sweepFailed`, P95 `durationMs` | `tenantId`, `outcome`                                     |
+| scheduler ticks per tenant    | `event = scheduler.tick`                                      | Count, Sum `scanned`, `enqueued`, `undone`, `lostChangesFailed`, `sweepFailed`, P95 `durationMs` | `tickedBy`, `tenantId`, `outcome`                         |
 | errors by kind                | `errorKind exists`                                            | Count                                                                                          | `errorKind`, `event`                                      |
 
 ## GraphQL

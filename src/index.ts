@@ -476,6 +476,12 @@ export default {
   },
 
   scheduled(controller: ScheduledController, env: Env): Promise<void> {
-    return tickEveryTenant(env, controller.scheduledTime);
+    return tickEveryTenant(
+      env,
+      controller.scheduledTime,
+      "AppWorker",
+      (tenantId, now, correlationId) =>
+        tenantMail(env, tenantId).schedulerTick(tenantId, now, correlationId),
+    );
   },
 } satisfies ExportedHandler<Env, unknown>;

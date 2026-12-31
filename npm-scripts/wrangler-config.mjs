@@ -167,6 +167,9 @@ const opensDevMaintenance = (stage) => {
 export const mcpAuthSecretName = (stage) =>
   stage === PROD ? "MCP_AUTH_SECRET" : `${stage.toUpperCase()}_MCP_AUTH_SECRET`;
 
+// Without real mailboxes nothing ticks. An empty list takes a timer away, and no list leaves it.
+const triggersOf = ({ triggers }, { mailJobs }) => (mailJobs === "None" ? { crons: [] } : triggers);
+
 const jobsWorkerOf = ({ worker_name }) => `${worker_name}-jobs`;
 
 // What all three Workers bind to the same resource.
@@ -243,7 +246,7 @@ export const renderWrangler = (base, outputs, config, stage, settings = STAGES[s
     ...portable,
     ...shared,
     name: outputs.worker_name,
-    triggers: settings.mailJobs === "None" ? { crons: [] } : base.triggers,
+    triggers: triggersOf(base, settings),
     durable_objects: {
       ...base.durable_objects,
       code_update_strategy: STAGES[stage].codeUpdate,
@@ -311,6 +314,7 @@ export const renderJobsWrangler = (base, outputs, config, stage, settings = STAG
   return {
     ...renderBesideApp(base, outputs, config, stage, jobsConsumers(base, settings)),
     name,
+    triggers: triggersOf(base, settings),
     services: [{ ...only(base.services, "SELF", "service"), service: name }],
   };
 };

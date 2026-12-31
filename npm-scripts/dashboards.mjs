@@ -116,7 +116,7 @@ const queries = [
   {
     name: "scheduler ticks per tenant",
     description:
-      "Cron scheduler ticks per tenant and outcome: accounts scanned, syncs enqueued, moves and erases that got lost and were undone.",
+      "Cron scheduler ticks per Worker, tenant and outcome: accounts scanned, syncs enqueued, moves and erases that got lost and were undone.",
     filters: [eq("event", "scheduler.tick")],
     calculations: [
       count,
@@ -127,7 +127,7 @@ const queries = [
       of("sum", "sweepFailed"),
       of("p95", "durationMs"),
     ],
-    groupBys: ["tenantId", "outcome"],
+    groupBys: ["tickedBy", "tenantId", "outcome"],
     orderBy: "count",
   },
   {

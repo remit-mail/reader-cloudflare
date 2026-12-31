@@ -71,7 +71,7 @@ import { runFanoutJob } from "./fanout-jobs";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
 import { MemoryMailboxLock, type TenantRepositories } from "./memory-mailbox-lock";
-import { queueingContext, sendContext } from "./process-context";
+import { sendContext } from "./process-context";
 import { clientDeps, clientQueues } from "./remit-client";
 import { reportedJob, UnservedEventError } from "./reported-job";
 import {
@@ -430,14 +430,7 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<SchedulerTickResult> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const { client } = await this.compose(tenantId);
-      return schedulerTick(
-        client,
-        queueingContext(this.env, tenantId),
-        deriveAccountConfigId(tenantId),
-        now,
-        // The sweep would report the files that an undo needs as deleted, on every tick.
-        undoableSince(restoredOf(this.ctx.storage)) !== undefined,
-      );
+      return schedulerTick(client, this.env, tenantId, now, restoredOf(this.ctx.storage));
     });
   }
 

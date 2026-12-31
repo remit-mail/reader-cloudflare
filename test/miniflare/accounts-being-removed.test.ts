@@ -19,6 +19,9 @@ beforeEach(() => {
   }
 });
 
+const tick = (now: number) =>
+  tickEveryTenant(env, now, "JobsWorker", () => Promise.reject(new Error("nobody to tick")));
+
 const linesOf = (event: string) =>
   written.map((line) => JSON.parse(line)).filter((line) => String(line.event).startsWith(event));
 
@@ -45,7 +48,7 @@ it("logs once an hour how many accounts are being removed, as numbers only", asy
     ]);
 
   for (let minutes = 0; minutes < 60; minutes += 5) {
-    await tickEveryTenant(env, HOUR + minutes * MINUTE_MS + 30_000);
+    await tick(HOUR + minutes * MINUTE_MS + 30_000);
   }
 
   expect(linesOf("account-removals.")).toEqual([
@@ -63,7 +66,7 @@ it("logs once an hour how many accounts are being removed, as numbers only", asy
 it("finishes the tick when the count fails", async () => {
   await env.DB.exec("ALTER TABLE account_config RENAME TO account_config_gone");
 
-  await tickEveryTenant(env, HOUR);
+  await tick(HOUR);
 
   expect(linesOf("account-removals.")).toMatchObject([{ event: "account-removals.failed" }]);
 });
