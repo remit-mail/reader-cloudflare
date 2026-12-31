@@ -33,7 +33,7 @@ interface Delivery {
 /**
  * A signed-in person whose queued jobs are kept here until a test runs them. `fanoutIn` is the
  * Worker that takes the fanout queue. The jobs Worker takes the calendar queue and the dead letters,
- * the sync Worker the jobs for the mail server, and the app Worker the sends, as on production.
+ * the sync Worker the jobs for the mail server, and the app Worker the sends, as on the way back.
  */
 export const personWith = async (tenantId: string, fanoutIn: TickedBy = "AppWorker") => {
   // A stopped object breaks its stub, so each call takes a new one.
