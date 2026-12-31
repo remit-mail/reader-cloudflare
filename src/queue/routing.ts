@@ -57,8 +57,10 @@ export const FAMILY_OF = {
 export const isQueued = (event: { readonly type: string }): event is QueuedEvent =>
   Object.hasOwn(FAMILY_OF, event.type);
 
+// A sync that failed is not tried again: the next round does its work. The one retry is for a sync
+// that was cut off, such as by a release.
 export const MAX_RETRIES = {
-  sync: 3,
+  sync: 1,
   body: 3,
   mutation: 3,
   smtp: 2,
@@ -71,20 +73,18 @@ export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] +
 // As long as a running object may keep its old code.
 export const OTHER_RELEASE_DELAY_SECONDS = 300;
 
-// Folder sync reads stored bodies, a clean-up can run before its mailbox is marked as
-// removed, and a mail server can file its own copy in Sent a moment later, so what they wait
-// for needs time before the tries run out: 10 s, then 100 s, then 1000 s for sync and 100 s
-// again for the others.
-export const retryDelaySeconds = (family: QueueFamily, attempt: number): number =>
-  10 ** (family === "sync" ? attempt : Math.min(attempt, 2));
+// A clean-up can run before its mailbox is marked as removed, and a mail server can file its own
+// copy in Sent a moment later, so what they wait for needs time before the tries run out: 10 s,
+// and then 100 s each time.
+export const retryDelaySeconds = (attempt: number): number => 10 ** Math.min(attempt, 2);
 
 export const retryOptionsOf = (
   family: QueueFamily,
   attempt: number,
 ): { delaySeconds: number } | undefined =>
-  family === "body" || family === "smtp"
+  family === "sync" || family === "body" || family === "smtp"
     ? undefined
-    : { delaySeconds: retryDelaySeconds(family, attempt) };
+    : { delaySeconds: retryDelaySeconds(attempt) };
 
 export const DEAD_LETTER_SUFFIX = "dlq";
 

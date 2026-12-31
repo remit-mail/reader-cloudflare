@@ -322,7 +322,7 @@ it("reads a calendar once after a report, and never after a report that remit di
   const token = google.watched.get(email) ?? "";
   google.put(email, "ferry", FERRY);
 
-  const nobody = signReport({ accountConfigId: "nobody", calendarId }, GOOGLE_CLIENT);
+  const nobody = signReport({ accountConfigId: "nobody", id: calendarId }, GOOGLE_CLIENT);
   expect(await report("sync", token)).toBe(204);
   expect(await report("exists", nobody)).toBe(204);
   expect(await report("exists", `${token}x`)).toBe(401);

@@ -7,7 +7,7 @@ import {
   type VerifiedIdentity,
   verifyAccessIdentity,
 } from "./access";
-import { RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
+import { API_BODY_MAX_BYTES, RATE_LIMIT_PERIOD_SECONDS } from "./api/host-limits";
 import {
   API_ROOT,
   CALENDAR_FEED_ROOT,
@@ -27,11 +27,13 @@ import {
   apiError,
   dropTenantWork,
   notFound,
+  payloadTooLarge,
   quotaExceeded,
   rateLimited,
   refusedApiBody,
   tenantWorkOf,
   unauthorized,
+  withinBodyLimit,
   withPartition,
 } from "./http";
 import { IMAGE_PROXY_PATH, serveImageProxy } from "./image-proxy";
@@ -54,6 +56,7 @@ import {
 } from "./mcp/route";
 import { isMcpUploadPath, serveMcpUpload } from "./mcp/upload";
 import {
+  addressChecked,
   calendarFeedTokenHash,
   callbackProvider,
   callbackTenant,
@@ -305,10 +308,13 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   }
   const reporting = await reportingProvider(url.pathname);
   if (reporting !== undefined) {
-    const reported = await reportedTenant(env, request, reporting);
+    const call = await withinBodyLimit(request, API_BODY_MAX_BYTES);
+    if (call === undefined) return payloadTooLarge("A calendar report", API_BODY_MAX_BYTES);
+    const reported = await reportedTenant(env, call.clone(), reporting);
+    if (reported.state === "AddressCheck") return addressChecked(reported.answer);
     if (reported.state === "Forged") return unauthorized("remit didn't sign this report");
     if (reported.state === "Nothing") return new Response(null, { status: 204 });
-    return servePublic(request, env, reported.tenantId);
+    return servePublic(call, env, reported.tenantId);
   }
   if (isProviderPath(url.pathname)) return notFound("sign-in provider");
   // Access bypasses /signout and every path under it; only the exact path answers.

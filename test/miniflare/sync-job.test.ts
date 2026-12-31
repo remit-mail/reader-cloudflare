@@ -27,19 +27,26 @@ const tenantObject = (): MailSqlStub => env.TENANT_MAIL.get(env.TENANT_MAIL.idFr
 
 const refusing = { mailSql: async () => ({ state: "OtherRelease" }) } as unknown as MailSqlStub;
 
-const deliver = async (call: MailCall, handle: () => Promise<void>, attempts = 1) => {
+const JOBS = {
+  sync: {
+    type: "SYNC_MESSAGES",
+    eventId: "event",
+    timestamp: 1,
+    accountId: "account",
+    mailboxId: "mailbox",
+  },
+  mutation: { type: "MOVE_MAIL", accountId: "account", messageId: "message" },
+} as const;
+
+const deliver = async (
+  call: MailCall,
+  handle: () => Promise<void>,
+  attempts = 1,
+  family: keyof typeof JOBS = "mutation",
+) => {
   const message = {
     attempts,
-    body: envelopeOf(
-      { tenantId: "tenant", correlationId: "test" },
-      {
-        type: "SYNC_MESSAGES",
-        eventId: "event",
-        timestamp: 1,
-        accountId: "account",
-        mailboxId: "mailbox",
-      },
-    ),
+    body: envelopeOf({ tenantId: "tenant", correlationId: "test" }, JOBS[family]),
     ack: vi.fn(),
     retry: vi.fn(),
   };
@@ -47,11 +54,11 @@ const deliver = async (call: MailCall, handle: () => Promise<void>, attempts = 1
   const send = vi.fn();
   await consumeBatch(
     batch,
-    { SYNC: { send } } as unknown as SyncEnv,
-    "sync",
+    { SYNC: { send }, MUTATION_QUEUE: { send } } as unknown as SyncEnv,
+    family,
     (envelope, attempt) => {
       const job = newMailJob();
-      return reportedJob("sync", envelope, attempt, job, () => runOverMail(job, call, handle));
+      return reportedJob(family, envelope, attempt, job, () => runOverMail(job, call, handle));
     },
   );
   return { message, send };
@@ -107,6 +114,53 @@ it("keeps the count of a job that was refused halfway, although its handler hid 
   expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 300 });
   expect(message.ack).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
+});
+
+it("sends a sync out again that met the other release, however far it was", async () => {
+  const call = callOver(tenantObject, "another contract");
+
+  const { message, send } = await deliver(call, vi.fn(), 2, "sync");
+
+  expect(send).toHaveBeenCalledExactlyOnceWith(message.body, { delaySeconds: 300 });
+  expect(message.ack).toHaveBeenCalledOnce();
+  expect(message.retry).not.toHaveBeenCalled();
+});
+
+it("tries a sync once more, at once, only when it was cut off or did not begin", async () => {
+  const call = callOver(tenantObject);
+  const failed = await deliver(
+    call,
+    async () => {
+      await readOver(call);
+      throw new Error("the mail server said no");
+    },
+    1,
+    "sync",
+  );
+  expect(failed.message.ack).toHaveBeenCalledOnce();
+  expect(failed.message.retry).not.toHaveBeenCalled();
+
+  const lost = { mailSql: () => Promise.reject(new Error("Network connection lost.")) };
+  const handle = vi.fn();
+  const notBegun = await deliver(
+    callOver(() => lost as unknown as MailSqlStub),
+    handle,
+    1,
+    "sync",
+  );
+  expect(handle).not.toHaveBeenCalled();
+  expect(notBegun.message.ack).not.toHaveBeenCalled();
+  expect(notBegun.message.retry).toHaveBeenCalledExactlyOnceWith(undefined);
+
+  const cutOff = { attempts: 1, body: failed.message.body, ack: vi.fn(), retry: vi.fn() };
+  await consumeBatch(
+    { messages: [cutOff] } as unknown as MessageBatch<unknown>,
+    {} as SyncEnv,
+    "sync",
+    () => Promise.reject(new Error("Durable Object reset because its code was updated.")),
+  );
+  expect(cutOff.ack).not.toHaveBeenCalled();
+  expect(cutOff.retry).toHaveBeenCalledExactlyOnceWith(undefined);
 });
 
 // Runs the jobs up to the point where each asks for its unit in the same turn.
