@@ -8,7 +8,7 @@ import { apiConfig } from "../../../src/api/config";
 import { calendarReportPath, oauthCallbackPath } from "../../../src/api/paths";
 import type { Env } from "../../../src/env";
 import type { CalendarJobEvent, QueueEnvelope } from "../../../src/queue/routing";
-import { ORIGIN, personAt, workerWith } from "../../fixtures/sign-in";
+import { inApp, ORIGIN, personAt, workerWith } from "../../fixtures/sign-in";
 import { accountIn } from "../../fixtures/tenant-mail";
 
 const env = testEnv as unknown as Env;
@@ -130,6 +130,26 @@ it("answers 500 when one person's object fails, so that Microsoft sends the call
   failing = undefined;
   expect(await report(one.signed, other.signed)).toBe(204);
   expect(started).toContainEqual(one.read);
+});
+
+it("answers 500 when Cloudflare is too busy, so that Microsoft sends the call again", async () => {
+  const person = await connected("busy-report@remit.test");
+  const busy = () => {
+    throw new Error("D1 DB is overloaded");
+  };
+
+  vi.spyOn(env.DB, "prepare").mockImplementationOnce(busy);
+  expect(await report(person.signed)).toBe(500);
+  vi.spyOn(env.TENANT_MAIL, "get").mockImplementationOnce(busy);
+  expect(await report(person.signed)).toBe(500);
+  expect(started).toEqual([]);
+
+  expect(await report(person.signed)).toBe(204);
+  expect(started).toEqual([person.read]);
+
+  // The app still hears that it has to wait.
+  vi.spyOn(env.DB, "prepare").mockImplementationOnce(busy);
+  expect((await inApp("busy-report@remit.test", "GET", "/config")).status).toBe(429);
 });
 
 it("refuses a report that is too large to be one", async () => {

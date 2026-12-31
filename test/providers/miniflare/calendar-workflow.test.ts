@@ -326,6 +326,11 @@ it("reads a calendar once after a report, and never after a report that remit di
   expect(await report("sync", token)).toBe(204);
   expect(await report("exists", nobody)).toBe(204);
   expect(await report("exists", `${token}x`)).toBe(401);
+  // Google sends a report again after a 500 and not after a 429.
+  vi.spyOn(env.DB, "prepare").mockImplementationOnce(() => {
+    throw new Error("D1 DB is overloaded");
+  });
+  expect(await report("exists", token)).toBe(500);
   expect(person.started).toEqual([]);
 
   expect(await report("exists", token)).toBe(204);
