@@ -46,14 +46,13 @@ it("gives Microsoft's check of the address its own text back, never as a page", 
   expect(answer.headers.get("x-content-type-options")).toBe("nosniff");
 });
 
-/** The jobs that the reports start, as the person whose object started one and what it reads. */
-let started: string[][] = [];
-/** The same jobs, as the person and the job itself. */
+/** The jobs that the reports start, each with the person whose object started it. */
 let jobs: [string, CalendarJobEvent][] = [];
+/** The same jobs, as the person and the account, like `read` of someone `connected`. */
+const started = () => jobs.map(([tenantId, { accountId }]) => [tenantId, accountId]);
 /** The person whose object can't start a job. */
 let failing: string | undefined;
 beforeEach(() => {
-  started = [];
   jobs = [];
   failing = undefined;
 });
@@ -61,7 +60,6 @@ beforeEach(() => {
 const CALENDAR_JOBS = {
   create: async ({ id, params }: { id: string; params: QueueEnvelope<CalendarJobEvent> }) => {
     if (params.tenantId === failing) throw new Error("no job starts");
-    started.push([params.tenantId, params.event.accountId]);
     jobs.push([params.tenantId, params.event]);
     return { id };
   },
@@ -103,7 +101,7 @@ it("reads the calendars of each person in a call once, each in their own object"
 
   expect(await report(one.signed, other.signed, one.signed)).toBe(204);
 
-  expect(started.sort()).toEqual([one.read, other.read].sort());
+  expect(started().sort()).toEqual([one.read, other.read].sort());
 });
 
 it("reads what is signed and leaves out an unsigned text and an unknown person", async () => {
@@ -111,7 +109,7 @@ it("reads what is signed and leaves out an unsigned text and an unknown person",
 
   expect(await report("not signed", NOBODY, person.signed)).toBe(204);
 
-  expect(started).toEqual([person.read]);
+  expect(started()).toEqual([person.read]);
 });
 
 it("opens nobody's object for a call without a signed text or about an unknown person", async () => {
@@ -168,11 +166,11 @@ it("answers 500 when one person's object fails, so that Microsoft sends the call
   failing = one.tenantId;
 
   expect(await report(one.signed, other.signed)).toBe(500);
-  await vi.waitFor(() => expect(started).toEqual([other.read]));
+  await vi.waitFor(() => expect(started()).toEqual([other.read]));
 
   failing = undefined;
   expect(await report(one.signed, other.signed)).toBe(204);
-  expect(started).toContainEqual(one.read);
+  expect(started()).toContainEqual(one.read);
 });
 
 it("answers 500 when Cloudflare is too busy, so that Microsoft sends the call again", async () => {
@@ -185,10 +183,10 @@ it("answers 500 when Cloudflare is too busy, so that Microsoft sends the call ag
   expect(await report(person.signed)).toBe(500);
   vi.spyOn(env.TENANT_MAIL, "get").mockImplementationOnce(busy);
   expect(await report(person.signed)).toBe(500);
-  expect(started).toEqual([]);
+  expect(started()).toEqual([]);
 
   expect(await report(person.signed)).toBe(204);
-  expect(started).toEqual([person.read]);
+  expect(started()).toEqual([person.read]);
 
   // The app still hears that it has to wait.
   vi.spyOn(env.DB, "prepare").mockImplementationOnce(busy);
