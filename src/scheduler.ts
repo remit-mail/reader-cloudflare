@@ -1,14 +1,22 @@
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logAccountsBeingRemoved } from "./accounts-being-removed";
-import { openAppDb } from "./db/client";
+import { openAppDb, withD1Meter } from "./db/client";
 import { tenantKeys } from "./db/schema";
-import type { Env } from "./env";
+import type { MailEnv } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import { log, withLogContext } from "./log";
-import { tenantMail } from "./stubs";
+
+/** The Worker whose timer started a tick. Both have one until the app Worker loses its own. */
+export type TickedBy = "AppWorker" | "JobsWorker";
+
+export type TickTenant = (
+  tenantId: string,
+  now: number,
+  correlationId: string,
+) => Promise<SchedulerTickResult>;
 
 /** Everybody who has a mail database. */
-const tenantsOf = async (env: Env): Promise<readonly string[]> => {
+const tenantsOf = async (env: MailEnv): Promise<readonly string[]> => {
   const rows = await openAppDb(env.DB)
     .selectDistinct({ tenantId: tenantKeys.tenantId })
     .from(tenantKeys);
@@ -27,21 +35,22 @@ const failed = (durationMs: number, error: unknown): void =>
     error: messageOf(error),
   });
 
-const tickTenant = (env: Env, tenantId: string, now: number): Promise<void> => {
-  const correlationId = crypto.randomUUID();
-  return withLogContext({ correlationId, tenantId }, () => {
-    const started = Date.now();
-    return tenantMail(env, tenantId)
-      .schedulerTick(tenantId, now, correlationId)
-      .then(
+/** Ticks everybody, one after the other. Somebody whose tick fails keeps nobody else from theirs. */
+export const tickEveryTenant = async (
+  env: MailEnv,
+  now: number,
+  tickedBy: TickedBy,
+  tick: TickTenant,
+): Promise<void> => {
+  for (const tenantId of await tenantsOf(env)) {
+    const correlationId = crypto.randomUUID();
+    await withLogContext({ correlationId, tenantId, tickedBy }, () => {
+      const started = Date.now();
+      return withD1Meter(() => tick(tenantId, now, correlationId)).then(
         (result) => ticked(Date.now() - started, result),
         (error: unknown) => failed(Date.now() - started, error),
       );
-  });
-};
-
-export const tickEveryTenant = async (env: Env, now: number): Promise<void> => {
-  const tenantIds = await tenantsOf(env);
-  for (const tenantId of tenantIds) await tickTenant(env, tenantId, now);
+    });
+  }
   await logAccountsBeingRemoved(env, now);
 };

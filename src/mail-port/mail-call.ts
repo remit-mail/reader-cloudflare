@@ -121,14 +121,14 @@ export const askObject = <State extends string>(
 
 // An empty call asks for the contract before the handler touches anything. A
 // handler may swallow a broken call and report success, so the job fails for it.
-export const runOverMail = async (
+export const runOverMail = async <Answer>(
   job: MailJob,
   call: MailCall,
-  handle: () => Promise<void>,
-): Promise<void> => {
+  handle: () => Promise<Answer>,
+): Promise<Answer> => {
   await callFor([job], () => call([]));
-  await running.run(job, handle).catch((error: unknown) => {
-    if (job.broken === null) throw error;
-  });
+  const [ended] = await Promise.allSettled([running.run(job, handle)]);
   if (job.broken !== null) throw job.broken.error;
+  if (ended.status === "rejected") throw ended.reason;
+  return ended.value;
 };

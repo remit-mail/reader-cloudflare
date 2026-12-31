@@ -48,7 +48,7 @@ const render = (mailJobs: string, jobsQueues: string[] = []) => {
     app: consumed(app),
     sync: consumed(sync),
     jobs: consumed(jobs),
-    crons: app.triggers.crons,
+    crons: { app: app.triggers.crons, jobs: jobs.triggers.crons },
   };
 };
 
@@ -66,7 +66,9 @@ for (const mailJobs of MAIL_JOBS as (keyof typeof expected)[]) {
     const { app, sync, crons } = render(mailJobs);
     const { ticks, ...consumers } = expected[mailJobs];
     assert.deepEqual({ app, sync }, consumers);
-    assert.equal(crons.length > 0, ticks);
+    // An empty list takes a timer away. Without one, Cloudflare keeps the timer it has.
+    const timer = ticks ? ["*/5 * * * *"] : [];
+    assert.deepEqual(crons, { app: timer, jobs: timer });
   });
 }
 

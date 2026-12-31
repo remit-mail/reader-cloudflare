@@ -1,6 +1,6 @@
 import { env as testEnv } from "cloudflare:workers";
 import { buildOutboxAttachmentKey } from "@remit/storage-service";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Env } from "../../src/env";
 import { personWith } from "../fixtures/person";
 
@@ -49,12 +49,7 @@ const writer = async (tenantId: string) => {
     accountId,
     file,
     abandoned,
-    tick: (now = Date.now()) =>
-      env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId)).schedulerTick(
-        tenantId,
-        now,
-        "tick",
-      ),
+    tick: person.tick,
     syncedAt: (lastSyncAt: number) =>
       person.inObject(({ mail }) => mail.account.update(accountId, { lastSyncAt })),
     stored: async () => {
@@ -65,31 +60,33 @@ const writer = async (tenantId: string) => {
   };
 };
 
-it("syncs and clears up for one person only, and leaves the draft files of another", async () => {
-  const first = await writer("first");
-  const second = await writer("second");
+describe.each(["AppWorker", "JobsWorker"] as const)("a tick of the timer of the %s", (tickedBy) => {
+  it("syncs and clears up for one person only, and leaves the draft files of another", async () => {
+    const first = await writer(`first-${tickedBy}`);
+    const second = await writer(`second-${tickedBy}`);
 
-  expect(await second.tick()).toMatchObject({ sweepFailed: 0, lostChangesFailed: 0 });
+    expect(await second.tick(tickedBy)).toMatchObject({ sweepFailed: 0, lostChangesFailed: 0 });
 
-  expect(await first.stored()).toEqual([first.file, first.abandoned].sort());
-  expect(await second.stored()).toEqual([second.file]);
-  expect(second.synced()).toEqual([second.accountId]);
+    expect(await first.stored()).toEqual([first.file, first.abandoned].sort());
+    expect(await second.stored()).toEqual([second.file]);
+    expect(second.synced()).toEqual([second.accountId]);
 
-  await first.tick();
+    await first.tick(tickedBy);
 
-  expect(await first.stored()).toEqual([first.file]);
-  expect(first.synced()).toEqual([first.accountId]);
-});
+    expect(await first.stored()).toEqual([first.file]);
+    expect(first.synced()).toEqual([first.accountId]);
+  });
 
-it("syncs an account again 15 minutes after its last sync, and not before", async () => {
-  const { accountId, syncedAt, synced, tick } = await writer("away");
-  const lastSyncAt = Date.now();
-  const due = lastSyncAt + 15 * 60 * 1000;
-  await syncedAt(lastSyncAt);
+  it("syncs an account again 15 minutes after its last sync, and not before", async () => {
+    const { accountId, syncedAt, synced, tick } = await writer(`away-${tickedBy}`);
+    const lastSyncAt = Date.now();
+    const due = lastSyncAt + 15 * 60 * 1000;
+    await syncedAt(lastSyncAt);
 
-  await tick(due - 1);
-  expect(synced()).toEqual([]);
+    await tick(tickedBy, due - 1);
+    expect(synced()).toEqual([]);
 
-  await tick(due);
-  expect(synced()).toEqual([accountId]);
+    await tick(tickedBy, due);
+    expect(synced()).toEqual([accountId]);
+  });
 });

@@ -3,9 +3,11 @@ import type { JobsEnv } from "../env";
 import { installRemitLogger } from "../log";
 import { consumeBatch, refuseQueue } from "../queue/consume";
 import { roleOfQueue } from "../queue/routing";
-import { handOver } from "./hand-over";
+import { tickEveryTenant } from "../scheduler";
+import { handOver, handOverTick } from "./hand-over";
 import { placeOf } from "./place";
 import { type HandedJob, isJobsFamily, runJob } from "./run";
+import { type Tick, tickOverMail } from "./tick";
 
 installRemitLogger();
 
@@ -15,7 +17,13 @@ export { CalendarJob } from "./calendar-workflow";
 export default {
   async fetch(request: Request, env: JobsEnv, ctx: ExecutionContext): Promise<Response> {
     const place = placeOf();
-    const job = await request.json<HandedJob>();
+    const job = await request.json<HandedJob | Tick>();
+    if (job.kind === "Tick") {
+      await tickEveryTenant(env, job.now, "JobsWorker", (tenantId, now) =>
+        tickOverMail(env, tenantId, now, place),
+      );
+      return new Response();
+    }
     const run = runJob(env, job);
     // A consumer that ended early is gone after 30 s, as long as a feed may hang. This gives the run
     // up to 30 s more, so it can still store what it read. A Workflow waits for its run, which must be
@@ -45,5 +53,9 @@ export default {
       return;
     }
     await consume();
+  },
+
+  scheduled(controller: ScheduledController, env: JobsEnv): Promise<void> {
+    return handOverTick(env, controller.scheduledTime);
   },
 } satisfies ExportedHandler<JobsEnv, unknown>;
