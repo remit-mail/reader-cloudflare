@@ -24,13 +24,16 @@ const queues: string[] = PAUSED_FAMILIES.map((family: string) => `app-${family}`
 const sendQueue = "app-smtp";
 const others = queues.filter((queue) => queue !== sendQueue);
 const mailJobQueues = ["app-sync", "app-body", "app-mutation"];
-const fanout = "app-fanout";
-// Whoever has the mail jobs and the fanout jobs, the app Worker has the other two queues.
-const heldBy = (mailJobs: string, fanoutJobs = "app") => ({
+// Whoever has the mail jobs, the app Worker has the other queues, less those in the jobs Worker.
+const heldBy = (mailJobs: string, jobsQueues: string[] = []): Record<string, string> => ({
   ...Object.fromEntries(mailJobQueues.map((queue) => [queue, mailJobs])),
   [sendQueue]: "app",
-  [fanout]: fanoutJobs,
-  "app-dlq": "app",
+  ...Object.fromEntries(
+    ["fanout", "dlq"].map((family) => [
+      `app-${family}`,
+      jobsQueues.includes(family) ? "app-jobs" : "app",
+    ]),
+  ),
 });
 
 // Stands in for wrangler and the account behind it: a queue takes one consumer, and a
@@ -262,7 +265,7 @@ test("None leaves no consumer on the mail queues", async () => {
   await cloudflare.release("None");
   assert.deepEqual(cloudflare.state(), {
     paused: [],
-    consumers: { [fanout]: "app", "app-dlq": "app" },
+    consumers: { "app-fanout": "app", "app-dlq": "app" },
   });
 });
 
@@ -296,56 +299,59 @@ test("the same contract: a stop leaves the queues running, and the next release 
   }
 });
 
-const fanoutMoves = [
+const moves = [
+  { queue: "app-fanout", without: [], listed: ["fanout"] },
+  { queue: "app-dlq", without: ["fanout"], listed: ["fanout", "dlq"] },
+].flatMap(({ queue, without, listed }) => [
   {
+    queue,
     to: "the jobs Worker",
-    from: "app",
-    consumer: "app-jobs",
-    jobsQueues: ["fanout"],
+    before: without,
+    after: listed,
     order: [
       "migrate",
       "deploy sync.jsonc",
-      `queues consumer worker remove ${fanout} app`,
+      `queues consumer worker remove ${queue} app`,
       "deploy jobs.jsonc",
       "deploy app.jsonc",
     ],
   },
   {
+    queue,
     to: "the app Worker",
-    from: "app-jobs",
-    consumer: "app",
-    jobsQueues: [],
+    before: listed,
+    after: without,
     order: [
       "migrate",
       "deploy sync.jsonc",
       "deploy jobs.jsonc",
-      `queues consumer worker remove ${fanout} app-jobs`,
+      `queues consumer worker remove ${queue} app-jobs`,
       "deploy app.jsonc",
     ],
   },
-];
+]);
 
-for (const { to, from, consumer, jobsQueues, order } of fanoutMoves) {
-  test(`the fanout queue moves to ${to}, and no other queue stops at any step`, async (t) => {
+for (const { queue, to, before, after, order } of moves) {
+  test(`${queue} moves to ${to}, and no other queue stops at any step`, async (t) => {
     t.mock.method(console, "error", () => undefined);
     for (let at = 0; at <= order.length; at++) {
-      const cloudflare = account(heldBy("app-sync", from));
+      const cloudflare = account(heldBy("app-sync", before));
       cloudflare.keepContract();
       if (at < order.length) {
         cloudflare.stop(at);
-        await assert.rejects(() => cloudflare.release("SyncWorker", jobsQueues), /stopped at/i);
+        await assert.rejects(() => cloudflare.release("SyncWorker", after), /stopped at/i);
         const { paused, consumers } = cloudflare.state();
         assert.deepEqual(paused, [], `at ${at}`);
-        const { [fanout]: _moving, ...running } = heldBy("app-sync");
-        const { [fanout]: _moved, ...left } = consumers;
+        const { [queue]: _moving, ...running } = heldBy("app-sync", before);
+        const { [queue]: _moved, ...left } = consumers;
         assert.deepEqual(left, running, `at ${at}`);
         cloudflare.stop(Number.POSITIVE_INFINITY);
       }
-      await cloudflare.release("SyncWorker", jobsQueues);
+      await cloudflare.release("SyncWorker", after);
       if (at === order.length) assert.deepEqual(cloudflare.log, order);
       assert.deepEqual(cloudflare.state(), {
         paused: [],
-        consumers: heldBy("app-sync", consumer),
+        consumers: heldBy("app-sync", after),
       });
     }
   });

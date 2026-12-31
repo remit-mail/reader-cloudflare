@@ -12,6 +12,8 @@ import { clientDeps, clientQueues } from "../mail/remit-client";
 import { reportedJob } from "../mail/reported-job";
 import { askObject, mailCaller, newMailJob, runOverMail } from "../mail-port/mail-call";
 import { openRepositories } from "../mail-port/repositories";
+import { settleDeadFiling } from "../mail-port/settle-dead-letter";
+import { type DeadLetter, settleDeadLetter } from "../queue/dead-letter";
 import type { CalendarJobEvent, QueueEnvelope, QueueFamily } from "../queue/routing";
 import { tenantMail } from "../stubs";
 import { runCalendarJob, runConnectedCalendarJob, settleGivenUpJob } from "./calendar-jobs";
@@ -37,7 +39,8 @@ export type HandedJob =
       readonly family: "calendar";
       readonly envelope: QueueEnvelope<CalendarJobEvent>;
       readonly attempt: number;
-    };
+    }
+  | ({ readonly kind: "DeadLetter" } & DeadLetter);
 
 /** What one run works with: reader's client, with the mail rows of one person behind the mail port. */
 export const openRun = async (env: JobsEnv, tenantId: string) => {
@@ -57,6 +60,11 @@ export const openRun = async (env: JobsEnv, tenantId: string) => {
 
 /** Runs one job over the mail port. All it holds ends with the job. */
 export const runJob = (env: JobsEnv, handed: HandedJob): Promise<ConsumeReport> => {
+  if (handed.kind === "DeadLetter") {
+    return settleDeadLetter(env, handed, (event, job) =>
+      settleDeadFiling(env, handed.envelope.tenantId, event, job),
+    );
+  }
   const job = newMailJob();
   const { family, envelope, attempt } = handed;
   const { tenantId } = envelope;

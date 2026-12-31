@@ -23,15 +23,19 @@ const env = testEnv as unknown as Env & SyncEnv;
 /** Signs upload links and sign-ins, so the Worker of a test and the object have to share it. */
 export const SIGNING_SECRET = { get: async () => "a-test-secret-of-at-least-32-characters" };
 
+interface Delivery {
+  /** The Worker that takes the fanout queue or the dead letters. */
+  readonly takenBy?: TickedBy;
+  /** Bindings of that Worker to replace. */
+  readonly bindings?: Partial<JobsEnv>;
+}
+
 /**
  * A signed-in person whose queued jobs are kept here until a test runs them. `fanoutIn` is the
- * Worker that takes the fanout queue. The jobs Worker takes the calendar queue, and the sync Worker
- * the jobs for the mail server.
+ * Worker that takes the fanout queue. The jobs Worker takes the calendar queue and the dead letters,
+ * and the sync Worker the jobs for the mail server.
  */
-export const personWith = async (
-  tenantId: string,
-  fanoutIn: "AppWorker" | "JobsWorker" = "AppWorker",
-) => {
+export const personWith = async (tenantId: string, fanoutIn: TickedBy = "AppWorker") => {
   // A stopped object breaks its stub, so each call takes a new one.
   const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
   const accountConfigId = deriveAccountConfigId(tenantId);
@@ -65,14 +69,19 @@ export const personWith = async (
     FANOUT_QUEUE: queue,
     CALENDAR_QUEUE: queue,
   };
-  const jobsEnv: JobsEnv = {
-    ...env,
-    ...(queues as unknown as Pick<JobsEnv, keyof typeof queues>),
-    SELF: {
-      fetch: async (url: string, init: RequestInit) =>
-        jobsWorker.fetch(new Request(url, init), jobsEnv, createExecutionContext()),
-    } as unknown as Fetcher,
+  const jobsEnvWith = (bindings: Partial<JobsEnv> = {}): JobsEnv => {
+    const own: JobsEnv = {
+      ...env,
+      ...(queues as unknown as Pick<JobsEnv, keyof typeof queues>),
+      SELF: {
+        fetch: async (url: string, init: RequestInit) =>
+          jobsWorker.fetch(new Request(url, init), own, createExecutionContext()),
+      } as unknown as Fetcher,
+      ...bindings,
+    };
+    return own;
   };
+  const jobsEnv = jobsEnvWith();
 
   const inObject = <T>(
     run: (stores: TenantStores, state: DurableObjectState) => T | Promise<T>,
@@ -139,9 +148,10 @@ export const personWith = async (
       job: QueueEnvelope,
       attempts = 1,
       queue: string = FAMILY_OF[job.event.type],
+      { takenBy = queue === "fanout" ? fanoutIn : "JobsWorker", bindings }: Delivery = {},
     ): Promise<"Acked" | "Retried"> => {
       const batch = createMessageBatch(`test-${queue}`, [
-        { id: `${tenantId}-${queue}-${attempts}`, timestamp: new Date(), attempts, body: job },
+        { id: `${tenantId}-${queue}`, timestamp: new Date(), attempts, body: job },
       ]);
       const [message] = batch.messages;
       if (message === undefined) throw new Error("the batch is empty");
@@ -151,9 +161,13 @@ export const personWith = async (
       const ctx = createExecutionContext();
       const role = roleOfQueue(batch.queue);
       const isMailJob = role.kind === "consumed" && isJobFamily(role.family);
-      await (queue === "calendar" || (queue === "fanout" && fanoutIn === "JobsWorker")
-        ? jobsWorker.queue(batch, jobsEnv, ctx)
-        : (isMailJob ? syncWorker : worker).queue(batch, { ...env, ...queues } as typeof env));
+      await (["calendar", "fanout", "dlq"].includes(queue) && takenBy === "JobsWorker"
+        ? jobsWorker.queue(batch, jobsEnvWith(bindings), ctx)
+        : (isMailJob ? syncWorker : worker).queue(batch, {
+            ...env,
+            ...queues,
+            ...bindings,
+          } as typeof env));
       retries.push(...retry.mock.calls);
       const { explicitAcks } = await getQueueResult(batch, ctx);
       return explicitAcks.length === 1 ? "Acked" : "Retried";
