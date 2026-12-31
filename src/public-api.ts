@@ -10,18 +10,26 @@ import { type SignInClient, signInReturnUrl } from "@remit/mail-oauth-service";
 import { apiConfig } from "./api/config";
 import { API_ROOT, calendarReportPath, oauthCallbackPath } from "./api/paths";
 import type { Env } from "./env";
-import { log } from "./log";
 import { tenantOfAccountConfig } from "./tenant-directory";
 
 export type CallbackTenant =
   | { readonly ok: true; readonly tenantId: string }
   | { readonly ok: false; readonly oauthError: "invalid_state" };
 
+type Report = NonNullable<ReturnType<typeof readReport>>;
+
+/** A person, with only the reports about them. */
+export interface ReportedPerson {
+  readonly tenantId: string;
+  readonly reports: readonly Report[];
+}
+
 export type ReportedTenant =
-  | { readonly state: "Person"; readonly tenantId: string }
+  /** Without the people who are gone. */
+  | { readonly state: "People"; readonly people: readonly ReportedPerson[] }
   /** The provider checks who is at this address, and wants its own text back. */
   | { readonly state: "AddressCheck"; readonly answer: string }
-  /** The provider only says that its reports have started, or the person is gone. */
+  /** The provider only says that its reports have started. */
   | { readonly state: "Nothing" }
   | { readonly state: "Forged" };
 
@@ -60,7 +68,7 @@ export const reportingProvider = async (path: string) => {
   return listed?.client && calendar && { client: listed.client, calendar };
 };
 
-/** Whose calendar a report is about, from the text that remit signed. */
+/** Whose calendars a call reports about, from the texts that remit signed. */
 export const reportedTenant = async (
   env: Env,
   request: Request,
@@ -73,16 +81,18 @@ export const reportedTenant = async (
   });
   if (call.kind === "AddressCheck") return { state: "AddressCheck", answer: call.answer };
   if (call.signedTexts.length === 0) return { state: "Nothing" };
-  const reports = call.signedTexts.flatMap((text) => readReport(text, client) ?? []);
-  const [accountConfigId, ...others] = new Set(reports.map((report) => report.accountConfigId));
-  if (accountConfigId === undefined) return { state: "Forged" };
-  if (others.length > 0) {
-    // One call can hold reports about one person only.
-    log.warn("calendar reports about several people dropped", { people: others.length + 1 });
-    return { state: "Nothing" };
-  }
-  const tenantId = await tenantOfAccountConfig(env.DB, accountConfigId);
-  return tenantId === undefined ? { state: "Nothing" } : { state: "Person", tenantId };
+  const reports = [...new Set(call.signedTexts)].flatMap((text) => readReport(text, client) ?? []);
+  if (reports.length === 0) return { state: "Forged" };
+  const people = await Promise.all(
+    [...new Set(reports.map((report) => report.accountConfigId))].map(async (accountConfigId) => {
+      const tenantId = await tenantOfAccountConfig(env.DB, accountConfigId);
+      if (tenantId === undefined) return [];
+      return [
+        { tenantId, reports: reports.filter((one) => one.accountConfigId === accountConfigId) },
+      ];
+    }),
+  );
+  return { state: "People", people: people.flat() };
 };
 
 /** Anybody can ask for this, so no browser may take the text for a page. */
