@@ -43,10 +43,13 @@ export const personWith = async (
   };
   const jobs: QueueEnvelope[] = [];
   const retries: Parameters<Message["retry"]>[] = [];
+  // The bell for the search index can ring before or after a test starts to look at its jobs.
+  const keep = (job: QueueEnvelope) => job.event.type !== "SearchFill" && jobs.push(job);
   const queue = {
-    send: async (job: QueueEnvelope) => void jobs.push(job),
-    sendBatch: async (batch: { body: QueueEnvelope }[]) =>
-      void jobs.push(...batch.map(({ body }) => body)),
+    send: async (job: QueueEnvelope) => void keep(job),
+    sendBatch: async (batch: { body: QueueEnvelope }[]) => {
+      for (const { body } of batch) keep(body);
+    },
   };
 
   const signInsDeleted: string[] = [];
