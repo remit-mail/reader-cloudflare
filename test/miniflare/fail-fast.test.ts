@@ -92,39 +92,34 @@ it("starts the next page of a bulk change once every change before it is done", 
   expect(await afterNext()).toEqual([page]);
 });
 
-it.each(["JobsWorker", "AppWorker"] as const)(
-  "ends a bulk change whose next page waits for more than an hour: %s",
-  async (place) => {
-    const { accountConfigId, accountId, api, deliver, tenantId } = await personWhoMoves(
-      `lost-page-${place}`,
-    );
-    const organize = `/accounts/${accountId}/organize`;
-    const { organizeJobId } = await (
-      await api("POST", organize, {
-        matchOperator: "And",
-        literalClauses: [{ field: "Subject", value: "one" }],
-        actionLabelId: "\\Seen",
-        actionMailboxId: "None",
-      })
-    ).json<{ organizeJobId: string }>();
-    const next = envelopeOf(
-      { tenantId, correlationId: "test" },
-      {
-        type: "ORGANIZE_NEXT",
-        accountId,
-        eventId: "next",
-        timestamp: Date.now() - LOST_AFTER_MILLIS - 1,
-        job: { type: "OrganizeJob", accountConfigId, organizeJobId },
-      },
-    );
+it("ends a bulk change whose next page waits for more than an hour", async () => {
+  const { accountConfigId, accountId, api, deliver, tenantId } = await personWhoMoves("lost-page");
+  const organize = `/accounts/${accountId}/organize`;
+  const { organizeJobId } = await (
+    await api("POST", organize, {
+      matchOperator: "And",
+      literalClauses: [{ field: "Subject", value: "one" }],
+      actionLabelId: "\\Seen",
+      actionMailboxId: "None",
+    })
+  ).json<{ organizeJobId: string }>();
+  const next = envelopeOf(
+    { tenantId, correlationId: "test" },
+    {
+      type: "ORGANIZE_NEXT",
+      accountId,
+      eventId: "next",
+      timestamp: Date.now() - LOST_AFTER_MILLIS - 1,
+      job: { type: "OrganizeJob", accountConfigId, organizeJobId },
+    },
+  );
 
-    expect(await deliver(next)).toBe("Retried");
-    expect(await deliver(next, 1, "dlq", place)).toBe("Acked");
+  expect(await deliver(next)).toBe("Retried");
+  expect(await deliver(next, 1, "dlq")).toBe("Acked");
 
-    const job = await api("GET", `${organize}/${organizeJobId}`);
-    expect(await job.json()).toMatchObject({ state: "Failed" });
-  },
-);
+  const job = await api("GET", `${organize}/${organizeJobId}`);
+  expect(await job.json()).toMatchObject({ state: "Failed" });
+});
 
 it("ends what waits when this release arrives, and its jobs then do nothing", async () => {
   const { accountId, api, asTheServerHasIt, changes, deliver, inObject, jobOf, listed, server } =

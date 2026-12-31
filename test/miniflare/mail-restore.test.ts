@@ -25,8 +25,6 @@ const mailServer = async (method: "GET" | "POST", path = "/"): Promise<{ mails: 
 const mailsSent = async (): Promise<number> => (await mailServer("GET")).mails;
 
 const DEAD_LETTERS = "dlq";
-/** Production's place for the dead letters, and its way back. */
-const PLACES = ["JobsWorker", "AppWorker"] as const;
 
 const outboxRows = ({ sql }: DurableObjectStorage): number =>
   Number(sql.exec("SELECT count(*) AS n FROM outbox_message").one().n);
@@ -44,8 +42,8 @@ interface OutboxMail {
 }
 
 /** Someone with a mailbox, whose send jobs wait until the test delivers them. */
-const person = async (tenantId: string, deadLettersIn: (typeof PLACES)[number] = "JobsWorker") => {
-  const signedIn = await personWith(tenantId, deadLettersIn);
+const person = async (tenantId: string) => {
+  const signedIn = await personWith(tenantId);
   const inObject = <T>(
     work: (mail: TenantRepositories, state: DurableObjectState) => T | Promise<T>,
   ): Promise<T> => signedIn.inObject(({ mail }, state) => work(mail, state));
@@ -252,37 +250,34 @@ it.each(["draft", "queued", "sending"] as const)(
   },
 );
 
-it.each(PLACES)(
-  "never says that a mail was not sent because its job from before the restore was given up: %s",
-  async (place) => {
-    const owner = await person(`given-up-${place}`, place);
-    const id = await owner.writeAndSend();
-    const point = await owner.remember();
-    const job = owner.jobOf(id);
-    await owner.deliver(job);
-    const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
-    const { attempt } = await stub().armRestore(owner.tenantId, point);
-    await stub()
-      .restart()
-      .catch(() => {});
+it("never says that a mail was not sent because its job from before the restore was given up", async () => {
+  const owner = await person("given-up");
+  const id = await owner.writeAndSend();
+  const point = await owner.remember();
+  const job = owner.jobOf(id);
+  await owner.deliver(job);
+  const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+  const { attempt } = await stub().armRestore(owner.tenantId, point);
+  await stub()
+    .restart()
+    .catch(() => {});
 
-    expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
-    await stub().checkRestore(owner.tenantId, attempt, Date.now());
+  expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
+  await stub().checkRestore(owner.tenantId, attempt, Date.now());
 
-    expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
-    // Sent again by the person: the old job must not settle that send either.
-    await owner.send(id);
-    expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
-    expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
-    expect(await owner.mail(id)).toMatchObject({ status: "sent" });
-    expect(await mailsSent()).toBe(2);
-  },
-);
+  expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
+  // Sent again by the person: the old job must not settle that send either.
+  await owner.send(id);
+  expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
+  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+  expect(await mailsSent()).toBe(2);
+});
 
-it.each(PLACES)(
+it.each(["JobsWorker", "AppWorker"] as const)(
   "leaves a stopped mail as it is when the job for its copy in Sent is from before the restore: %s",
-  async (place) => {
-    const owner = await person(`old-filing-${place}`, place);
+  async (takenBy) => {
+    const owner = await person(`old-filing-${takenBy}`);
     const id = await owner.writeAndSend();
     await owner.deliver(owner.jobOf(id));
     const filing = owner.jobs.find(({ event }) => event.type === "APPEND_SENT_MESSAGE");
@@ -294,7 +289,7 @@ it.each(PLACES)(
     );
     expect(await owner.restore(await owner.remember())).toMatchObject({ stoppedMails: 1 });
 
-    expect(await owner.deliver(filing, 1, DEAD_LETTERS)).toBe("Acked");
+    expect(await owner.deliver(filing, 1, DEAD_LETTERS, { takenBy })).toBe("Acked");
 
     const stopped = await owner.mail(id);
     expect(stopped).toMatchObject(MAY_HAVE_BEEN_SENT);

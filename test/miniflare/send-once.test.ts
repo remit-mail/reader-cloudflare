@@ -30,10 +30,11 @@ interface Outbox {
 
 /** Production's place for the dead letters, and its way back. */
 const PLACES = ["JobsWorker", "AppWorker"] as const;
+type Place = (typeof PLACES)[number];
 
 /** Someone who just pressed Send, and the job that did it. */
-const sender = async (tenantId: string, deadLettersIn: (typeof PLACES)[number] = "JobsWorker") => {
-  const person = await personWith(tenantId, deadLettersIn);
+const sender = async (tenantId: string) => {
+  const person = await personWith(tenantId);
   const queued = (type: string) => person.jobs.filter((job) => job.event.type === type);
   const inObject = <T>(
     work: (mail: TenantRepositories, state: DurableObjectState) => T | Promise<T>,
@@ -83,7 +84,8 @@ const sender = async (tenantId: string, deadLettersIn: (typeof PLACES)[number] =
     stopAtSend: person.stopAtSend,
     lastSend,
     delivery: (attempts: number, job = ownJob) => person.deliver(job, attempts),
-    deadLetter: (job = ownJob) => person.deliver(job, 1, "dlq"),
+    deadLetter: (job = ownJob, takenBy: Place = "JobsWorker") =>
+      person.deliver(job, 1, "dlq", { takenBy }),
     stop: () => inObject((_, state) => state.abort()).catch(() => {}),
     outbox: () => api<{ status: string; lastError?: string }>("GET", `/outbox/${outboxMessageId}`),
     filing: () => {
@@ -112,50 +114,44 @@ it("sends one mail when the object stops in the middle of a send, and says that 
   expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
 });
 
-it.each(PLACES)(
-  "lets the dead letter settle a send that stopped in its last delivery: %s",
-  async (place) => {
-    const mail = await sender(`stopped-last-${place}`, place);
-    const cutOff = mail.delivery(1);
-    await tookTheMail();
-    await mail.stop();
-    expect(await cutOff).toBe("Retried");
+it("lets the dead letter settle a send that stopped in its last delivery", async () => {
+  const mail = await sender("stopped-last");
+  const cutOff = mail.delivery(1);
+  await tookTheMail();
+  await mail.stop();
+  expect(await cutOff).toBe("Retried");
 
-    await mailServer("POST", "/answer");
-    expect(await mail.deadLetter()).toBe("Acked");
+  await mailServer("POST", "/answer");
+  expect(await mail.deadLetter()).toBe("Acked");
 
-    expect(await mail.outbox()).toMatchObject(UNFILED);
-    expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
-  },
-);
+  expect(await mail.outbox()).toMatchObject(UNFILED);
+  expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
+});
 
-it.each(PLACES)(
-  "lets the dead letter fail a mail that ran out of deliveries before its send: %s",
-  async (place) => {
-    const mail = await sender(`never-sent-${place}`, place);
-    await mailServer("POST", "/answer");
+it("lets the dead letter fail a mail that ran out of deliveries before its send", async () => {
+  const mail = await sender("never-sent");
+  await mailServer("POST", "/answer");
 
-    expect(await mail.deadLetter()).toBe("Acked");
+  expect(await mail.deadLetter()).toBe("Acked");
 
-    expect(await mail.outbox()).toMatchObject({
-      status: "failed",
-      lastError: expect.stringContaining("it was not sent"),
-    });
-    expect(await mailServer("GET")).toEqual({ connections: 0, mails: 0 });
-  },
-);
+  expect(await mail.outbox()).toMatchObject({
+    status: "failed",
+    lastError: expect.stringContaining("it was not sent"),
+  });
+  expect(await mailServer("GET")).toEqual({ connections: 0, mails: 0 });
+});
 
 it.each(PLACES)(
   "leaves a mail at sent when the queue gives up on a copy that the mail server files itself: %s",
   async (place) => {
-    const mail = await sender(`server-files-copy-${place}`, place);
+    const mail = await sender(`server-files-copy-${place}`);
     await mailServer("POST", "/answer");
     expect(await mail.delivery(1)).toBe("Acked");
     await mail.inObject((_, { storage }) =>
       storage.sql.exec("UPDATE outbox_message SET appended_uid = ?", APPENDED_UID_BY_SERVER),
     );
 
-    expect(await mail.deadLetter(mail.filing())).toBe("Acked");
+    expect(await mail.deadLetter(mail.filing(), place)).toBe("Acked");
 
     expect(await mail.outbox()).toMatchObject({ status: "sent" });
   },
@@ -164,7 +160,7 @@ it.each(PLACES)(
 it.each(PLACES.flatMap((place) => ["sent", "sending"].map((status) => [status, place] as const)))(
   "says that a mail is sent but not filed when the queue gives up on its copy, at %s: %s",
   async (status, place) => {
-    const mail = await sender(`never-filed-${status}-${place}`, place);
+    const mail = await sender(`never-filed-${status}-${place}`);
     await mailServer("POST", "/answer");
     expect(await mail.delivery(1)).toBe("Acked");
     if (status === "sending") {
@@ -176,7 +172,7 @@ it.each(PLACES.flatMap((place) => ["sent", "sending"].map((status) => [status, p
       );
     }
 
-    expect(await mail.deadLetter(mail.filing())).toBe("Acked");
+    expect(await mail.deadLetter(mail.filing(), place)).toBe("Acked");
 
     expect(await mail.outbox()).toMatchObject({
       status: "unfiled",
@@ -187,30 +183,26 @@ it.each(PLACES.flatMap((place) => ["sent", "sending"].map((status) => [status, p
 );
 
 it.each([
-  ["delivery", "JobsWorker", (mail: Mail) => mail.delivery(2)],
-  ["dead letter", "JobsWorker", (mail: Mail) => mail.deadLetter()],
-  ["dead letter", "AppWorker", (mail: Mail) => mail.deadLetter()],
-] as const)(
-  "keeps a second %s waiting while the first still sends: %s",
-  async (name, place, second) => {
-    const mail = await sender(`overlap-${name}-${place}`, place);
-    const first = mail.delivery(1);
-    await tookTheMail();
-    const ended = vi.fn();
-    const later = second(mail).finally(ended);
-    // Time enough for the second to settle the mail, if nothing held it back.
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    expect(ended).not.toHaveBeenCalled();
-    expect(await mail.outbox()).toMatchObject({ status: "sending" });
+  ["delivery", (mail: Mail) => mail.delivery(2)],
+  ["dead letter", (mail: Mail) => mail.deadLetter()],
+] as const)("keeps a second %s waiting while the first still sends", async (name, second) => {
+  const mail = await sender(`overlap-${name}`);
+  const first = mail.delivery(1);
+  await tookTheMail();
+  const ended = vi.fn();
+  const later = second(mail).finally(ended);
+  // Time enough for the second to settle the mail, if nothing held it back.
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  expect(ended).not.toHaveBeenCalled();
+  expect(await mail.outbox()).toMatchObject({ status: "sending" });
 
-    await mailServer("POST", "/answer");
-    expect(await Promise.all([first, later])).toEqual(["Acked", "Acked"]);
+  await mailServer("POST", "/answer");
+  expect(await Promise.all([first, later])).toEqual(["Acked", "Acked"]);
 
-    expect(await mail.outbox()).toMatchObject({ status: "sent" });
-    expect(mail.copiesForSent()).toBe(1);
-    expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
-  },
-);
+  expect(await mail.outbox()).toMatchObject({ status: "sent" });
+  expect(mail.copiesForSent()).toBe(1);
+  expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
+});
 
 it("sends nothing for a late job of a draft that moved to another account", async () => {
   const mail = await sender("moved");

@@ -1,12 +1,9 @@
-import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { ensureAccountConfig } from "@remit/data-ports/account-config";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import type { Env, JobsEnv } from "../../src/env";
-import worker from "../../src/index";
-import jobsWorker from "../../src/jobs/index";
 import type { TenantMail } from "../../src/mail/tenant-mail";
-import { envelopeOf, type QueueEnvelope } from "../../src/queue/routing";
+import { envelopeOf } from "../../src/queue/routing";
 import { personWith } from "../fixtures/person";
 import { accountIn } from "../fixtures/tenant-mail";
 
@@ -26,7 +23,8 @@ afterEach(() => vi.restoreAllMocks());
 
 /** Someone whose mail went out, and the job for its copy in Sent, which the queue gave up on. */
 const personWithUnfiledMail = async (tenantId: string) => {
-  const { accountConfigId, inObject, jobsEnv } = await personWith(tenantId);
+  const person = await personWith(tenantId);
+  const { accountConfigId, inObject, retries } = person;
   const { accountId, outboxMessageId, claimedAt } = await inObject(async ({ mail }) => {
     await ensureAccountConfig(mail.accountConfig, accountConfigId);
     const accountId = await accountIn(mail, accountConfigId);
@@ -56,29 +54,10 @@ const personWithUnfiledMail = async (tenantId: string) => {
   );
 
   /** Gives the dead letter to one of the Workers, with some of its bindings replaced. */
-  const deliver = async (place: Place, attempts = 1, bindings: Partial<JobsEnv> = {}) => {
-    const batch = createMessageBatch<QueueEnvelope>("test-dlq", [
-      { id: tenantId, timestamp: new Date(), attempts, body: letter },
-    ]);
-    const [message] = batch.messages;
-    if (message === undefined) throw new Error("the batch is empty");
-    // The queue result of the test pool leaves the delay out.
-    const retry = vi.spyOn(message, "retry");
-    if (place === "AppWorker") {
-      await worker.queue(batch, { ...env, ...bindings } as Env);
-    } else {
-      const own: JobsEnv = {
-        ...jobsEnv,
-        SELF: {
-          fetch: async (url: string, init: RequestInit) =>
-            jobsWorker.fetch(new Request(url, init), own, createExecutionContext()),
-        } as unknown as Fetcher,
-        ...bindings,
-      };
-      await jobsWorker.queue(batch, own, createExecutionContext());
-    }
-    const { explicitAcks } = await getQueueResult(batch, createExecutionContext());
-    return { acked: explicitAcks.length === 1, retries: retry.mock.calls };
+  const deliver = async (takenBy: Place, attempts = 1, bindings: Partial<JobsEnv> = {}) => {
+    retries.length = 0;
+    const answer = await person.deliver(letter, attempts, "dlq", { takenBy, bindings });
+    return { answer, retries: [...retries] };
   };
 
   return {
@@ -100,8 +79,11 @@ const personWithUnfiledMail = async (tenantId: string) => {
   };
 };
 
-const ACKED = { acked: true, retries: [] };
-const retriedAfter = (delaySeconds: number) => ({ acked: false, retries: [[{ delaySeconds }]] });
+const ACKED = { answer: "Acked", retries: [] };
+const retriedAfter = (delaySeconds: number) => ({
+  answer: "Retried",
+  retries: [[{ delaySeconds }]],
+});
 
 type MailObject = Pick<DurableObjectStub<TenantMail>, "mailSql" | "settleDeadFiling">;
 
