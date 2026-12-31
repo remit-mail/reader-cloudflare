@@ -24,13 +24,11 @@ export interface ReportedPerson {
   readonly reports: readonly Report[];
 }
 
-export type ReportedTenant =
-  /** Without the people who are gone. */
+export type ReportedPeople =
+  /** Nobody when the provider only says that its reports have started, or when everybody is gone. */
   | { readonly state: "People"; readonly people: readonly ReportedPerson[] }
   /** The provider checks who is at this address, and wants its own text back. */
   | { readonly state: "AddressCheck"; readonly answer: string }
-  /** The provider only says that its reports have started. */
-  | { readonly state: "Nothing" }
   | { readonly state: "Forged" };
 
 export const calendarFeedTokenHash = (url: URL): string | undefined => {
@@ -69,18 +67,18 @@ export const reportingProvider = async (path: string) => {
 };
 
 /** Whose calendars a call reports about, from the texts that remit signed. */
-export const reportedTenant = async (
+export const reportedPeople = async (
   env: Env,
   request: Request,
   { client, calendar }: NonNullable<Awaited<ReturnType<typeof reportingProvider>>>,
-): Promise<ReportedTenant> => {
+): Promise<ReportedPeople> => {
   const call = calendar.readNotification({
     headers: request.headers,
     query: new URL(request.url).searchParams,
     body: await request.text(),
   });
   if (call.kind === "AddressCheck") return { state: "AddressCheck", answer: call.answer };
-  if (call.signedTexts.length === 0) return { state: "Nothing" };
+  if (call.signedTexts.length === 0) return { state: "People", people: [] };
   const reports = [...new Set(call.signedTexts)].flatMap((text) => readReport(text, client) ?? []);
   if (reports.length === 0) return { state: "Forged" };
   const people = await Promise.all(
