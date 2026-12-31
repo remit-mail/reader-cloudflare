@@ -2,6 +2,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env as testEnv } from "cloudflare:workers";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import { SearchIndex, syncStore } from "@remit/drizzle-service";
+import { LOST_AFTER_MILLIS } from "@remit/mailbox-service";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { migrateDurableObject } from "../../src/db/durable-migrate";
 import type { Env, JobsEnv } from "../../src/env";
 import { runJob } from "../../src/jobs/run";
+import { tickOverMail } from "../../src/jobs/tick";
 import { ringSearchBell, setSearchBell } from "../../src/mail/search-fill";
 import type { MailSqlStub } from "../../src/mail-port/mail-call";
 import { envelopeOf, type QueueEnvelope } from "../../src/queue/routing";
@@ -62,6 +64,8 @@ const emptyIndex = ({ sql }: DurableObjectStorage) => {
   sql.exec("UPDATE search_fill SET state = 'Filling', position = NULL, indexed = 0");
 };
 
+type Around = (call: () => ReturnType<MailSqlStub["mailSql"]>) => unknown;
+
 const mailObject = (tenantId: string) => {
   const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(tenantId));
   const accountConfigId = deriveAccountConfigId(tenantId);
@@ -73,30 +77,29 @@ const mailObject = (tenantId: string) => {
     { tenantId, correlationId: "fill" },
     { type: "SearchFill", eventId: "fill", timestamp: 0, accountConfigId },
   );
+  /** The mail port of this object. `around` stands between a job and the mail object. */
+  const portOf = (around: Around) => ({
+    idFromName: (name: string) => name,
+    get: () => ({
+      mailSql: (...call: Parameters<MailSqlStub["mailSql"]>) =>
+        around(() => stub().mailSql(...call)),
+    }),
+  });
   return {
     accountConfigId,
     stub,
     inStorage,
     queued,
+    portOf,
     entries: () => inStorage(({ sql }) => sql.exec(ENTRIES).toArray()),
-    /** Runs the job in the jobs Worker. `around` stands between the job and the mail object. */
-    fill: (
-      around: (call: () => ReturnType<MailSqlStub["mailSql"]>) => unknown = (call) => call(),
-    ) =>
-      runJob(
-        {
-          ...env,
-          FANOUT_QUEUE: queue,
-          TENANT_MAIL: {
-            idFromName: (name: string) => name,
-            get: () => ({
-              mailSql: (...call: Parameters<MailSqlStub["mailSql"]>) =>
-                around(() => stub().mailSql(...call)),
-            }),
-          },
-        } as unknown as JobsEnv,
-        { kind: "Queued", family: "fanout", envelope: job, attempt: 1 },
-      ),
+    /** Runs the job in the jobs Worker. */
+    fill: (around: Around = (call) => call()) =>
+      runJob({ ...env, FANOUT_QUEUE: queue, TENANT_MAIL: portOf(around) } as unknown as JobsEnv, {
+        kind: "Queued",
+        family: "fanout",
+        envelope: job,
+        attempt: 1,
+      }),
     /** What reader's own index holds for the mail as it is now. */
     entriesOfReader: () =>
       inStorage(async (storage) => {
@@ -300,6 +303,48 @@ it.each(WORKERS)(
     expect(await deliver(move)).toBe("Acked");
     expect(await inObject((_, { storage }) => place(storage))).toMatchObject({ state: "Filled" });
     expect(await moved()).toBe(3);
+  },
+  60_000,
+);
+
+it.each(["Tick", "Fill"] as const)(
+  "keeps the entries right when a whole %s comes between any two calls of the other",
+  async (inner) => {
+    const tenantId = `tick-beside-fill-${inner}`;
+    const { askMove, deliver, inObject, jobsEnv, moved } = await personWithOldMail(
+      tenantId,
+      "JobsWorker",
+    );
+    const { entries, entriesOfReader, fill, portOf } = mailObject(tenantId);
+    const tick = (around: Around = (call) => call()) =>
+      tickOverMail(
+        { ...jobsEnv, TENANT_MAIL: portOf(around) } as unknown as JobsEnv,
+        tenantId,
+        Date.now() + LOST_AFTER_MILLIS + 1_000,
+        { seen: undefined },
+      );
+    const [outer, other] = inner === "Tick" ? [fill, tick] : [tick, fill];
+
+    let calls = 0;
+    for (let moment = 1; moment <= calls + 1; moment += 1) {
+      // The jobs of this move get lost, so the tick puts its mails back.
+      expect(await deliver(await askMove())).toBe("Acked");
+      expect(await moved()).toBe(3);
+      await inObject((_, { storage }) => emptyIndex(storage));
+      calls = 0;
+      await outer(async (call) => {
+        calls += 1;
+        if (calls === moment) await other();
+        return call();
+      });
+      if (calls < moment) await other();
+
+      expect(await moved()).toBe(0);
+      expect(await inObject((_, { storage }) => place(storage))).toMatchObject({ state: "Filled" });
+      expect(await entries()).toHaveLength(3);
+      expect(await entries()).toEqual(await entriesOfReader());
+    }
+    expect(calls).toBeGreaterThan(4);
   },
   60_000,
 );
