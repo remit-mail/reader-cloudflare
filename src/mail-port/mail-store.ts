@@ -82,9 +82,6 @@ const unitRunner = (call: MailCall) => {
   };
 };
 
-// Reader writes these in one unit, which is never split, and each takes up to 1 MiB.
-const SEARCH_DOCUMENTS_PER_UNIT = 10;
-
 // Reader's repositories run on this store as they do on the tenant object's own.
 export const openMailStore = (
   call: MailCall,
@@ -105,7 +102,6 @@ export const openMailStore = (
   );
   return {
     ...limits,
-    searchDocumentsPerWrite: SEARCH_DOCUMENTS_PER_UNIT,
     db,
     batch: asyncBatch(db),
   };

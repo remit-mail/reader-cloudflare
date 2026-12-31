@@ -1,9 +1,5 @@
 import { env } from "cloudflare:workers";
-import {
-  composeSqliteRepositories,
-  messageObjectsInMemory,
-  SearchIndex,
-} from "@remit/drizzle-service";
+import { composeSqliteRepositories, messageObjectsInMemory } from "@remit/drizzle-service";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
@@ -86,27 +82,27 @@ it("sends ten reads started together in one call", async () => {
 });
 
 // Reader keeps up to 524,288 characters of a message for search, and a call carries two
-// bytes for each once one of them is outside Latin-1. Four writers that read and write ten
-// such texts at the same moment ask for more than one call may carry, both ways.
+// bytes for each once one of them is outside Latin-1. Four writers that store ten such
+// texts each at the same moment ask for more than one call may carry.
 it("splits the calls of writers whose texts together exceed one call", async () => {
   const { mail } = open("longest-texts");
-  const ids = Array.from({ length: 40 }, (_, i) => String(i));
-  for (const id of ids) {
-    await mail.db.run(sql`
-      insert into thread_message (thread_message_id, account_config_id, thread_id, message_id, mailbox_id, reference_order, internal_date, sent_date, is_read, has_attachment, star, has_stars, is_deleted, category, created_at, updated_at)
-      values (${id}, 'config', ${id}, ${id}, 'inbox', 0, 0, 0, 1, 0, 'none', 0, 0, 'uncategorized', 0, 0)`);
-    await mail.db.run(sql`
-      insert into message_search_text (message_id, text, created_at, updated_at) values (${id}, replace(hex(zeroblob(131072)), '0', 'я '), 0, 0)`);
-  }
+  const longest = "я ".repeat(262_144);
+  const store = (writer: number) =>
+    mail.batch(
+      Array.from({ length: 10 }, (_, i) =>
+        mail.db.run(sql`
+          insert into message_search_text (message_id, text, created_at, updated_at)
+          values (${`${writer}-${i}`}, ${longest}, 0, 0)`),
+      ),
+    );
 
-  const index = new SearchIndex(mail.db, mail);
-  await Promise.all([0, 10, 20, 30].map((from) => index.sync(ids.slice(from, from + 10))));
+  await Promise.all([0, 1, 2, 3].map(store));
 
   expect(
     await mail.db.get(
-      sql`select count(*) as indexed, min(length(body)) as shortest from thread_message_fts`,
+      sql`select count(*) as stored, min(length(text)) as shortest from message_search_text`,
     ),
-  ).toEqual({ indexed: ids.length, shortest: 524_288 });
+  ).toEqual({ stored: 40, shortest: 524_288 });
 }, 60_000);
 
 it("reads more rows at once than one call may carry", async () => {

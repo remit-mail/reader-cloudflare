@@ -10,7 +10,6 @@ import { meteredPool } from "../mail/pool";
 import { processContext } from "../mail/process-context";
 import { clientDeps, clientQueues } from "../mail/remit-client";
 import { reportedJob } from "../mail/reported-job";
-import { changesWhatSearchFinds } from "../mail/search-fill";
 import { askObject, mailCaller, newMailJob, runOverMail } from "../mail-port/mail-call";
 import { openRepositories } from "../mail-port/repositories";
 import type { CalendarJobEvent, QueueEnvelope, QueueFamily } from "../queue/routing";
@@ -75,19 +74,11 @@ export const runJob = (env: JobsEnv, handed: HandedJob): Promise<ConsumeReport> 
       // Only a change can touch the mail rows: an answer to an invitation is on its card too.
       return event.type === "PUSH_CALENDAR_CHANGE" ? runOverMail(job, call, run) : run();
     }
-    const { event } = handed.envelope;
     const purge = purgeContext(env, tenantId, client, stores, async () => {
       await askObject(job, () => stub().wipe(caller()));
     });
-    await runOverMail(job, call, async () => {
-      // Until the index is full, the tenant object keeps such a job and queues it again later.
-      if (changesWhatSearchFinds(handed.envelope)) {
-        const wait = await askObject(job, () =>
-          stub().keepUntilSearchable(handed.envelope, caller()),
-        );
-        if (wait === "Kept") return;
-      }
-      await runFanoutJob(event, purge);
-    });
+    await runOverMail(job, call, () =>
+      runFanoutJob(handed.envelope, purge, stores.mail, env.FANOUT_QUEUE),
+    );
   });
 };

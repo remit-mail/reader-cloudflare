@@ -6,6 +6,8 @@ import { join } from "node:path";
 const READER = "remit-mail/reader";
 export const RELEASE_FILE = "reader-release.json";
 
+const RELEASE = /^v\d+\.\d+\.\d+$/;
+
 const run = (command, args) =>
   execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
 export const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -18,8 +20,7 @@ const readerDependencies = ({ dependencies, devDependencies }) =>
 // version that is tagged at or before its commit. The app comes from another repository, and the
 // self-hosted web client says which version of it the release holds.
 export const versionsOfRelease = (release) => {
-  if (!/^v\d+\.\d+\.\d+$/.test(release))
-    throw new Error(`${release} is not a release such as v0.82.1`);
+  if (!RELEASE.test(release)) throw new Error(`${release} is not a release such as v0.82.1`);
   const clone = mkdtempSync(join(tmpdir(), "reader-"));
   const git = (...args) => run("git", ["-C", clone, ...args]);
   try {
@@ -50,6 +51,48 @@ export const versionsOfRelease = (release) => {
     rmSync(clone, { recursive: true, force: true });
   }
 };
+
+const isNewer = (release, than) => release.localeCompare(than, "en", { numeric: true }) > 0;
+
+// Reader installs a release on its testing stage, runs the browser tests there and puts the result
+// on the commit of the release. A release has no status while that runs, or when a newer one came first.
+const stageOf = (release) =>
+  run("gh", [
+    ...["api", `repos/${READER}/commits/${release}/status`],
+    '--jq=.statuses[] | select(.context == "stage") | .state',
+  ]);
+
+/** Why this release can't replace the one before. An older one always can: it is the way back. */
+export const refusal = (release, before, stage = stageOf) => {
+  if (!isNewer(release, before)) return undefined;
+  const state = stage(release);
+  if (state === "success") return undefined;
+  const why = state
+    ? `its status on the testing stage is ${state}, not success`
+    : "it has no result from the testing stage, because its tests still run or never ran";
+  return `reader ${release} can't replace ${before}: ${why}. Without a version, npm run raise:reader takes the newest green release.`;
+};
+
+/** Ends the process when this release can't replace the one before. */
+export const checkStage = (release, before) => {
+  const refused = refusal(release, before);
+  if (!refused) return;
+  console.error(refused);
+  process.exit(1);
+};
+
+export const releasesOfReader = () =>
+  run("gh", [
+    ...["release", "list", "--repo", READER, "--exclude-drafts", "--exclude-pre-releases"],
+    ...["--limit", "1000", "--json", "tagName", "--jq", ".[].tagName"],
+  ]).split("\n");
+
+/** The newest release after the one before that is green on the testing stage. */
+export const newestGreen = (releases, before, stage = stageOf) =>
+  releases
+    .filter((release) => RELEASE.test(release) && isNewer(release, before))
+    .sort((a, b) => (isNewer(a, b) ? -1 : 1))
+    .find((release) => stage(release) === "success");
 
 /** Each package.json of this repository, by its path. */
 export const readManifests = () =>

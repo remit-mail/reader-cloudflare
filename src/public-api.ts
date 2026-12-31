@@ -57,6 +57,9 @@ export const feedRateLimited = (periodSeconds: number): Response =>
 
 const REPORT_PATH = new RegExp(`^${calendarReportPath("([^/]+)")}$`);
 
+/** Where only a provider calls, to report a change. */
+export const isReportPath = (path: string): boolean => REPORT_PATH.test(path);
+
 /** The provider that calls this path when a calendar changed. Without a client it was never asked to. */
 export const reportingProvider = async (path: string) => {
   const key = REPORT_PATH.exec(path)?.[1];
@@ -106,7 +109,7 @@ const CALLBACK_PATH = new RegExp(`^${oauthCallbackPath("([^/]+)")}$`);
 
 /** Access lets these paths through for every key, also for one that isn't listed or has no client. */
 export const isProviderPath = (path: string): boolean =>
-  CALLBACK_PATH.test(path) || REPORT_PATH.test(path);
+  CALLBACK_PATH.test(path) || isReportPath(path);
 
 export interface CallbackProvider {
   readonly key: string;
