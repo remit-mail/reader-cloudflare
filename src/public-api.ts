@@ -1,4 +1,4 @@
-import { readReport } from "@remit/backend/calendar-watch";
+import { readReports } from "@remit/backend/calendar-watch";
 import { ACCOUNT_SETTINGS_ROUTE, verifyState } from "@remit/backend/oauth-state";
 import {
   hashCalendarFeedToken,
@@ -16,7 +16,7 @@ export type CallbackTenant =
   | { readonly ok: true; readonly tenantId: string }
   | { readonly ok: false; readonly oauthError: "invalid_state" };
 
-type Report = NonNullable<ReturnType<typeof readReport>>;
+type Report = ReturnType<typeof readReports>[number];
 
 /** A person, with only the reports about them. */
 export interface ReportedPerson {
@@ -81,8 +81,8 @@ export const reportedPeople = async (
     body: await request.text(),
   });
   if (call.kind === "AddressCheck") return { state: "AddressCheck", answer: call.answer };
-  if (call.signedTexts.length === 0) return { state: "People", people: [] };
-  const reports = [...new Set(call.signedTexts)].flatMap((text) => readReport(text, client) ?? []);
+  if (call.reports.length === 0) return { state: "People", people: [] };
+  const reports = readReports(call.reports, client);
   if (reports.length === 0) return { state: "Forged" };
   const people = await Promise.all(
     [...new Set(reports.map((report) => report.accountConfigId))].map(async (accountConfigId) => {
