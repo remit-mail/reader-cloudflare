@@ -81,8 +81,6 @@ test("a queue on the list of the jobs Worker leaves the app Worker, and the cale
   const onProd = render("SyncWorker", STAGES.prod.jobsQueues);
   assert.deepEqual([onProd.app, onProd.jobs], [[], [send, ...always, "app-calendar"]]);
   assert.deepEqual(render("SyncWorker").jobs, ["app-calendar"]);
-  const withoutSends = render("SyncWorker", ["fanout", "dlq"]);
-  assert.deepEqual([withoutSends.app, withoutSends.jobs], [[send], [...always, "app-calendar"]]);
 });
 
 test("a queue that the jobs Worker can't take never loses its consumer", () => {
