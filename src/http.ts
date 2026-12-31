@@ -5,13 +5,6 @@ import { annotateLog } from "./log";
 
 export const CONNECTING_IP_HEADER = "cf-connecting-ip";
 
-export const withPartition = (response: Response, partitionKey: string): Response => {
-  const copy = new Response(response.body, response);
-  copy.headers.delete("X-Remit-Partition");
-  if (response.ok) copy.headers.set("X-Remit-Partition", partitionKey);
-  return copy;
-};
-
 interface TenantWork {
   readonly tenantMs: number;
   readonly tenantD1Queries: number;

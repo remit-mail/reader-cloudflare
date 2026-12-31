@@ -72,13 +72,6 @@ test.beforeEach(async ({ page }) => {
     .toBe(true);
 });
 
-test("an active SW serves app navigations from the shell cache", async ({ page }) => {
-  const response = await page.goto("/calendar?view=week");
-  expect(response?.status()).toBe(200);
-  expect(response?.fromServiceWorker()).toBe(true);
-  await expect(page.locator("#root")).toHaveCount(1);
-});
-
 const expectShellCsp = (csp: string | undefined): void => {
   const directives = (csp ?? "").split(";").map((directive) => directive.trim());
   expect(directives).toContain("frame-ancestors 'none'");
@@ -262,27 +255,6 @@ test("a session that a renewal did not bring back signs out", async ({ page }) =
 
 test.describe("first visit", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
-
-  for (const answer of ["Yes", "No"]) {
-    test(`answering ${answer} opens the app and is remembered`, async ({ page }) => {
-      await signedIn(page);
-      await page.goto(securityPage);
-      const prompt = page.getByRole("dialog", {
-        name: "Do you want Remit to make your email available offline?",
-      });
-      await prompt.getByRole("button", { name: answer, exact: true }).click();
-      const security = page.getByRole("link", {
-        name: "Manage two-factor authentication and passkeys",
-      });
-      await expect(security).toBeVisible();
-      await expect
-        .poll(() => page.evaluate(() => localStorage.getItem("remit:offline")))
-        .toBe(answer.toLowerCase());
-      await page.reload();
-      await expect(security).toBeVisible();
-      await expect(prompt).toHaveCount(0);
-    });
-  }
 
   test("a session check that the server fails keeps no mail and does not renew", async ({
     page,

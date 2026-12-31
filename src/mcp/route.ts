@@ -1,3 +1,4 @@
+import { withPartition } from "@remit/backend/partition";
 import {
   API_PATH,
   AUTH_BASE_PATH,
@@ -15,13 +16,7 @@ import { requireServiceTenant, type Tenant } from "../access";
 import { MCP_BODY_MAX_BYTES, RATE_LIMIT_PERIOD_SECONDS } from "../api/host-limits";
 import { API_ROOT } from "../api/paths";
 import type { Env } from "../env";
-import {
-  payloadTooLarge,
-  rateLimited,
-  unauthorized,
-  withinBodyLimit,
-  withPartition,
-} from "../http";
+import { payloadTooLarge, rateLimited, unauthorized, withinBodyLimit } from "../http";
 import { annotateLog, currentCorrelationId, log } from "../log";
 import { tenantMail } from "../stubs";
 import { serveApiDoor } from "./api-door";
