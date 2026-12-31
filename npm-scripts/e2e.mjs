@@ -397,7 +397,6 @@ const main = async () => {
       "--persist-to",
       stateDir,
       "--show-interactive-dev-session=false",
-      "--test-scheduled",
     ];
     const spawnWrangler = (command, args) =>
       spawn(command, args, { cwd: root, env, detached: true, stdio: ["ignore", log, log, "ipc"] });

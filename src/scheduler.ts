@@ -6,7 +6,7 @@ import type { MailEnv } from "./env";
 import { errorKindOf, messageOf } from "./error-kind";
 import { log, withLogContext } from "./log";
 
-/** The Worker whose timer started a tick. Both have one until the app Worker loses its own. */
+/** The Worker whose timer started a tick. Only the jobs Worker has one, and the other is its way back. */
 export type TickedBy = "AppWorker" | "JobsWorker";
 
 export type TickTenant = (
