@@ -97,15 +97,18 @@ const correlationIdOf = (request: Request): string => {
   return crypto.randomUUID();
 };
 
-// The way back of the copies for Sent in the jobs Worker, for a stage whose jobsQueues leaves the
-// dead letters here.
+// The way back of the sends and the copies for Sent in the jobs Worker, for a stage whose jobsQueues
+// leaves the dead letters here.
 const settleInObject = (env: Env, letter: DeadLetter): Promise<ConsumeReport> => {
-  const { tenantId, correlationId } = letter.envelope;
-  return settleDeadLetter(env, letter, (event, job) =>
-    callFor([job], () =>
-      tenantMail(env, tenantId).settleDeadFiling(tenantId, event, correlationId),
-    ),
-  );
+  const { tenantId, correlationId, restore } = letter.envelope;
+  const object = () => tenantMail(env, tenantId);
+  return settleDeadLetter(env, letter, {
+    // This waits for a send that still runs in the object.
+    send: (event, job) =>
+      callFor([job], () => object().settleDeadSend(tenantId, event, correlationId, restore)),
+    filing: (event, job) =>
+      callFor([job], () => object().settleDeadFiling(tenantId, event, correlationId)),
+  });
 };
 
 const failed =

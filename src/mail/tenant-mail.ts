@@ -50,7 +50,7 @@ import { personCredentialDeletes } from "../db/person-credentials";
 import type { Env } from "../env";
 import { OtherReleaseError } from "../error-kind";
 import { withTenantWork } from "../http";
-import { type ConsumeReport, log, noMailCalls, withLogContext } from "../log";
+import { type ConsumeReport, noMailCalls, withLogContext } from "../log";
 import { linkedAttachments } from "../mcp/upload";
 import type { MailPoints } from "../operator-settings-contract";
 import type { ReportedPerson } from "../public-api";
@@ -67,6 +67,7 @@ import { reportedJob, UnservedEventError } from "./reported-job";
 import {
   armRestore,
   checkRestore,
+  isFromBeforeRestore,
   keepingDraftFiles,
   lastRestoreOf,
   mailPoints,
@@ -343,7 +344,7 @@ export class TenantMail extends DurableObject<Env> {
     return restore === undefined || restore === last ? undefined : { state: "PutBack" };
   }
 
-  /** Settles the mail of a send job the queue gave up on. It never sends. */
+  /** The way back of `settleDeadSend` in src/mail-port, and what the release before this one calls. */
   async settleDeadSend(
     tenantId: string,
     event: SendMessageEvent,
@@ -353,7 +354,7 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<void> {
     return withLogContext({ correlationId, tenantId }, async () => {
       const { send } = await this.compose(tenantId);
-      if (this.isFromBeforeRestore(restore)) return;
+      if (isFromBeforeRestore(restore, lastRestoreOf(this.ctx.storage))) return;
       return handleDeadSendMessage(event, send);
     });
   }
@@ -430,15 +431,6 @@ export class TenantMail extends DurableObject<Env> {
     return this.restoreSettled;
   }
 
-  // Everything that acts on a send job composes first and then asks this. The mail
-  // of a job from before a restore may have gone out already, and the database forgot it.
-  // Its last try or its dead letter would also fail a mail that the person sent again since.
-  private isFromBeforeRestore(restore: string | undefined): boolean {
-    if (restore === lastRestoreOf(this.ctx.storage)) return false;
-    log.info("send from before a restore dropped", { event: "mail.restore" });
-    return true;
-  }
-
   private async dispatch(
     family: Exclude<QueueFamily, "calendar">,
     envelope: QueueEnvelope,
@@ -451,7 +443,7 @@ export class TenantMail extends DurableObject<Env> {
     }
     if (family === "smtp") {
       const { send } = await this.compose(tenantId);
-      if (this.isFromBeforeRestore(envelope.restore)) return;
+      if (isFromBeforeRestore(envelope.restore, lastRestoreOf(this.ctx.storage))) return;
       return consumeSmtp(event, send, attempts);
     }
     // Only an app Worker of another release hands a mail job here, while this object still runs the

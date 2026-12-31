@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CALENDAR_FAMILY, queueFamilyOf } from "../src/queue/routing.ts";
 import { signInSecretsOf, signInsOf } from "./deploy-config.mjs";
-import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, STAGES } from "./stages.mjs";
+import { MAIL_JOBS, MAIL_SERVER_FAMILIES, PROD, SEND_FAMILY, STAGES } from "./stages.mjs";
 
 const root = join(import.meta.dirname, "..");
 
@@ -102,18 +102,22 @@ export const writeWranglerE2e = (configs, vars, settings) => {
   writeConfig(configs.jobs, render(jobsConsumers, readJsonc(JOBS_WRANGLER_CONFIG)));
 };
 
-// Takes the four queues out of the rendered copies. e2e/durable-queues.ts stands in
-// for them, and `silentQueue` is one that takes a message and never answers.
+// Takes the four queues out of the rendered copies. e2e/durable-queues.ts stands in for them, and
+// hands each to the Worker that had it. `silentQueue` is one that takes a message and never answers.
 export const writeDurableQueuesE2e = (configs, silentQueue, controlPort) => {
   const relay = readJsonc(DURABLE_QUEUES_CONFIG);
-  const consumers = [WRANGLER_CONFIG, SYNC_WRANGLER_CONFIG]
-    .flatMap((path) => readJsonc(path).queues.consumers)
-    .filter(reachesMailServer);
+  const consumers = Object.entries({
+    AppWorker: configs.app,
+    SyncWorker: configs.sync,
+    JobsWorker: configs.jobs,
+  }).flatMap(([worker, path]) =>
+    readJsonc(path)
+      .env.e2e.queues.consumers.filter(reachesMailServer)
+      .map(({ queue, max_retries }) => [queue, { worker, maxRetries: max_retries }]),
+  );
   relay.env.e2e.vars = {
     PAUSED_QUEUES_URL: `http://127.0.0.1:${controlPort}/queues/paused`,
-    MAX_RETRIES: Object.fromEntries(
-      consumers.map(({ queue, max_retries }) => [queue, max_retries]),
-    ),
+    CONSUMERS: Object.fromEntries(consumers),
     ...(silentQueue && { SILENT_QUEUE: silentQueue }),
   };
   writeConfig(configs.queues, relay);
@@ -162,6 +166,17 @@ const opensDevMaintenance = (stage) => {
     throw new Error("prod has real mail; devMaintenance must stay off for prod");
   }
   return devMaintenance;
+};
+
+// Dev must never reach a real mail server, and prod must never refuse a mail.
+const refusesMail = (stage, { mailJobs, jobsQueues, refusingMailServer }) => {
+  if (refusingMailServer && stage === PROD) {
+    throw new Error("prod sends real mail; refusingMailServer must stay off for prod");
+  }
+  if (mailJobs === "None" && jobsQueues.includes(SEND_FAMILY) && !refusingMailServer) {
+    throw new Error(`${stage} has no real mailboxes and sends; it needs refusingMailServer`);
+  }
+  return refusingMailServer;
 };
 
 export const mcpAuthSecretName = (stage) =>
@@ -311,9 +326,14 @@ export const renderSyncWrangler = (base, outputs, config, stage, settings = STAG
 
 export const renderJobsWrangler = (base, outputs, config, stage, settings = STAGES[stage]) => {
   const name = jobsWorkerOf(outputs);
+  const rendered = renderBesideApp(base, outputs, config, stage, jobsConsumers(base, settings));
   return {
-    ...renderBesideApp(base, outputs, config, stage, jobsConsumers(base, settings)),
+    ...rendered,
     name,
+    vars: {
+      ...rendered.vars,
+      ...(refusesMail(stage, settings) && { REFUSING_MAIL_SERVER: "on" }),
+    },
     triggers: triggersOf(base, settings),
     services: [{ ...only(base.services, "SELF", "service"), service: name }],
   };

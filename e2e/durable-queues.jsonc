@@ -15,7 +15,8 @@
           "service": "reader-cloudflare-e2e",
           "entrypoint": "QueueConsumer"
         },
-        { "binding": "SyncWorker", "service": "reader-cloudflare-sync-e2e" }
+        { "binding": "SyncWorker", "service": "reader-cloudflare-sync-e2e" },
+        { "binding": "JobsWorker", "service": "reader-cloudflare-jobs-e2e" }
       ],
       "durable_objects": {
         "bindings": [{ "name": "QUEUES", "class_name": "DurableQueues" }]

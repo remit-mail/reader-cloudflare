@@ -94,7 +94,7 @@ export const processContext = (
   accountObjects: r2AccountObjects(env.MAIL),
 });
 
-const smtpPorts = (mail: TenantRepositories): SmtpDataPorts => ({
+export const smtpPorts = (mail: TenantRepositories): SmtpDataPorts => ({
   account: mail.account,
   outboxMessage: mail.outboxMessage,
   outboxSchedulingPart: mail.outboxSchedulingPart,
