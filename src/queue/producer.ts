@@ -55,8 +55,8 @@ export const queueProducer = <K extends QueueKind, E extends ReaderEvent>(
             errorKind: errorKindOf(error),
             error: messageOf(error),
           });
-          // Has to be a 500: Google sends a report again after that, and not after a 429.
-          // Cloudflare's own words could make a 429 of it, so only the log has them.
+          // The app gets a 500 for a change whose job can't start. Cloudflare's own words
+          // could make a 429 of it, so only the log has them.
           throw new Error("a calendar job did not start", { cause: error });
         },
       );
