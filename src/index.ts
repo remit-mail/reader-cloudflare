@@ -41,14 +41,14 @@ import {
 } from "./http";
 import {
   annotateLog,
+  type ConsumeReport,
   currentCorrelationId,
   installRemitLogger,
   log,
-  logQueueDeadLetter,
   withLogContext,
 } from "./log";
 import { serveLoginMail } from "./login-mail";
-import { endBulkChange } from "./mail-port/end-bulk-change";
+import { callFor } from "./mail-port/mail-call";
 import {
   isMcpMachinePath,
   isMcpPagePath,
@@ -74,8 +74,8 @@ import {
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
 import { consumeBatch, refuseQueue } from "./queue/consume";
-import { parkDeadLetter } from "./queue/dead-letter";
-import { FAMILY_OF, parseEnvelope, roleOfQueue } from "./queue/routing";
+import { consumeDeadLetters, type DeadLetter, settleDeadLetter } from "./queue/dead-letter";
+import { roleOfQueue } from "./queue/routing";
 import { tickEveryTenant } from "./scheduler";
 import { serveShell } from "./shell";
 import { tenantMail } from "./stubs";
@@ -97,57 +97,15 @@ const correlationIdOf = (request: Request): string => {
   return crypto.randomUUID();
 };
 
-const deadLetter = async (env: Env, message: Message<unknown>): Promise<void> => {
-  const parsed = parseEnvelope(message.body);
-  const seen = { id: message.id, attempt: message.attempts };
-  logQueueDeadLetter(
-    parsed.ok
-      ? {
-          ...seen,
-          family: FAMILY_OF[parsed.envelope.event.type],
-          type: parsed.envelope.event.type,
-          tenantId: parsed.envelope.tenantId,
-          correlationId: parsed.envelope.correlationId,
-        }
-      : { ...seen, type: "Unreadable", reason: parsed.reason },
+// The way back of the copies for Sent in the jobs Worker, for a stage whose jobsQueues leaves the
+// dead letters here.
+const settleInObject = (env: Env, letter: DeadLetter): Promise<ConsumeReport> => {
+  const { tenantId, correlationId } = letter.envelope;
+  return settleDeadLetter(env, letter, (event, job) =>
+    callFor([job], () =>
+      tenantMail(env, tenantId).settleDeadFiling(tenantId, event, correlationId),
+    ),
   );
-  if (parsed.ok) {
-    const { envelope } = parsed;
-    const { tenantId, event } = envelope;
-    // The last delivery of a send or a copy for Sent can die before it writes its outcome,
-    // and nothing after the dead letter would settle the mail. One store being down must not
-    // keep the other from its write.
-    const results = await Promise.allSettled([
-      event.type === "SEND_MESSAGE" &&
-        tenantMail(env, tenantId).settleDeadSend(
-          tenantId,
-          event,
-          envelope.correlationId,
-          envelope.restore,
-        ),
-      event.type === "APPEND_SENT_MESSAGE" &&
-        tenantMail(env, tenantId).settleDeadFiling(tenantId, event, envelope.correlationId),
-      event.type === "OrganizeJob" && endBulkChange(env, tenantId, event.organizeJobId),
-      event.type === "ORGANIZE_NEXT" && endBulkChange(env, tenantId, event.job.organizeJobId),
-      parkDeadLetter(env.DB, message.id, message.attempts, envelope),
-    ]);
-    const failure = results.find((result) => result.status === "rejected");
-    if (failure !== undefined) {
-      log.error("dead letter failed", {
-        ...seen,
-        event: "queue.dlq.failed",
-        type: event.type,
-        tenantId,
-        correlationId: envelope.correlationId,
-        errorKind: errorKindOf(failure.reason),
-        error: messageOf(failure.reason),
-      });
-      // Nothing is behind this queue, so its four tries span about 19 minutes.
-      message.retry({ delaySeconds: 10 ** message.attempts });
-      return;
-    }
-  }
-  message.ack();
 };
 
 const failed =
@@ -469,12 +427,12 @@ export default {
       return;
     }
     if (role.kind === "deadLetter") {
-      for (const message of batch.messages) await deadLetter(env, message);
-      return;
+      return consumeDeadLetters(batch, (letter) => settleInObject(env, letter));
     }
     return refuseQueue(batch);
   },
 
+  // The way back of the tick in the jobs Worker. No timer calls it since wrangler.jsonc has none.
   scheduled(controller: ScheduledController, env: Env): Promise<void> {
     return tickEveryTenant(
       env,

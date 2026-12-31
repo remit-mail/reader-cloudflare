@@ -4,6 +4,7 @@ import { type ConsumeReport, log, logQueueConsume, noMailCalls, withLogContext }
 import { bindingFor } from "./producer";
 import {
   EARLIER_CHANGE_DELAY_SECONDS,
+  type LoggedFamily,
   OTHER_RELEASE_DELAY_SECONDS,
   parseEnvelope,
   type QueuedEvent,
@@ -35,7 +36,7 @@ export const refuseQueue = ({ queue, messages }: MessageBatch<unknown>): never =
 
 /** Runs one try of a job and logs how it went and what it took. */
 export const deliverOnce = <Event extends ReaderEvent>(
-  family: QueueFamily,
+  family: LoggedFamily,
   envelope: QueueEnvelope<Event>,
   attempt: number,
   deliver: Deliver<Event>,

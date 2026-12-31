@@ -307,6 +307,19 @@ const schedulerTicksSince = (since: number): Record<string, unknown>[] =>
     .filter(isRecord)
     .filter((record) => typeof record.time === "string" && Date.parse(record.time) >= since);
 
+/** Fires the timer of the jobs Worker. `/__scheduled` reaches only the first Worker of `wrangler dev`. */
+const fireTimer = async (): Promise<void> => {
+  const response = await fetch(
+    `${process.env.E2E_BASE_URL}/cdn-cgi/local/explorer/api/local/scheduled?worker=reader-cloudflare-jobs-e2e`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cron: CRON }),
+    },
+  );
+  expect(await response.json()).toMatchObject({ result: { outcome: "ok" } });
+};
+
 const PURGE_EVENTS = new Set(["AccountDataPurge", "FinalizeAccountDataPurge"]);
 
 const consumesSince = (types: ReadonlySet<string>, since: number): Record<string, unknown>[] =>
@@ -463,10 +476,7 @@ test.describe("reader on a local Worker", () => {
   test("a scheduler tick scans the synced account and queues no sync for it", async () => {
     const before = await syncSnapshot(shared.accountId);
     const tickedAt = Date.now();
-    const response = await fetch(
-      `${process.env.E2E_BASE_URL}/__scheduled?cron=${encodeURIComponent(CRON)}`,
-    );
-    expect(response.status).toBe(200);
+    await fireTimer();
     const [tick] = await waitFor(
       async () =>
         schedulerTicksSince(tickedAt).filter((line) => line.tenantId === devTenantId(DEV_IDENTITY)),
@@ -474,6 +484,7 @@ test.describe("reader on a local Worker", () => {
       { timeoutMs: 30_000, what: "a scheduler.tick line in the wrangler log" },
     );
     expect(tick).toMatchObject({
+      tickedBy: "JobsWorker",
       outcome: "Ticked",
       scanned: 1,
       enqueued: 0,
@@ -994,10 +1005,7 @@ test.describe("reader on a local Worker", () => {
     expect(tenantsIn("tenant_account_config")).toEqual(others);
 
     const tickedAt = Date.now();
-    const tick = await fetch(
-      `${process.env.E2E_BASE_URL}/__scheduled?cron=${encodeURIComponent(CRON)}`,
-    );
-    expect(tick.status).toBe(200);
+    await fireTimer();
     await new Promise((settle) => setTimeout(settle, QUEUE_SETTLE_MS));
     const ticked = schedulerTicksSince(tickedAt).map((line) => [line.tenantId, line.outcome]);
     expect(ticked.sort()).toEqual(others.map((tenantId) => [tenantId, "Ticked"]));

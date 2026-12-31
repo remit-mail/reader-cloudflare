@@ -9,7 +9,15 @@ export type QueueName = keyof ClientQueues;
 
 export type EventOn<Q extends QueueName> = Parameters<ClientQueues[Q]["send"]>[0]["body"];
 
-export type ReaderEvent = EventOn<QueueName> | WorkerEvent | AccountFinalizeEvent;
+/** Fills the search index of one person from where it stopped. */
+export interface SearchFillEvent {
+  readonly type: "SearchFill";
+  readonly eventId: string;
+  readonly timestamp: number;
+  readonly accountConfigId: string;
+}
+
+export type ReaderEvent = EventOn<QueueName> | WorkerEvent | AccountFinalizeEvent | SearchFillEvent;
 
 /**
  * A job of a connected calendar. It goes on no queue: a long one would hold up everybody behind it,
@@ -52,6 +60,7 @@ export const FAMILY_OF = {
   OrganizeJob: "fanout",
   SenderCategoryBackApply: "fanout",
   SenderNeverSpamBackApply: "fanout",
+  SearchFill: "fanout",
   CalendarRefresh: "calendar",
 } as const satisfies Record<QueuedEvent["type"], QueueFamily>;
 
@@ -91,6 +100,9 @@ export const retryOptionsOf = (
     : { delaySeconds: retryDelaySeconds(attempt) };
 
 export const DEAD_LETTER_SUFFIX = "dlq";
+
+/** What the log calls the queue of a job. */
+export type LoggedFamily = QueueFamily | typeof DEAD_LETTER_SUFFIX;
 
 export const queueFamilyOf = (queue: string): string => queue.slice(queue.lastIndexOf("-") + 1);
 

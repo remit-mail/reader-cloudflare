@@ -53,7 +53,8 @@
     "cpu_ms": 300000
   },
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    // The timer is in wrangler.jobs.jsonc. Without this list Cloudflare keeps the one this Worker had.
+    "crons": []
   },
   "vars": {
     "ACCESS_TEAM_DOMAIN": "example.cloudflareaccess.com",
@@ -255,8 +256,7 @@
           "/apple-touch-icon.png",
           "/favicon.ico",
           // Reject unknown icons before Assets can serve the SPA shell.
-          "/icons/*",
-          "/__scheduled"
+          "/icons/*"
         ]
       },
       "routes": [],

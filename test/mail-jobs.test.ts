@@ -67,8 +67,7 @@ for (const mailJobs of MAIL_JOBS as (keyof typeof expected)[]) {
     const { ticks, ...consumers } = expected[mailJobs];
     assert.deepEqual({ app, sync }, consumers);
     // An empty list takes a timer away. Without one, Cloudflare keeps the timer it has.
-    const timer = ticks ? ["*/5 * * * *"] : [];
-    assert.deepEqual(crons, { app: timer, jobs: timer });
+    assert.deepEqual(crons, { app: [], jobs: ticks ? ["*/5 * * * *"] : [] });
   });
 }
 
@@ -79,6 +78,8 @@ test("a mailJobs nobody knows never renders a config without consumers", () => {
 test("a queue on the list of the jobs Worker leaves the app Worker, and the calendar queue is always there", () => {
   const { app, jobs } = render("SyncWorker", ["fanout"]);
   assert.deepEqual({ app, jobs }, { app: [send, "app-dlq"], jobs: ["app-fanout", "app-calendar"] });
+  const onProd = render("SyncWorker", STAGES.prod.jobsQueues);
+  assert.deepEqual([onProd.app, onProd.jobs], [[send], [...always, "app-calendar"]]);
   assert.deepEqual(render("SyncWorker").jobs, ["app-calendar"]);
 });
 

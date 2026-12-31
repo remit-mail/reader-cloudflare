@@ -18,6 +18,8 @@
     }
   ],
   "r2_buckets": [{ "binding": "MAIL", "bucket_name": "folder-sync-test" }],
+  // A mail object rings the bell for its search index here, and nothing consumes it.
+  "queues": { "producers": [{ "binding": "FANOUT_QUEUE", "queue": "test-fanout" }] },
   "durable_objects": {
     "bindings": [
       { "name": "TENANT_MAIL", "class_name": "TenantMail" },

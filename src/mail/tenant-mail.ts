@@ -7,21 +7,10 @@ import type { RemitClient } from "@remit/backend/client";
 import { createRemitClient } from "@remit/backend/create-remit-client";
 import { withPartition } from "@remit/backend/partition";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
-import {
-  APPENDED_UID_BY_SERVER,
-  isSentCopyFiled,
-  type SpamPipeline,
-  spamPipelineFromEnv,
-} from "@remit/data-ports";
+import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { OutboxMessageStatus } from "@remit/domain-enums";
-import {
-  composeSqliteRepositories,
-  SearchIndex,
-  type SqliteStores,
-  syncStore,
-} from "@remit/drizzle-service";
-import { createConnectionPool, readSentMessage } from "@remit/imap-worker/process";
+import { composeSqliteRepositories, type SqliteStores, syncStore } from "@remit/drizzle-service";
+import { createConnectionPool } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
@@ -67,6 +56,7 @@ import type { MailPoints } from "../operator-settings-contract";
 import type { ReportedPerson } from "../public-api";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { purgeContext } from "./account-purge";
+import { showUnfiled } from "./dead-filing";
 import { runFanoutJob } from "./fanout-jobs";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
@@ -87,10 +77,7 @@ import {
   undoableSince,
 } from "./restore";
 import { schedulerTick } from "./scheduler-tick";
-import { resumeSearchFill, runSearchFill, waitsForSearchFill } from "./search-fill";
-
-const NEVER_FILED =
-  "This message was sent, but remit couldn't store a copy in Sent. You don't need to send it again.";
+import { ringSearchBell, setSearchBell } from "./search-fill";
 
 interface Composed {
   readonly tenantId: string;
@@ -104,8 +91,6 @@ interface Composed {
 type Refusal = { readonly state: "OtherRelease" } | { readonly state: "PutBack" };
 
 export type WipeAnswer = { readonly state: "Wiped" } | Refusal;
-
-export type SearchWaitAnswer = { readonly state: "Kept" | "Free" } | Refusal;
 
 const consumeSmtp = (
   event: ReaderEvent,
@@ -149,7 +134,6 @@ const served = (serve: () => Promise<Response>): Promise<Response> =>
 export class TenantMail extends DurableObject<Env> {
   private readonly mail: TenantRepositories;
   private readonly stores: SqliteStores;
-  private readonly searchIndex: SearchIndex;
   private readonly storage: StorageService;
   private readonly db: DrizzleSqliteDODatabase;
   private readonly spamPipeline: SpamPipeline;
@@ -169,7 +153,6 @@ export class TenantMail extends DurableObject<Env> {
       ctx.storage.transactionSync(work),
     );
     this.stores = { app: openAppStore(env.DB, CLOUDFLARE_SQLITE_LIMITS), mail, search: mail };
-    this.searchIndex = new SearchIndex(mail.db, mail);
     this.storage = keepingDraftFiles(r2Storage(env.MAIL, env.PUBLIC_ORIGIN), env.MAIL, () =>
       undoableSince(restoredOf(ctx.storage)),
     );
@@ -184,16 +167,11 @@ export class TenantMail extends DurableObject<Env> {
 
   private async prepare(): Promise<void> {
     await migrateDurableObject(this.db, migrations);
-    await resumeSearchFill(this.ctx.storage);
+    await setSearchBell(this.ctx.storage);
   }
 
   override alarm(): Promise<void> {
-    return runSearchFill(
-      this.ctx,
-      this.env.FANOUT_QUEUE,
-      this.searchIndex,
-      this.mail.threadMessage,
-    );
+    return ringSearchBell(this.ctx, this.env.FANOUT_QUEUE);
   }
 
   /** Serves the signed-in person in the app, the only caller that gets what is in `InApp`. */
@@ -354,16 +332,6 @@ export class TenantMail extends DurableObject<Env> {
     return { state: "Wiped" };
   }
 
-  /** Keeps a job that needs a full search index until it is filled. Its caller then drops the job. */
-  async keepUntilSearchable(
-    envelope: QueueEnvelope,
-    caller: MailCaller,
-  ): Promise<SearchWaitAnswer> {
-    const refusal = await this.refusalOf(caller);
-    if (refusal !== undefined) return refusal;
-    return { state: waitsForSearchFill(this.ctx.storage, envelope) ? "Kept" : "Free" };
-  }
-
   private async refusalOf({
     contract,
     tenantId,
@@ -390,11 +358,7 @@ export class TenantMail extends DurableObject<Env> {
     });
   }
 
-  /**
-   * Shows a mail that went out when the queue gave up on its copy for Sent. It is at
-   * `sent` until then, which the app shows nowhere. When the mail server files that copy
-   * itself, only the search for it was given up, so nothing is missing.
-   */
+  /** The way back of `settleDeadFiling` in src/mail-port, which the jobs Worker runs. */
   async settleDeadFiling(
     tenantId: string,
     event: AppendSentMessageEvent,
@@ -402,15 +366,7 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<void> {
     return withLogContext({ correlationId, tenantId }, async () => {
       await this.compose(tenantId);
-      const { outboxMessage } = this.mail;
-      const accountConfigId = deriveAccountConfigId(tenantId);
-      const sent = await readSentMessage(outboxMessage, accountConfigId, event);
-      if (sent === null || isSentCopyFiled(sent)) return;
-      if (sent.appendedUid === APPENDED_UID_BY_SERVER) return;
-      await outboxMessage.updateIfUnchanged(accountConfigId, sent, {
-        status: OutboxMessageStatus.unfiled,
-        lastError: NEVER_FILED,
-      });
+      return showUnfiled(this.mail.outboxMessage, tenantId, event);
     });
   }
 
@@ -491,8 +447,7 @@ export class TenantMail extends DurableObject<Env> {
     const { tenantId, event } = envelope;
     if (family === "fanout") {
       const composed = await this.compose(tenantId);
-      if (waitsForSearchFill(this.ctx.storage, envelope)) return;
-      return runFanoutJob(event, composed.purge);
+      return runFanoutJob(envelope, composed.purge, this.stores.mail, this.env.FANOUT_QUEUE);
     }
     if (family === "smtp") {
       const { send } = await this.compose(tenantId);
