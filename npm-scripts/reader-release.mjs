@@ -72,10 +72,18 @@ export const differences = (versions, manifests, lock) => {
   const stated = manifests.flatMap(([path, manifest]) =>
     readerDependencies(manifest).map(([name, version]) => [path, name, version]),
   );
-  const installed = Object.entries(lock.packages).flatMap(([path, { version }]) => {
+  const packages = Object.entries(lock.packages).flatMap(([path, entry]) => {
     const name = path.match(/(?:^|\/)node_modules\/(@remit\/[^/]+)$/)?.[1];
-    return name ? [[`package-lock.json, ${path}`, name, version]] : [];
+    return name ? [{ path, name, ...entry }] : [];
   });
+  // A release can hold two versions of @remit/ui: that of its app, and an older one that
+  // @remit/mcp-server asks for by its exact version.
+  const pinned = new Set(
+    packages.flatMap((entry) => readerDependencies(entry).map((pin) => pin.join("@"))),
+  );
+  const installed = packages
+    .filter(({ name, version }) => !pinned.has(`${name}@${version}`))
+    .map(({ path, name, version }) => [`package-lock.json, ${path}`, name, version]);
   return [...stated, ...installed]
     .filter(([, name, version]) => versions.get(name) !== version)
     .map(

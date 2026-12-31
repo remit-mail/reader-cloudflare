@@ -45,3 +45,20 @@ test("a version changed by hand is found, in each package.json and in the lockfi
     "package-lock.json, packages/login/node_modules/@remit/ui: @remit/ui is 0.0.264, the release holds 0.0.304",
   ]);
 });
+
+test("a second version belongs to the release when a reader package pins it", () => {
+  const lock = {
+    packages: {
+      "node_modules/@remit/backend": {
+        version: "40.0.1",
+        dependencies: { "@remit/ui": "0.0.285" },
+      },
+      "node_modules/@remit/ui": { version: "0.0.285" },
+      "packages/web/node_modules/@remit/ui": { version: "0.0.304" },
+      "packages/login/node_modules/@remit/ui": { version: "0.0.264" },
+    },
+  };
+  assert.deepEqual(differences(release, [], lock), [
+    "package-lock.json, packages/login/node_modules/@remit/ui: @remit/ui is 0.0.264, the release holds 0.0.304",
+  ]);
+});
