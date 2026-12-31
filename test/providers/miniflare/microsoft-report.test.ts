@@ -32,9 +32,10 @@ const call = (query: string, body: string) =>
     new Request(`${ORIGIN}${calendarReportPath("microsoft")}${query}`, { method: "POST", body }),
   );
 
-const report = async (...signedTexts: string[]) =>
-  (await call("", JSON.stringify({ value: signedTexts.map((clientState) => ({ clientState })) })))
-    .status;
+const post = async (...value: object[]) => (await call("", JSON.stringify({ value }))).status;
+
+const report = (...signedTexts: string[]) =>
+  post(...signedTexts.map((clientState) => ({ clientState })));
 
 it("gives Microsoft's check of the address its own text back, never as a page", async () => {
   const answer = await call(`?validationToken=${encodeURIComponent("<b>checked</b>")}`, "");
@@ -47,10 +48,13 @@ it("gives Microsoft's check of the address its own text back, never as a page", 
 
 /** The jobs that the reports start, as the person whose object started one and what it reads. */
 let started: string[][] = [];
+/** The same jobs, as the person and the job itself. */
+let jobs: [string, CalendarJobEvent][] = [];
 /** The person whose object can't start a job. */
 let failing: string | undefined;
 beforeEach(() => {
   started = [];
+  jobs = [];
   failing = undefined;
 });
 
@@ -58,6 +62,7 @@ const CALENDAR_JOBS = {
   create: async ({ id, params }: { id: string; params: QueueEnvelope<CalendarJobEvent> }) => {
     if (params.tenantId === failing) throw new Error("no job starts");
     started.push([params.tenantId, params.event.accountId]);
+    jobs.push([params.tenantId, params.event]);
     return { id };
   },
 };
@@ -117,6 +122,44 @@ it("opens nobody's object for a call without a signed text or about an unknown p
   expect(await report(NOBODY)).toBe(204);
 
   expect(opened).not.toHaveBeenCalled();
+});
+
+/** Microsoft's word that the reports of this request end soon. */
+const warning = (clientState: string, subscriptionId: string) => ({
+  clientState,
+  subscriptionId,
+  lifecycleEvent: "reauthorizationRequired",
+});
+
+const renewalOf = ({ read: [, accountId] }: { read: string[] }, watchId: string) =>
+  expect.objectContaining({ type: "SYNC_CALENDAR", accountId, watchId, onlyRenews: true });
+
+it("starts one job after a warning, in that person's object, and it only renews", async () => {
+  const person = await connected("warned-report@remit.test");
+  await connected("not-warned-report@remit.test");
+  const warned = warning(person.signed, "a-request");
+
+  expect(await post(warned, warned)).toBe(204);
+
+  expect(jobs).toEqual([[person.tenantId, renewalOf(person, "a-request")]]);
+});
+
+it("renews for one person and reads for another in the same call", async () => {
+  const warned = await connected("renews-report@remit.test");
+  const changed = await connected("changed-report@remit.test");
+
+  expect(
+    await post(warning(warned.signed, "one-request"), {
+      clientState: changed.signed,
+      subscriptionId: "other-request",
+    }),
+  ).toBe(204);
+
+  expect(jobs).toHaveLength(2);
+  expect(jobs).toContainEqual([warned.tenantId, renewalOf(warned, "one-request")]);
+  const [, read] = jobs.find(([tenantId]) => tenantId === changed.tenantId) ?? [];
+  expect(read).toMatchObject({ accountId: changed.read[1], watchId: "other-request" });
+  expect(read).not.toHaveProperty("onlyRenews");
 });
 
 it("answers 500 when one person's object fails, so that Microsoft sends the call again", async () => {
