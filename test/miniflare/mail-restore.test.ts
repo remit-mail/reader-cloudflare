@@ -250,29 +250,32 @@ it.each(["draft", "queued", "sending"] as const)(
   },
 );
 
-it("never says that a mail was not sent because its job from before the restore was given up", async () => {
-  const owner = await person("given-up");
-  const id = await owner.writeAndSend();
-  const point = await owner.remember();
-  const job = owner.jobOf(id);
-  await owner.deliver(job);
-  const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
-  const { attempt } = await stub().armRestore(owner.tenantId, point);
-  await stub()
-    .restart()
-    .catch(() => {});
+it.each(["JobsWorker", "AppWorker"] as const)(
+  "never says that a mail was not sent because its job from before the restore was given up: %s",
+  async (takenBy) => {
+    const owner = await person(`given-up-${takenBy}`);
+    const id = await owner.writeAndSend();
+    const point = await owner.remember();
+    const job = owner.jobOf(id);
+    await owner.deliver(job);
+    const stub = () => env.TENANT_MAIL.get(env.TENANT_MAIL.idFromName(owner.tenantId));
+    const { attempt } = await stub().armRestore(owner.tenantId, point);
+    await stub()
+      .restart()
+      .catch(() => {});
 
-  expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
-  await stub().checkRestore(owner.tenantId, attempt, Date.now());
+    expect(await owner.deliver(job, 1, DEAD_LETTERS, { takenBy })).toBe("Acked");
+    await stub().checkRestore(owner.tenantId, attempt, Date.now());
 
-  expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
-  // Sent again by the person: the old job must not settle that send either.
-  await owner.send(id);
-  expect(await owner.deliver(job, 1, DEAD_LETTERS)).toBe("Acked");
-  expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
-  expect(await owner.mail(id)).toMatchObject({ status: "sent" });
-  expect(await mailsSent()).toBe(2);
-});
+    expect(await owner.mail(id)).toMatchObject(MAY_HAVE_BEEN_SENT);
+    // Sent again by the person: the old job must not settle that send either.
+    await owner.send(id);
+    expect(await owner.deliver(job, 1, DEAD_LETTERS, { takenBy })).toBe("Acked");
+    expect(await owner.deliver(owner.jobOf(id))).toBe("Acked");
+    expect(await owner.mail(id)).toMatchObject({ status: "sent" });
+    expect(await mailsSent()).toBe(2);
+  },
+);
 
 it.each(["JobsWorker", "AppWorker"] as const)(
   "leaves a stopped mail as it is when the job for its copy in Sent is from before the restore: %s",

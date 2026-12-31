@@ -25,14 +25,11 @@ const sendQueue = "app-smtp";
 const others = queues.filter((queue) => queue !== sendQueue);
 const mailJobQueues = ["app-sync", "app-body", "app-mutation"];
 // Whoever has the mail jobs, the app Worker has the other queues, less those in the jobs Worker.
+const movable = ["smtp", "fanout", "dlq"];
 const heldBy = (mailJobs: string, jobsQueues: string[] = []): Record<string, string> => ({
   ...Object.fromEntries(mailJobQueues.map((queue) => [queue, mailJobs])),
-  [sendQueue]: "app",
   ...Object.fromEntries(
-    ["fanout", "dlq"].map((family) => [
-      `app-${family}`,
-      jobsQueues.includes(family) ? "app-jobs" : "app",
-    ]),
+    movable.map((family) => [`app-${family}`, jobsQueues.includes(family) ? "app-jobs" : "app"]),
   ),
 });
 
@@ -269,6 +266,18 @@ test("None leaves no consumer on the mail queues", async () => {
   });
 });
 
+test("the same contract: a queue that nobody takes any more loses its consumer before a deploy", async () => {
+  const cloudflare = account({ ...heldBy("app-sync", movable) });
+  cloudflare.keepContract();
+  await cloudflare.release("None", ["fanout", "dlq"]);
+  assert.deepEqual(cloudflare.state(), {
+    paused: [],
+    consumers: { "app-fanout": "app-jobs", "app-dlq": "app-jobs" },
+  });
+  const removed = cloudflare.log.indexOf(`queues consumer worker remove ${sendQueue} app-jobs`);
+  assert.ok(removed > 0 && removed < cloudflare.log.indexOf("deploy sync.jsonc"));
+});
+
 test("the same contract pauses nothing, also while a send is under way", async () => {
   const cloudflare = account(heldBy("app-sync"));
   cloudflare.keepContract();
@@ -302,6 +311,7 @@ test("the same contract: a stop leaves the queues running, and the next release 
 const moves = [
   { queue: "app-fanout", without: [], listed: ["fanout"] },
   { queue: "app-dlq", without: ["fanout"], listed: ["fanout", "dlq"] },
+  { queue: sendQueue, without: ["fanout", "dlq"], listed: movable },
 ].flatMap(({ queue, without, listed }) => [
   {
     queue,
@@ -356,6 +366,14 @@ for (const { queue, to, before, after, order } of moves) {
     }
   });
 }
+
+test("another contract waits for a send that runs in the jobs Worker", async (t) => {
+  t.mock.method(console, "log", () => undefined);
+  const cloudflare = account(heldBy("app-sync", movable));
+  cloudflare.send(100_000);
+  await cloudflare.release("SyncWorker", movable);
+  assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy("app-sync", movable) });
+});
 
 test("a queue that stands still takes the long way, whatever the contract is", async (t) => {
   t.mock.method(console, "error", () => undefined);

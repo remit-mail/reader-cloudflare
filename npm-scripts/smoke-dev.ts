@@ -13,12 +13,21 @@ import {
 import { STYLESHEET_PATH } from "@remit/mcp-server/app";
 import PWA_ASSETS from "../src/pwa-assets.json";
 import { accessHeaders, connect, must, succeeds } from "./dev-api.ts";
-import { ACCOUNT, CALENDAR, DRAFTS, LABEL, WEEKLY_SUMMARY } from "./dev-fixtures.ts";
+import {
+  ACCOUNT,
+  CALENDAR,
+  DRAFTS,
+  LABEL,
+  SENDING_ACCOUNT,
+  WEEKLY_SUMMARY,
+} from "./dev-fixtures.ts";
 import { fetchOnceServed } from "./host-ready.ts";
 import { checkCalendarRefresh } from "./smoke-calendar.ts";
 import { checkInvitation } from "./smoke-invitation.ts";
+import { checkLargeSend } from "./smoke-large-send.ts";
 import { checkMailRestore } from "./smoke-mail-restore.ts";
 import { callMcp, callTool, MCP_PROTOCOL_VERSION, type McpCaller } from "./smoke-mcp.ts";
+import { DEV, SEND_FAMILY, STAGES } from "./stages.mjs";
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
@@ -246,11 +255,12 @@ try {
 }
 
 const { accounts } = await must("accounts", configOperationsGetConfig());
-const account = accounts.find(({ email }) => email === ACCOUNT.email);
-if (account === undefined) {
-  console.error(`account ${ACCOUNT.email} is missing; run npm run seed:dev`);
+const accountIdOf = (address: string): string => {
+  const account = accounts.find(({ email }) => email === address);
+  if (account !== undefined) return account.accountId;
+  console.error(`account ${address} is missing; run npm run seed:dev`);
   process.exit(1);
-}
+};
 
 const calendars = await must("calendar list", calendarOperationsListCalendars());
 const calendar = calendars.items.find((item) => item.urlSegment === CALENDAR.urlSegment);
@@ -309,7 +319,11 @@ await succeeds(
   }),
 );
 
-await checkMailRestore(target, account.accountId);
+// Without a consumer for the sends this mail would wait for good.
+if (STAGES[DEV].jobsQueues.includes(SEND_FAMILY)) {
+  await checkLargeSend(target, accountIdOf(SENDING_ACCOUNT.email));
+}
+await checkMailRestore(target, accountIdOf(ACCOUNT.email));
 await checkCalendarRefresh(target.appUrl);
 
 console.log(`smoke:dev passed in ${Date.now() - started}ms`);

@@ -81,10 +81,12 @@ test("a queue on the list of the jobs Worker leaves the app Worker, and the cale
   const onProd = render("SyncWorker", STAGES.prod.jobsQueues);
   assert.deepEqual([onProd.app, onProd.jobs], [[send], [...always, "app-calendar"]]);
   assert.deepEqual(render("SyncWorker").jobs, ["app-calendar"]);
+  const withSends = render("SyncWorker", ["smtp", "fanout", "dlq"]);
+  assert.deepEqual([withSends.app, withSends.jobs], [[], [send, ...always, "app-calendar"]]);
 });
 
 test("a queue that the jobs Worker can't take never loses its consumer", () => {
-  assert.throws(() => render("SyncWorker", ["smtp"]), /can't consume every queue of smtp/);
+  assert.throws(() => render("SyncWorker", ["body"]), /can't consume every queue of body/);
 });
 
 test("the jobs Worker calls itself and has no public address", () => {
