@@ -1,4 +1,7 @@
 import { api } from "@remit/backend/api";
+import { serveImageProxy } from "@remit/backend/image-proxy";
+import { servePageSession } from "@remit/backend/page-session";
+import { BUILD_HEADER, withPartition } from "@remit/backend/partition";
 import { isApiDoorPath } from "@remit/mcp-server/app";
 import {
   identityOf,
@@ -13,6 +16,7 @@ import {
   CALENDAR_FEED_ROOT,
   CLIENT_ERROR_PATH,
   HANGING_FEED_ROOT,
+  IMAGE_PROXY_PATH,
   LOGIN_MAIL_PATH,
 } from "./api/paths";
 import { serveClientError } from "./client-error";
@@ -34,9 +38,7 @@ import {
   tenantWorkOf,
   unauthorized,
   withinBodyLimit,
-  withPartition,
 } from "./http";
-import { IMAGE_PROXY_PATH, serveImageProxy } from "./image-proxy";
 import {
   annotateLog,
   currentCorrelationId,
@@ -66,7 +68,7 @@ import {
   isProviderPath,
   loggedPath,
   oauthRefused,
-  reportedTenant,
+  reportedPeople,
   reportingProvider,
 } from "./public-api";
 import { isPwaAssetPath, servePwaAsset } from "./pwa-assets";
@@ -85,8 +87,6 @@ export { OperatorSettings } from "./operator-settings";
 installRemitLogger();
 
 const CORRELATION_HEADER = "x-correlation-id";
-// An open tab whose own build differs from this one moves to the new release.
-const BUILD_HEADER = "x-remit-build";
 const MAIL_CONTRACT_HEADER = "x-remit-mail-contract";
 const INBOUND_CORRELATION = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -313,11 +313,16 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
   if (reporting !== undefined) {
     const call = await withinBodyLimit(request, API_BODY_MAX_BYTES);
     if (call === undefined) return payloadTooLarge("A calendar report", API_BODY_MAX_BYTES);
-    const reported = await reportedTenant(env, call.clone(), reporting);
+    const reported = await reportedPeople(env, call, reporting);
     if (reported.state === "AddressCheck") return addressChecked(reported.answer);
     if (reported.state === "Forged") return unauthorized("remit didn't sign this report");
-    if (reported.state === "Nothing") return new Response(null, { status: 204 });
-    return servePublic(call, env, reported.tenantId);
+    // One call to each person's object, with only the reports about that person.
+    await Promise.all(
+      reported.people.map(({ tenantId, reports }) =>
+        tenantMail(env, tenantId).readReported(reports, tenantId, currentCorrelationId()),
+      ),
+    );
+    return new Response(null, { status: 204 });
   }
   if (isProviderPath(url.pathname)) return notFound("sign-in provider");
   // Access bypasses /signout and every path under it; only the exact path answers.
@@ -348,27 +353,21 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
       request,
       env,
       url.pathname,
-      async (_request, _env, identity) => {
-        if (request.method !== "GET") {
-          return apiError(405, "MethodNotAllowed", "Read the session with GET", {
-            Allow: "GET",
-          });
-        }
-        return withPartition(
-          Response.json({
-            partitionKey: identity.accountConfigId,
-            expiresAt: identity.expiresAt,
-          }),
-          identity.accountConfigId,
-        );
-      },
+      async ({ method }, _env, identity) => servePageSession(method, identity),
     );
     response.headers.set("Cache-Control", "no-store");
     return response;
   }
   if (url.pathname === IMAGE_PROXY_PATH) {
-    return verifiedOnly(request, env, url.pathname, async (request, _env, identity) =>
-      serveImageProxy(request, identity.accountConfigId),
+    // Workers fetch itself never connects to an address inside a network. Do not use
+    // resolveOverride: it cannot pin arbitrary external destinations.
+    return verifiedOnly(request, env, url.pathname, async (request, _env, { accountConfigId }) =>
+      request.method === "POST"
+        ? serveImageProxy(await request.text(), accountConfigId, fetch)
+        : apiError(405, "MethodNotAllowed", "Load images with POST", {
+            Allow: "POST",
+            "Cache-Control": "no-store",
+          }),
     );
   }
   if (url.pathname === CLIENT_ERROR_PATH) {
