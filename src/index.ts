@@ -66,6 +66,7 @@ import {
   feedNotFound,
   feedRateLimited,
   isProviderPath,
+  isReportPath,
   loggedPath,
   oauthRefused,
   reportedPeople,
@@ -157,8 +158,9 @@ const failed =
       return unauthorized(error.message);
     }
     const kind = errorKindOf(error);
+    // Google sends a report again after a 500 and not after a 429.
     const response =
-      kind === "quota"
+      kind === "quota" && !isReportPath(path)
         ? quotaExceeded(messageOf(error))
         : apiError(500, "InternalServerError", messageOf(error));
     annotateLog({ errorKind: kind });
