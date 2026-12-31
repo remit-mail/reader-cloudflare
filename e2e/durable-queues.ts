@@ -1,17 +1,22 @@
 // Miniflare keeps its queues in memory, so a restart of `wrangler dev` loses every
 // message that waits. Cloudflare's queues lose none. In a run that asks for it, the
 // Workers send the mail jobs here instead: each message is stored before the send
-// answers, and goes to its Worker until that one acks it. The app Worker takes the
-// sends and the sync Worker the rest, as on Cloudflare.
+// answers, and goes to the Worker that consumes its queue in this run until that one acks it.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { Fetcher as QueueConsumer } from "@cloudflare/workers-types/experimental";
+
+interface Consumer {
+  readonly worker: "AppWorker" | "SyncWorker" | "JobsWorker";
+  readonly maxRetries: number;
+}
 
 interface QueuesEnv {
   readonly QUEUES: DurableObjectNamespace<DurableQueues>;
   readonly AppWorker: QueueConsumer;
   readonly SyncWorker: QueueConsumer;
+  readonly JobsWorker: QueueConsumer;
   readonly DEAD_LETTERS: Queue<unknown>;
-  readonly MAX_RETRIES: Readonly<Record<string, number>>;
+  readonly CONSUMERS: Readonly<Record<string, Consumer>>;
   readonly PAUSED_QUEUES_URL: string;
   readonly SILENT_QUEUE?: string;
 }
@@ -25,7 +30,6 @@ interface Waiting extends Record<string, SqlStorageValue> {
 }
 
 const LOOK_AGAIN_MS = 1_000;
-const SEND_QUEUE = "reader-cloudflare-smtp";
 const SILENT_MS = 3_600_000;
 
 // The binding a Worker sends to, in the shape of a Queue.
@@ -115,10 +119,12 @@ export class DurableQueues extends DurableObject<QueuesEnv> {
 
   private async deliverOne({ id, queue, body, sent_at, attempts }: Waiting): Promise<void> {
     const { sql } = this.ctx.storage;
+    const consumer = this.env.CONSUMERS[queue];
+    if (consumer === undefined) throw new Error(`no Worker consumes ${queue}`);
     const attempt = attempts + 1;
     sql.exec("UPDATE message SET attempts = ? WHERE id = ?", attempt, id);
     const content: unknown = JSON.parse(body);
-    const result = await this.env[queue === SEND_QUEUE ? "AppWorker" : "SyncWorker"]
+    const result = await this.env[consumer.worker]
       .queue(queue, [
         { id: String(id), timestamp: new Date(sent_at), body: content, attempts: attempt },
       ])
@@ -131,9 +137,7 @@ export class DurableQueues extends DurableObject<QueuesEnv> {
       sql.exec("DELETE FROM message WHERE id = ?", id);
       return;
     }
-    const maxRetries = this.env.MAX_RETRIES[queue];
-    if (maxRetries === undefined) throw new Error(`no max_retries for ${queue}`);
-    if (attempt > maxRetries) {
+    if (attempt > consumer.maxRetries) {
       await this.env.DEAD_LETTERS.send(content);
       sql.exec("DELETE FROM message WHERE id = ?", id);
       return;

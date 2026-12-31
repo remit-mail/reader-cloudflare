@@ -37,6 +37,7 @@ export const CONSUMER_SETTINGS = {
 // A job over the mail port takes far longer than one in the tenant object, and all jobs of a batch
 // share the 15 minutes of one consumer. So the jobs Worker takes one job at a time.
 export const JOBS_CONSUMER_SETTINGS = {
+  smtp: { maxBatchSize: 1, maxBatchTimeoutSeconds: 0, maxConcurrency: "Auto" },
   fanout: { maxBatchSize: 1, maxBatchTimeoutSeconds: 0, maxConcurrency: "Auto" },
   calendar: { maxBatchSize: 1, maxBatchTimeoutSeconds: 0, maxConcurrency: "Auto" },
 } as const satisfies Partial<Record<QueueFamily, ConsumerSettings>>;

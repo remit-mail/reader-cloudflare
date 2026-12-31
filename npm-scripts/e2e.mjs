@@ -186,7 +186,8 @@ const serveControl = (port, restartWrangler) =>
 
 const main = async () => {
   // The app Worker stays the way back of the fanout jobs and the dead letters, so an empty
-  // E2E_JOBS_QUEUES= runs every spec with those queues there.
+  // E2E_JOBS_QUEUES= runs every spec with those queues there. E2E_JOBS_QUEUES=smtp,fanout,dlq runs
+  // them with the sends in the jobs Worker, where production doesn't have them yet.
   const jobsQueues =
     process.env.E2E_JOBS_QUEUES?.split(",").filter(Boolean) ?? STAGES[PROD].jobsQueues;
   const started = Date.now();
