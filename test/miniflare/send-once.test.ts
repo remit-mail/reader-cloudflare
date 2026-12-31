@@ -184,25 +184,28 @@ it.each(PLACES.flatMap((place) => ["sent", "sending"].map((status) => [status, p
 
 it.each([
   ["delivery", (mail: Mail) => mail.delivery(2)],
-  ["dead letter", (mail: Mail) => mail.deadLetter()],
-] as const)("keeps a second %s waiting while the first still sends", async (name, second) => {
-  const mail = await sender(`overlap-${name}`);
-  const first = mail.delivery(1);
-  await tookTheMail();
-  const ended = vi.fn();
-  const later = second(mail).finally(ended);
-  // Time enough for the second to settle the mail, if nothing held it back.
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  expect(ended).not.toHaveBeenCalled();
-  expect(await mail.outbox()).toMatchObject({ status: "sending" });
+  ["dead letter", (mail: Mail) => mail.deadLetter(undefined, "AppWorker")],
+] as const)(
+  "in the mail object, keeps a second %s waiting while the first still sends",
+  async (name, second) => {
+    const mail = await sender(`overlap-${name}`);
+    const first = mail.delivery(1);
+    await tookTheMail();
+    const ended = vi.fn();
+    const later = second(mail).finally(ended);
+    // Time enough for the second to settle the mail, if nothing held it back.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(ended).not.toHaveBeenCalled();
+    expect(await mail.outbox()).toMatchObject({ status: "sending" });
 
-  await mailServer("POST", "/answer");
-  expect(await Promise.all([first, later])).toEqual(["Acked", "Acked"]);
+    await mailServer("POST", "/answer");
+    expect(await Promise.all([first, later])).toEqual(["Acked", "Acked"]);
 
-  expect(await mail.outbox()).toMatchObject({ status: "sent" });
-  expect(mail.copiesForSent()).toBe(1);
-  expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
-});
+    expect(await mail.outbox()).toMatchObject({ status: "sent" });
+    expect(mail.copiesForSent()).toBe(1);
+    expect(await mailServer("GET")).toEqual({ connections: 1, mails: 1 });
+  },
+);
 
 it("sends nothing for a late job of a draft that moved to another account", async () => {
   const mail = await sender("moved");

@@ -24,7 +24,7 @@ const env = testEnv as unknown as Env & SyncEnv;
 export const SIGNING_SECRET = { get: async () => "a-test-secret-of-at-least-32-characters" };
 
 interface Delivery {
-  /** The Worker that takes the fanout queue or the dead letters. */
+  /** The Worker that takes the sends, the fanout queue or the dead letters. */
   readonly takenBy?: TickedBy;
   /** Bindings of that Worker to replace. */
   readonly bindings?: Partial<JobsEnv>;
@@ -33,7 +33,7 @@ interface Delivery {
 /**
  * A signed-in person whose queued jobs are kept here until a test runs them. `fanoutIn` is the
  * Worker that takes the fanout queue. The jobs Worker takes the calendar queue and the dead letters,
- * and the sync Worker the jobs for the mail server.
+ * the sync Worker the jobs for the mail server, and the app Worker the sends, as on production.
  */
 export const personWith = async (tenantId: string, fanoutIn: TickedBy = "AppWorker") => {
   // A stopped object breaks its stub, so each call takes a new one.
@@ -73,6 +73,7 @@ export const personWith = async (tenantId: string, fanoutIn: TickedBy = "AppWork
     const own: JobsEnv = {
       ...env,
       ...(queues as unknown as Pick<JobsEnv, keyof typeof queues>),
+      MASTER_KEY: { get: async () => String(env.MASTER_KEY) } as SecretsStoreSecret,
       SELF: {
         fetch: async (url: string, init: RequestInit) =>
           jobsWorker.fetch(new Request(url, init), own, createExecutionContext()),
@@ -148,7 +149,10 @@ export const personWith = async (tenantId: string, fanoutIn: TickedBy = "AppWork
       job: QueueEnvelope,
       attempts = 1,
       queue: string = FAMILY_OF[job.event.type],
-      { takenBy = queue === "fanout" ? fanoutIn : "JobsWorker", bindings }: Delivery = {},
+      {
+        takenBy = queue === "smtp" ? "AppWorker" : queue === "fanout" ? fanoutIn : "JobsWorker",
+        bindings,
+      }: Delivery = {},
     ): Promise<"Acked" | "Retried"> => {
       const batch = createMessageBatch(`test-${queue}`, [
         { id: `${tenantId}-${queue}`, timestamp: new Date(), attempts, body: job },
@@ -161,7 +165,7 @@ export const personWith = async (tenantId: string, fanoutIn: TickedBy = "AppWork
       const ctx = createExecutionContext();
       const role = roleOfQueue(batch.queue);
       const isMailJob = role.kind === "consumed" && isJobFamily(role.family);
-      await (["calendar", "fanout", "dlq"].includes(queue) && takenBy === "JobsWorker"
+      await (["smtp", "calendar", "fanout", "dlq"].includes(queue) && takenBy === "JobsWorker"
         ? jobsWorker.queue(batch, jobsEnvWith(bindings), ctx)
         : (isMailJob ? syncWorker : worker).queue(batch, {
             ...env,

@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createServer as createControl } from "node:http";
 import { type AddressInfo, createServer, type Server } from "node:net";
+import type { ProvidedContext } from "vitest";
 import type { TestProject } from "vitest/node";
 
 interface MailServer {
@@ -8,10 +9,19 @@ interface MailServer {
   readonly control: string;
 }
 
+// One for each test file, because files run side by side and share no count.
+const MAIL_SERVERS = [
+  "sendOnce",
+  "brokenSend",
+  "overtakenSend",
+  "refusedSend",
+  "mailRestore",
+  "forwardFiles",
+] as const;
+
 declare module "vitest" {
   interface ProvidedContext {
-    // One for each test file, because files run side by side and share no count.
-    mailServers: Record<"sendOnce" | "mailRestore" | "forwardFiles", MailServer>;
+    mailServers: Record<(typeof MAIL_SERVERS)[number], MailServer>;
     imapPort: number;
   }
 }
@@ -111,15 +121,16 @@ const imapServer = createServer((socket) => {
 });
 
 export default async ({ provide }: TestProject): Promise<() => void> => {
-  const { close: closeSendOnce, ...sendOnce } = await startMailServer();
-  const { close: closeMailRestore, ...mailRestore } = await startMailServer();
-  const { close: closeForwardFiles, ...forwardFiles } = await startMailServer();
-  provide("mailServers", { sendOnce, mailRestore, forwardFiles });
+  const started = await Promise.all(
+    MAIL_SERVERS.map(async (name) => [name, await startMailServer()] as const),
+  );
+  const mailServers = Object.fromEntries(
+    started.map(([name, { smtpPort, control }]) => [name, { smtpPort, control }]),
+  );
+  provide("mailServers", mailServers as ProvidedContext["mailServers"]);
   provide("imapPort", await portOf(imapServer));
   return () => {
-    closeSendOnce();
-    closeMailRestore();
-    closeForwardFiles();
+    for (const [, { close }] of started) close();
     imapServer.close();
   };
 };
