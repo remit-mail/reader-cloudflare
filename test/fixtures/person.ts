@@ -25,8 +25,8 @@ export const SIGNING_SECRET = { get: async () => "a-test-secret-of-at-least-32-c
 
 /**
  * A signed-in person whose queued jobs are kept here until a test runs them. `fanoutIn` is the
- * Worker that takes the fanout queue. The jobs Worker takes the calendar queue, and the sync Worker
- * the jobs for the mail server.
+ * Worker that takes the fanout queue and the dead letters, unless a delivery says another. The jobs
+ * Worker takes the calendar queue, and the sync Worker the jobs for the mail server.
  */
 export const personWith = async (
   tenantId: string,
@@ -139,6 +139,7 @@ export const personWith = async (
       job: QueueEnvelope,
       attempts = 1,
       queue: string = FAMILY_OF[job.event.type],
+      takenBy = fanoutIn,
     ): Promise<"Acked" | "Retried"> => {
       const batch = createMessageBatch(`test-${queue}`, [
         { id: `${tenantId}-${queue}-${attempts}`, timestamp: new Date(), attempts, body: job },
@@ -151,7 +152,9 @@ export const personWith = async (
       const ctx = createExecutionContext();
       const role = roleOfQueue(batch.queue);
       const isMailJob = role.kind === "consumed" && isJobFamily(role.family);
-      await (queue === "calendar" || (queue === "fanout" && fanoutIn === "JobsWorker")
+      const inJobs =
+        queue === "calendar" || (!isMailJob && queue !== "smtp" && takenBy === "JobsWorker");
+      await (inJobs
         ? jobsWorker.queue(batch, jobsEnv, ctx)
         : (isMailJob ? syncWorker : worker).queue(batch, { ...env, ...queues } as typeof env));
       retries.push(...retry.mock.calls);

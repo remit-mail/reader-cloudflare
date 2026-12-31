@@ -1,7 +1,7 @@
 import { d1Queries, withD1Meter } from "../db/client";
 import { errorKindOf, messageOf } from "../error-kind";
 import { type ConsumeReport, type MailCost, withLogContext } from "../log";
-import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
+import type { LoggedFamily, QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { metered } from "./pool";
 
 export class UnservedEventError extends Error {
@@ -21,7 +21,7 @@ const accountOf = (event: ReaderEvent): Record<string, string> =>
 
 // `mail` is read once the job has settled, so the job can count its calls into it.
 export const reportedJob = (
-  family: QueueFamily,
+  family: LoggedFamily,
   { tenantId, correlationId, event }: QueueEnvelope<ReaderEvent>,
   attempt: number,
   mail: Readonly<MailCost>,

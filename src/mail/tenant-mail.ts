@@ -7,16 +7,10 @@ import type { RemitClient } from "@remit/backend/client";
 import { createRemitClient } from "@remit/backend/create-remit-client";
 import { withPartition } from "@remit/backend/partition";
 import type { AccessLine, UserIdentity } from "@remit/backend/serve";
-import {
-  APPENDED_UID_BY_SERVER,
-  isSentCopyFiled,
-  type SpamPipeline,
-  spamPipelineFromEnv,
-} from "@remit/data-ports";
+import { type SpamPipeline, spamPipelineFromEnv } from "@remit/data-ports";
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import { OutboxMessageStatus } from "@remit/domain-enums";
 import { composeSqliteRepositories, type SqliteStores, syncStore } from "@remit/drizzle-service";
-import { createConnectionPool, readSentMessage } from "@remit/imap-worker/process";
+import { createConnectionPool } from "@remit/imap-worker/process";
 import type { SchedulerTickResult } from "@remit/imap-worker/scheduler-tick";
 import { logger } from "@remit/logger";
 import {
@@ -62,6 +56,7 @@ import type { MailPoints } from "../operator-settings-contract";
 import type { ReportedPerson } from "../public-api";
 import type { QueueEnvelope, QueueFamily, ReaderEvent } from "../queue/routing";
 import { purgeContext } from "./account-purge";
+import { showUnfiled } from "./dead-filing";
 import { runFanoutJob } from "./fanout-jobs";
 import { connectImap, loadWorkersTransport, type WorkersTransport } from "./imap-connect";
 import { type MailAnswer, type MailCaller, type MailUnit, runMailUnits } from "./mail-sql";
@@ -83,9 +78,6 @@ import {
 } from "./restore";
 import { schedulerTick } from "./scheduler-tick";
 import { ringSearchBell, setSearchBell } from "./search-fill";
-
-const NEVER_FILED =
-  "This message was sent, but remit couldn't store a copy in Sent. You don't need to send it again.";
 
 interface Composed {
   readonly tenantId: string;
@@ -366,11 +358,7 @@ export class TenantMail extends DurableObject<Env> {
     });
   }
 
-  /**
-   * Shows a mail that went out when the queue gave up on its copy for Sent. It is at
-   * `sent` until then, which the app shows nowhere. When the mail server files that copy
-   * itself, only the search for it was given up, so nothing is missing.
-   */
+  /** The way back of `settleDeadFiling` in src/mail-port, which the jobs Worker runs. */
   async settleDeadFiling(
     tenantId: string,
     event: AppendSentMessageEvent,
@@ -378,15 +366,7 @@ export class TenantMail extends DurableObject<Env> {
   ): Promise<void> {
     return withLogContext({ correlationId, tenantId }, async () => {
       await this.compose(tenantId);
-      const { outboxMessage } = this.mail;
-      const accountConfigId = deriveAccountConfigId(tenantId);
-      const sent = await readSentMessage(outboxMessage, accountConfigId, event);
-      if (sent === null || isSentCopyFiled(sent)) return;
-      if (sent.appendedUid === APPENDED_UID_BY_SERVER) return;
-      await outboxMessage.updateIfUnchanged(accountConfigId, sent, {
-        status: OutboxMessageStatus.unfiled,
-        lastError: NEVER_FILED,
-      });
+      return showUnfiled(this.mail.outboxMessage, tenantId, event);
     });
   }
 

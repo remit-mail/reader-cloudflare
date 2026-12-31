@@ -2,6 +2,7 @@ import { CALENDAR_SECOND_DELIVERY_SECONDS } from "../api/host-limits";
 import type { JobsEnv } from "../env";
 import { installRemitLogger } from "../log";
 import { consumeBatch, refuseQueue } from "../queue/consume";
+import { consumeDeadLetters } from "../queue/dead-letter";
 import { roleOfQueue } from "../queue/routing";
 import { tickEveryTenant } from "../scheduler";
 import { handOver, handOverTick } from "./hand-over";
@@ -34,6 +35,11 @@ export default {
 
   async queue(batch: MessageBatch<unknown>, env: JobsEnv, ctx: ExecutionContext): Promise<void> {
     const role = roleOfQueue(batch.queue);
+    if (role.kind === "deadLetter") {
+      return consumeDeadLetters(batch, (letter) =>
+        handOver(env, { kind: "DeadLetter", ...letter }),
+      );
+    }
     if (role.kind !== "consumed" || !isJobsFamily(role.family)) return refuseQueue(batch);
     const { family } = role;
     const consume = () =>

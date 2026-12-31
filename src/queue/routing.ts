@@ -101,6 +101,9 @@ export const retryOptionsOf = (
 
 export const DEAD_LETTER_SUFFIX = "dlq";
 
+/** What the log calls the queue of a job. */
+export type LoggedFamily = QueueFamily | typeof DEAD_LETTER_SUFFIX;
+
 export const queueFamilyOf = (queue: string): string => queue.slice(queue.lastIndexOf("-") + 1);
 
 const isQueueFamily = (suffix: string): suffix is QueueFamily => Object.hasOwn(MAX_RETRIES, suffix);
