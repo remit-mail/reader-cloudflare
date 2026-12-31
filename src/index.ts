@@ -474,6 +474,7 @@ export default {
     return refuseQueue(batch);
   },
 
+  // The way back of the tick in the jobs Worker. No timer calls it since wrangler.jsonc has none.
   scheduled(controller: ScheduledController, env: Env): Promise<void> {
     return tickEveryTenant(
       env,
