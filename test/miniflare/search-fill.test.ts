@@ -281,7 +281,15 @@ it.each(WORKERS)(
     });
     const move = await askMove();
 
-    expect(await deliver(move)).toBe("Acked");
+    let running = true;
+    const delivered = deliver(move).finally(() => {
+      running = false;
+    });
+    const seen = new Set<unknown>();
+    while (running) seen.add(await inObject((_, { storage }) => place(storage).indexed));
+    expect(await delivered).toBe("Acked");
+    // Requests get in between two pages, not only before the run and after it.
+    expect(seen.size).toBeGreaterThan(2);
     expect(jobs.splice(0)).toEqual([move]);
     expect(await inObject((_, { storage }) => place(storage))).toMatchObject({
       state: "Filling",

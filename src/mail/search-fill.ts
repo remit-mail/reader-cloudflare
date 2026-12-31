@@ -1,7 +1,6 @@
 import { deriveAccountConfigId } from "@remit/data-ports/id";
-import type { SqliteStore } from "@remit/drizzle-service";
-import { and, eq, type SQL, sql } from "drizzle-orm";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { SearchIndex, type SqliteStore } from "@remit/drizzle-service";
+import { and, eq, sql } from "drizzle-orm";
 import { refuseQuota } from "../error-kind";
 import { log, withLogContext } from "../log";
 import { envelopeOf, type QueueEnvelope } from "../queue/routing";
@@ -59,60 +58,20 @@ export const ringSearchBell = async (
   });
 };
 
-const words = (ids: readonly string[]): string =>
-  ids.map((id) => `"${id.replaceAll('"', '""')}"`).join(" OR ");
-
-// Drizzle can't make an FTS5 table, so a migration of its own does.
-const entryTable = sqliteTable("thread_message_fts", {
-  rowid: integer("rowid"),
-  threadMessageId: text("thread_message_id"),
-  accountConfigId: text("account_config_id"),
-  mailboxId: text("mailbox_id"),
-  sentDate: integer("sent_date"),
-  listId: text("list_id"),
-  subject: text("subject"),
-  sender: text("sender"),
-  body: text("body"),
-});
-
-const entriesOf = (threadMessageIds: readonly string[]): SQL => sql`rowid IN (
-  SELECT rowid FROM thread_message_fts
-  WHERE thread_message_fts MATCH ${`thread_message_id : (${words(threadMessageIds)})`}
-    AND thread_message_id IN ${threadMessageIds}
-)`;
-
-// The entry that reader's `SearchIndex` writes, read and written in one statement. Reader reads the
-// mail in one call and writes its entry in the next. From outside the object a move or a new text
-// can come between those two, and the entry would lose it.
-//
-// A rowid is the second the mail was sent in, and then a number that counts on within that second.
-const entryOf = (threadMessageId: string): SQL => sql`
-  SELECT
-    first + coalesce(
-      (SELECT max(rowid) + 1 - first FROM thread_message_fts WHERE rowid >= first AND rowid < first + 1048576),
-      0
-    ) % 1048576,
-    thread_message_id, account_config_id, mailbox_id, sent_date, coalesce(list_id, ''),
-    coalesce(subject, ''), coalesce(from_name, '') || ' ' || coalesce(from_email, ''), coalesce(text, '')
-  FROM (
-    SELECT thread_message.*, message_search_text.text,
-      min(max(sent_date / 1000, 0), 8589934591) * 1048576 AS first
-    FROM thread_message LEFT JOIN message_search_text USING (message_id)
-    WHERE thread_message_id = ${threadMessageId}
-  )`;
-
 /**
  * Fills the search index from where it stopped, newest mail first, for at most one run. It answers
  * whether the index is full.
  *
- * The entries of a page and its place commit together. Two runs can work side by side: writing an
- * entry again changes nothing, and only the run that is at the saved place moves it on.
+ * The place is saved after the entries of its page, so a run that is cut off writes that page again,
+ * which changes nothing. Two runs can work side by side: only the one at the saved place moves it on.
  */
 export const fillSearchIndex = async (
-  { db, batch }: MailStore,
+  mail: MailStore,
   threadMessage: Pick<TenantRepositories["threadMessage"], "listByDate">,
   accountConfigId: string,
 ): Promise<boolean> => {
+  const { db } = mail;
+  const index = new SearchIndex(db, mail);
   const readPlace = () => db.select().from(searchFillTable);
   let [place] = await readPlace();
   // Reads the whole old index from disk, too long for a migration.
@@ -125,26 +84,23 @@ export const fillSearchIndex = async (
       limit: MAILS_PER_PAGE,
       ...(position !== null && { continuationToken: position }),
     });
-    const ids = items.map(({ threadMessageId }) => threadMessageId);
-    const saved = db
+    await index.sync(items.map(({ threadMessageId }) => threadMessageId));
+    await db
       .update(searchFillTable)
       .set({
         state: continuationToken === undefined ? "Filled" : "Filling",
         position: continuationToken ?? null,
-        indexed: sql`${searchFillTable.indexed} + ${ids.length}`,
+        indexed: sql`${searchFillTable.indexed} + ${items.length}`,
       })
       .where(
         and(eq(searchFillTable.state, "Filling"), sql`${searchFillTable.position} IS ${position}`),
       );
-    await batch([
-      ...(ids.length > 0 ? [db.delete(entryTable).where(entriesOf(ids))] : []),
-      ...ids.map((id) => db.insert(entryTable).select(entryOf(id))),
-      saved,
-    ]);
     [place] = await readPlace();
     if (place?.state === "Filled") {
       log.info("search index filled", { event: "search.fill", indexed: place.indexed });
     }
+    // In the mail object nothing else lets a request in before the run ends.
+    await scheduler.wait(0);
   }
   if (place === undefined) throw new Error("the search index has no place to fill from");
   return place.state === "Filled";
