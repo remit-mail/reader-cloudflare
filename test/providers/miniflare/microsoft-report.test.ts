@@ -7,7 +7,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiConfig } from "../../../src/api/config";
 import { calendarReportPath, oauthCallbackPath } from "../../../src/api/paths";
 import type { Env } from "../../../src/env";
+import type { CalendarJobEvent, QueueEnvelope } from "../../../src/queue/routing";
 import { ORIGIN, personAt, workerWith } from "../../fixtures/sign-in";
+import { accountIn } from "../../fixtures/tenant-mail";
 
 const env = testEnv as unknown as Env;
 
@@ -34,9 +36,6 @@ const report = async (...signedTexts: string[]) =>
   (await call("", JSON.stringify({ value: signedTexts.map((clientState) => ({ clientState })) })))
     .status;
 
-const signedFor = ({ accountConfigId }: { accountConfigId: string }) =>
-  signReport({ accountConfigId, id: "account" }, CLIENT);
-
 it("gives Microsoft's check of the address its own text back, never as a page", async () => {
   const answer = await call(`?validationToken=${encodeURIComponent("<b>checked</b>")}`, "");
 
@@ -46,26 +45,91 @@ it("gives Microsoft's check of the address its own text back, never as a page", 
   expect(answer.headers.get("x-content-type-options")).toBe("nosniff");
 });
 
-/** The first request makes the row that a report finds a person by. */
-const enrolled = async (email: string) => {
-  const person = await personAt(email);
-  expect((await person.api("GET", "/config")).status).toBe(200);
-  return person;
+/** The jobs that the reports start, as the person whose object started one and what it reads. */
+let started: string[][] = [];
+/** The person whose object can't start a job. */
+let failing: string | undefined;
+beforeEach(() => {
+  started = [];
+  failing = undefined;
+});
+
+const CALENDAR_JOBS = {
+  create: async ({ id, params }: { id: string; params: QueueEnvelope<CalendarJobEvent> }) => {
+    if (params.tenantId === failing) throw new Error("no job starts");
+    started.push([params.tenantId, params.event.accountId]);
+    return { id };
+  },
 };
 
-it("hands the reports about one person to their object, and drops those about several", async () => {
-  const one = await enrolled("one-report@remit.test");
-  const other = await enrolled("other-report@remit.test");
+/** Someone with a calendar at Microsoft, and the text that Microsoft sends along about it. */
+const connected = async (email: string) => {
+  const person = await personAt(email);
+  const { accountConfigId, tenantId } = person;
+  // The first request makes the row that a report finds a person by.
+  expect((await person.api("GET", "/config")).status).toBe(200);
+  const accountId = await person.inObject(async (stores) => {
+    Object.assign((stores as unknown as { env: object }).env, { CALENDAR_JOBS });
+    return accountIn(stores.mail, accountConfigId);
+  });
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE account SET provider = 'microsoft', synced_services = '["Calendar"]',
+        oauth_refresh_token_hash = 'token' WHERE account_id = ?`,
+    ).bind(accountId),
+    env.DB.prepare(
+      `INSERT INTO calendar (calendar_id, account_config_id, account_id, source, url_segment,
+        display_name, subscription_enabled, created_at, updated_at)
+        VALUES (?1, ?2, ?3, 'Connected', ?1, 'Work', 1, 1, 1)`,
+    ).bind(crypto.randomUUID(), accountConfigId, accountId),
+  ]);
+  return {
+    tenantId,
+    read: [tenantId, accountId],
+    signed: signReport({ accountConfigId, id: accountId }, CLIENT),
+  };
+};
+
+const NOBODY = signReport({ accountConfigId: "nobody", id: "account" }, CLIENT);
+
+it("reads the calendars of each person in a call once, each in their own object", async () => {
+  const one = await connected("one-report@remit.test");
+  const other = await connected("other-report@remit.test");
+
+  expect(await report(one.signed, other.signed, one.signed)).toBe(204);
+
+  expect(started.sort()).toEqual([one.read, other.read].sort());
+});
+
+it("reads what is signed and leaves out an unsigned text and an unknown person", async () => {
+  const person = await connected("beside-report@remit.test");
+
+  expect(await report("not signed", NOBODY, person.signed)).toBe(204);
+
+  expect(started).toEqual([person.read]);
+});
+
+it("opens nobody's object for a call without a signed text or about an unknown person", async () => {
   const opened = vi.spyOn(env.TENANT_MAIL, "get");
 
   expect(await report("not signed", "")).toBe(401);
   expect((await call("", "no JSON")).status).toBe(401);
-  expect(await report(signedFor(one), signedFor(other))).toBe(204);
-  expect(opened).not.toHaveBeenCalled();
+  expect(await report(NOBODY)).toBe(204);
 
-  // The object reads the body once more: without it, it would answer 401.
-  expect(await report(signedFor(one), signedFor(one), "not signed")).toBe(204);
-  expect(opened).toHaveBeenCalledOnce();
+  expect(opened).not.toHaveBeenCalled();
+});
+
+it("answers 500 when one person's object fails, so that Microsoft sends the call again", async () => {
+  const one = await connected("fails-report@remit.test");
+  const other = await connected("works-report@remit.test");
+  failing = one.tenantId;
+
+  expect(await report(one.signed, other.signed)).toBe(500);
+  await vi.waitFor(() => expect(started).toEqual([other.read]));
+
+  failing = undefined;
+  expect(await report(one.signed, other.signed)).toBe(204);
+  expect(started).toContainEqual(one.read);
 });
 
 it("refuses a report that is too large to be one", async () => {
