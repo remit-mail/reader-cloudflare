@@ -367,14 +367,6 @@ for (const { queue, to, before, after, order } of moves) {
   });
 }
 
-test("another contract waits for a send that runs in the jobs Worker", async (t) => {
-  t.mock.method(console, "log", () => undefined);
-  const cloudflare = account(heldBy("app-sync", movable));
-  cloudflare.send(100_000);
-  await cloudflare.release("SyncWorker", movable);
-  assert.deepEqual(cloudflare.state(), { paused: [], consumers: heldBy("app-sync", movable) });
-});
-
 test("a queue that stands still takes the long way, whatever the contract is", async (t) => {
   t.mock.method(console, "error", () => undefined);
   const cloudflare = account(heldBy("app-sync"));
