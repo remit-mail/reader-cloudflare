@@ -110,7 +110,7 @@ const entryOf = (threadMessageId: string): SQL => sql`
  */
 export const fillSearchIndex = async (
   { db, batch }: MailStore,
-  threadMessage: TenantRepositories["threadMessage"],
+  threadMessage: Pick<TenantRepositories["threadMessage"], "listByDate">,
   accountConfigId: string,
 ): Promise<boolean> => {
   const readPlace = () => db.select().from(searchFillTable);
