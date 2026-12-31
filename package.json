@@ -112,7 +112,7 @@
   },
   "overrides": {
     "@remit/ui": {
-      "tldts": "^7.4.19"
+      "tldts": "^7.6.10"
     },
     "follow-redirects": "1.16.2"
   }
