@@ -20,7 +20,7 @@ const addCalendar = (id: string, values: Record<string, string>) => {
     .run();
 };
 
-it("gives a connected calendar that is stored without an address its own", async () => {
+it("stores a connected calendar with the address it comes with, also an empty one", async () => {
   const connected = { source: "Connected", remote_calendar_id: "Group@Example.test" };
   await addCalendar("without", connected);
   await addCalendar("with", { ...connected, remote_address: "other@example.test" });
@@ -32,6 +32,6 @@ it("gives a connected calendar that is stored without an address its own", async
   expect(results).toEqual([
     { calendar_id: "own", remote_address: "" },
     { calendar_id: "with", remote_address: "other@example.test" },
-    { calendar_id: "without", remote_address: "group@example.test" },
+    { calendar_id: "without", remote_address: "" },
   ]);
 });
