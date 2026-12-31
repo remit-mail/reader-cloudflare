@@ -10,6 +10,7 @@ import { CLOUDFLARE_SQLITE_LIMITS } from "../../src/api/host-limits";
 import { migrateDurableObject } from "../../src/db/durable-migrate";
 import type { Env, JobsEnv } from "../../src/env";
 import { runJob } from "../../src/jobs/run";
+import { ringSearchBell, setSearchBell } from "../../src/mail/search-fill";
 import type { MailSqlStub } from "../../src/mail-port/mail-call";
 import { envelopeOf, type QueueEnvelope } from "../../src/queue/routing";
 import { addMadeUpMails } from "../fixtures/made-up-mails";
@@ -19,6 +20,9 @@ import { accountIn } from "../fixtures/tenant-mail";
 const env = testEnv as unknown as Env;
 
 const MAILS = 130;
+
+// One on each page of a fill, the one in the middle with a text.
+const CHANGED = ["row-1", "row-60", "row-129"];
 
 const WORKERS = ["AppWorker", "JobsWorker"] as const;
 
@@ -171,45 +175,64 @@ it("ends complete after a cut at any of its calls, before the call arrives and a
   }
 }, 60_000);
 
-it("keeps the move and the text that come between any two of its calls, beside a second run", async () => {
+it("keeps a move and a new text that come between any two of its calls", async () => {
   const { accountConfigId, entries, entriesOfReader, fill, inStorage, stub } =
     mailObject("changes-meanwhile");
   await inStorage((storage) => {
     emptyIndex(storage);
     addMails(storage, accountConfigId, MAILS);
   });
-  // The way reader changes a mail: the row first, and then its entry.
-  const change = () =>
+  // The way reader changes a mail: the rows first, and then its entry.
+  const change = (moment: number) =>
     runInDurableObject(stub(), async (object, { storage }) => {
-      storage.sql.exec("UPDATE message_search_text SET text = text || ' more'");
       const { threadMessage } = (
         object as unknown as {
           mail: { threadMessage: { update(...change: unknown[]): Promise<unknown> } };
         }
       ).mail;
-      for (const id of ["row-1", "row-60", "row-129"]) {
-        const mailboxId = `folder-${crypto.randomUUID()}`;
-        await threadMessage.update(accountConfigId, id, { mailboxId });
+      for (const id of CHANGED) {
+        storage.sql.exec(
+          `INSERT INTO message_search_text (message_id, text, created_at, updated_at)
+          SELECT message_id, ?1, 0, 0 FROM thread_message WHERE thread_message_id = ?2
+          ON CONFLICT DO UPDATE SET text = ?1`,
+          `text ${moment}`,
+          id,
+        );
+        await threadMessage.update(accountConfigId, id, { mailboxId: `folder-${moment}` });
       }
     });
-  const both = [1, 2].map(() =>
-    fill(async (call) => {
-      await change();
-      const answer = await (call() as Promise<unknown>);
-      await change();
-      return answer;
-    }),
-  );
-  expect(await Promise.all(both)).toMatchObject([{ outcome: "Acked" }, { outcome: "Acked" }]);
+  const { mailCalls } = await fill();
 
-  const folders = ({ mailbox_id, thread_message_id }: Record<string, unknown>) => [
-    thread_message_id,
-    mailbox_id,
-  ];
-  expect(await entries()).toHaveLength(MAILS);
-  expect((await entries()).map(folders)).toEqual((await entriesOfReader()).map(folders));
-  expect(await inStorage(place)).toMatchObject({ state: "Filled", indexed: MAILS });
+  // One change for each fill, because a later one would repair what it lost.
+  for (let moment = 1; moment <= mailCalls; moment += 1) {
+    await inStorage(emptyIndex);
+    let calls = 0;
+    const filled = await fill(async (call) => {
+      calls += 1;
+      if (calls === moment) await change(moment);
+      return call();
+    });
+    expect(filled).toMatchObject({ outcome: "Acked" });
+    expect(await entries()).toHaveLength(MAILS);
+    expect(await entries()).toEqual(await entriesOfReader());
+  }
 }, 60_000);
+
+it("ends complete when two runs fill the index side by side", async () => {
+  const { accountConfigId, entries, entriesOfReader, fill, inStorage } = mailObject("two-runs");
+  await inStorage((storage) => {
+    emptyIndex(storage);
+    addMails(storage, accountConfigId, MAILS);
+  });
+
+  expect(await Promise.all([fill(), fill()])).toMatchObject([
+    { outcome: "Acked" },
+    { outcome: "Acked" },
+  ]);
+
+  expect(await entries()).toEqual(await entriesOfReader());
+  expect(await inStorage(place)).toEqual({ state: "Filled", position: null, indexed: MAILS });
+});
 
 const personWithOldMail = async (tenantId: string, worker: (typeof WORKERS)[number]) => {
   const person = await personWith(tenantId, worker);
@@ -302,51 +325,55 @@ it("does a bulk move on its next try when the first was cut off in the fill", as
   expect(await moved()).toBe(3);
 });
 
-it("rings the bell at each start until the index is full, and hands over what the release before kept", async () => {
+it("rings the bell until the index is full, and hands over what the release before kept", async () => {
   const { accountConfigId, fill, inStorage, stub } = mailObject("bell");
-  const rung: QueueEnvelope[][] = [];
-  let isDown = true;
-  /** Starts the object again and lets its alarm run. */
-  const start = async () => {
-    await evictDurableObject(stub());
-    await runInDurableObject(stub(), async (object, { storage }) => {
-      Object.assign((object as unknown as { env: object }).env, {
-        FANOUT_QUEUE: {
-          sendBatch: async (batch: { body: QueueEnvelope }[]) => {
-            if (isDown) throw new Error("the queue is down");
-            rung.push(batch.map(({ body }) => body));
-          },
-        },
-      });
-      if ((await storage.getAlarm()) === null) return;
-      await storage.deleteAlarm();
-      await object.alarm();
-    });
-  };
   const kept = envelopeOf(
     { tenantId: "bell", correlationId: "kept" },
     { type: "OrganizeJob", accountConfigId, organizeJobId: "kept" },
   );
-  await inStorage((storage) => {
-    emptyIndex(storage);
-    storage.kv.put("searchFill", { layout: "date-ordered", state: "Filled" });
-    storage.kv.put("searchFillWaitingJobs", [kept]);
-  });
   const bell = expect.objectContaining({
     tenantId: "bell",
     event: expect.objectContaining({ type: "SearchFill", accountConfigId }),
   });
+  const leaveAsBefore = ({ kv }: DurableObjectStorage) => {
+    kv.put("searchFill", { layout: "date-ordered", state: "Filled" });
+    kv.put("searchFillWaitingJobs", [kept]);
+  };
+  const left = () => inStorage(({ kv }) => [kv.get("searchFill"), kv.get("searchFillWaitingJobs")]);
+  /** Whether a start sets the alarm. The object's own alarm stays out of it. */
+  const isSet = () =>
+    inStorage(async ({ kv, sql }) => {
+      const setAlarm = vi.fn();
+      const storage = { kv, sql, getAlarm: async () => null, setAlarm };
+      await setSearchBell(storage as unknown as DurableObjectStorage);
+      return setAlarm.mock.calls.length === 1;
+    });
+  const ring = (sendBatch: (batch: { body: QueueEnvelope }[]) => Promise<void>) =>
+    runInDurableObject(stub(), (_, state) =>
+      ringSearchBell(state, { sendBatch } as unknown as Queue<QueueEnvelope>),
+    );
+  // The object itself, from its start to its alarm. No other alarm comes after it.
+  await inStorage(leaveAsBefore);
+  await evictDurableObject(stub());
+  await vi.waitFor(async () => expect(await left()).toEqual([undefined, undefined]));
+  await inStorage((storage) => {
+    emptyIndex(storage);
+    leaveAsBefore(storage);
+  });
 
-  await expect(start()).rejects.toThrow("the queue is down");
-  isDown = false;
-  await start();
-  await start();
-  expect(rung).toEqual([[bell, kept], [bell]]);
-  expect(await inStorage(({ kv }) => kv.get("searchFill"))).toBeUndefined();
+  expect(await isSet()).toBe(true);
+  const refused = ring(async () => {
+    throw new Error("the queue is down");
+  });
+  await expect(refused).rejects.toThrow("the queue is down");
+  expect(await left()).toEqual([undefined, [kept]]);
+
+  const rung: QueueEnvelope[] = [];
+  await ring(async (batch) => void rung.push(...batch.map(({ body }) => body)));
+  expect(rung).toEqual([bell, kept]);
+  expect(await left()).toEqual([undefined, undefined]);
+  expect(await isSet()).toBe(true);
 
   expect(await fill()).toMatchObject({ outcome: "Acked" });
-  await vi.waitFor(async () => {
-    await start();
-    expect(rung).toHaveLength(2);
-  });
+  expect(await isSet()).toBe(false);
 });

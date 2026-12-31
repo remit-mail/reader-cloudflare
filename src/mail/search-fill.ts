@@ -1,6 +1,7 @@
 import { deriveAccountConfigId } from "@remit/data-ports/id";
 import type { SqliteStore } from "@remit/drizzle-service";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { refuseQuota } from "../error-kind";
 import { log, withLogContext } from "../log";
 import { envelopeOf, type QueueEnvelope } from "../queue/routing";
@@ -61,22 +62,31 @@ export const ringSearchBell = async (
 const words = (ids: readonly string[]): string =>
   ids.map((id) => `"${id.replaceAll('"', '""')}"`).join(" OR ");
 
-const dropEntries = (threadMessageIds: readonly string[]): SQL => sql`
-  DELETE FROM thread_message_fts WHERE rowid IN (
-    SELECT rowid FROM thread_message_fts
-    WHERE thread_message_fts MATCH ${`thread_message_id : (${words(threadMessageIds)})`}
-      AND thread_message_id IN ${threadMessageIds}
-  )`;
+// Drizzle can't make an FTS5 table, so a migration of its own does.
+const entryTable = sqliteTable("thread_message_fts", {
+  rowid: integer("rowid"),
+  threadMessageId: text("thread_message_id"),
+  accountConfigId: text("account_config_id"),
+  mailboxId: text("mailbox_id"),
+  sentDate: integer("sent_date"),
+  listId: text("list_id"),
+  subject: text("subject"),
+  sender: text("sender"),
+  body: text("body"),
+});
+
+const entriesOf = (threadMessageIds: readonly string[]): SQL => sql`rowid IN (
+  SELECT rowid FROM thread_message_fts
+  WHERE thread_message_fts MATCH ${`thread_message_id : (${words(threadMessageIds)})`}
+    AND thread_message_id IN ${threadMessageIds}
+)`;
 
 // The entry that reader's `SearchIndex` writes, read and written in one statement. Reader reads the
 // mail in one call and writes its entry in the next. From outside the object a move or a new text
 // can come between those two, and the entry would lose it.
 //
 // A rowid is the second the mail was sent in, and then a number that counts on within that second.
-const writeEntry = (threadMessageId: string): SQL => sql`
-  INSERT INTO thread_message_fts (
-    rowid, thread_message_id, account_config_id, mailbox_id, sent_date, list_id, subject, sender, body
-  )
+const entryOf = (threadMessageId: string): SQL => sql`
   SELECT
     first + coalesce(
       (SELECT max(rowid) + 1 - first FROM thread_message_fts WHERE rowid >= first AND rowid < first + 1048576),
@@ -127,8 +137,8 @@ export const fillSearchIndex = async (
         and(eq(searchFillTable.state, "Filling"), sql`${searchFillTable.position} IS ${position}`),
       );
     await batch([
-      ...(ids.length > 0 ? [db.run(dropEntries(ids))] : []),
-      ...ids.map((id) => db.run(writeEntry(id))),
+      ...(ids.length > 0 ? [db.delete(entryTable).where(entriesOf(ids))] : []),
+      ...ids.map((id) => db.insert(entryTable).select(entryOf(id))),
       saved,
     ]);
     [place] = await readPlace();
