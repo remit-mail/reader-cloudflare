@@ -215,6 +215,9 @@ const devIdentity = async (request: Request, email: string): Promise<IdentityRes
 
 type ClaimsResult = { readonly ok: true; readonly claims: AccessClaims } | Denied;
 
+// The app takes a 401 for signed out and removes the saved mail. Access stops everybody who isn't
+// signed in before they get here, so what only a fault of ours or of Access explains throws: a key
+// that we don't find, or a signed token that isn't for this application.
 const verifiedClaims = async (request: Request, env: AccessEnv): Promise<ClaimsResult> => {
   const token = readToken(request);
   if (token === undefined) return denied("missing Access token");
@@ -233,7 +236,7 @@ const verifiedClaims = async (request: Request, env: AccessEnv): Promise<ClaimsR
   const signature = base64UrlDecode(encodedSignature);
   if (signature === undefined) return denied("malformed Access token");
   const key = await findKey(env.ACCESS_TEAM_DOMAIN, header.kid);
-  if (key === undefined) return denied("unknown Access signing key");
+  if (key === undefined) throw new Error("unknown Access signing key");
   const valid = await crypto.subtle.verify(
     "RSASSA-PKCS1-v1_5",
     key,
@@ -242,14 +245,14 @@ const verifiedClaims = async (request: Request, env: AccessEnv): Promise<ClaimsR
   );
   if (!valid) return denied("invalid Access token signature");
   const claims = parseJson(base64UrlDecode(encodedClaims));
-  if (!isAccessClaims(claims)) return denied("malformed Access token claims");
-  if (claims.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) return denied("wrong Access issuer");
+  if (!isAccessClaims(claims)) throw new Error("malformed Access token claims");
+  if (claims.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) throw new Error("wrong Access issuer");
   const audiences = typeof claims.aud === "string" ? [claims.aud] : claims.aud;
-  if (!audiences.includes(env.ACCESS_AUD)) return denied("wrong Access audience");
+  if (!audiences.includes(env.ACCESS_AUD)) throw new Error("wrong Access audience");
   const now = Date.now() / 1000;
   if (claims.exp + CLOCK_SKEW_S < now) return denied("expired Access token");
   if (claims.nbf !== undefined && claims.nbf - CLOCK_SKEW_S > now) {
-    return denied("Access token not yet valid");
+    throw new Error("Access token not yet valid");
   }
   return { ok: true, claims };
 };
