@@ -5,9 +5,9 @@ export const DEV = "dev";
 // consumes the sync, body and mutation queues, and the app Worker the smtp queue. Dev holds
 // test data only, so None: nothing consumes the four queues and nothing ticks.
 //
-// jobsQueues lists the queues, by family, that the jobs Worker consumes. A queue that is not on it
-// stays with the app Worker. To go back, take the queue off the list. The calendar queue is on no
-// list, because the jobs Worker is the only one that can run its jobs.
+// jobsQueues lists the queues, by the end of their name, that the jobs Worker consumes. A queue that
+// is not on it stays with the app Worker. To go back, take the queue off the list. The calendar
+// queue is on no list, because the jobs Worker is the only one that can run its jobs.
 //
 // codeUpdate is when a running tenant object takes new code. Dev resets at once, so the
 // smoke test meets the new code. Prod lets a request finish first: a caller that loses the
@@ -15,14 +15,14 @@ export const DEV = "dev";
 export const STAGES = {
   [DEV]: {
     mailJobs: "None",
-    jobsQueues: ["fanout"],
+    jobsQueues: ["fanout", "dlq"],
     captureLoginMail: true,
     devMaintenance: true,
     codeUpdate: { mode: "immediate" },
   },
   [PROD]: {
     mailJobs: "SyncWorker",
-    jobsQueues: ["fanout"],
+    jobsQueues: ["fanout", "dlq"],
     captureLoginMail: false,
     devMaintenance: false,
     codeUpdate: { mode: "deferred" },

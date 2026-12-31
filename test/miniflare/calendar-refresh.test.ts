@@ -140,15 +140,13 @@ it("shows a changed feed and ends the delivery while another feed of the same pe
 it("does in the second delivery what a run that was cut off left, and reads nothing in a third", async () => {
   let summary = "Ferry crossing";
   const feeds = serveFeeds(() => new Response(calendar(summary)));
-  const { deliver, jobsEnv, refresh, summaries } = await subscriberOf("cut-off", "one");
+  const { deliver, refresh, summaries } = await subscriberOf("cut-off", "one");
   summary = "Ferry crossing, one hour later";
   const job = await refresh();
-  const { SELF } = jobsEnv;
-  Object.assign(jobsEnv, { SELF: { fetch: () => Promise.reject(new Error("the run ended")) } });
-  await deliver(job, 1);
+  const SELF = { fetch: () => Promise.reject(new Error("the run ended")) } as unknown as Fetcher;
+  await deliver(job, 1, "calendar", { bindings: { SELF } });
   expect(await summaries()).toEqual(["Ferry crossing"]);
 
-  Object.assign(jobsEnv, { SELF });
   expect(await deliver(job, 2)).toBe("Acked");
 
   expect(await summaries()).toEqual([summary]);

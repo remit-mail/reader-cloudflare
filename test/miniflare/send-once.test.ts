@@ -28,6 +28,10 @@ interface Outbox {
   lastError?: string;
 }
 
+/** Production's place for the dead letters, and its way back. */
+const PLACES = ["JobsWorker", "AppWorker"] as const;
+type Place = (typeof PLACES)[number];
+
 /** Someone who just pressed Send, and the job that did it. */
 const sender = async (tenantId: string) => {
   const person = await personWith(tenantId);
@@ -80,7 +84,8 @@ const sender = async (tenantId: string) => {
     stopAtSend: person.stopAtSend,
     lastSend,
     delivery: (attempts: number, job = ownJob) => person.deliver(job, attempts),
-    deadLetter: (job = ownJob) => person.deliver(job, 1, "dlq"),
+    deadLetter: (job = ownJob, takenBy: Place = "JobsWorker") =>
+      person.deliver(job, 1, "dlq", { takenBy }),
     stop: () => inObject((_, state) => state.abort()).catch(() => {}),
     outbox: () => api<{ status: string; lastError?: string }>("GET", `/outbox/${outboxMessageId}`),
     filing: () => {
@@ -136,23 +141,26 @@ it("lets the dead letter fail a mail that ran out of deliveries before its send"
   expect(await mailServer("GET")).toEqual({ connections: 0, mails: 0 });
 });
 
-it("leaves a mail at sent when the queue gives up on a copy that the mail server files itself", async () => {
-  const mail = await sender("server-files-copy");
-  await mailServer("POST", "/answer");
-  expect(await mail.delivery(1)).toBe("Acked");
-  await mail.inObject((_, { storage }) =>
-    storage.sql.exec("UPDATE outbox_message SET appended_uid = ?", APPENDED_UID_BY_SERVER),
-  );
+it.each(PLACES)(
+  "leaves a mail at sent when the queue gives up on a copy that the mail server files itself: %s",
+  async (place) => {
+    const mail = await sender(`server-files-copy-${place}`);
+    await mailServer("POST", "/answer");
+    expect(await mail.delivery(1)).toBe("Acked");
+    await mail.inObject((_, { storage }) =>
+      storage.sql.exec("UPDATE outbox_message SET appended_uid = ?", APPENDED_UID_BY_SERVER),
+    );
 
-  expect(await mail.deadLetter(mail.filing())).toBe("Acked");
+    expect(await mail.deadLetter(mail.filing(), place)).toBe("Acked");
 
-  expect(await mail.outbox()).toMatchObject({ status: "sent" });
-});
+    expect(await mail.outbox()).toMatchObject({ status: "sent" });
+  },
+);
 
-it.each(["sent", "sending"])(
-  "says that a mail is sent but not filed when the queue gives up on its copy, at %s",
-  async (status) => {
-    const mail = await sender(`never-filed-${status}`);
+it.each(PLACES.flatMap((place) => ["sent", "sending"].map((status) => [status, place] as const)))(
+  "says that a mail is sent but not filed when the queue gives up on its copy, at %s: %s",
+  async (status, place) => {
+    const mail = await sender(`never-filed-${status}-${place}`);
     await mailServer("POST", "/answer");
     expect(await mail.delivery(1)).toBe("Acked");
     if (status === "sending") {
@@ -164,7 +172,7 @@ it.each(["sent", "sending"])(
       );
     }
 
-    expect(await mail.deadLetter(mail.filing())).toBe("Acked");
+    expect(await mail.deadLetter(mail.filing(), place)).toBe("Acked");
 
     expect(await mail.outbox()).toMatchObject({
       status: "unfiled",
