@@ -141,7 +141,7 @@ export const personWith = async (
       const isMailJob = role.kind === "consumed" && isJobFamily(role.family);
       await (queue === "calendar" || (queue === "fanout" && fanoutIn === "JobsWorker")
         ? jobsWorker.queue(batch, jobsEnv, ctx)
-        : (isMailJob ? syncWorker : worker).queue(batch, env));
+        : (isMailJob ? syncWorker : worker).queue(batch, { ...env, ...queues } as typeof env));
       retries.push(...retry.mock.calls);
       const { explicitAcks } = await getQueueResult(batch, ctx);
       return explicitAcks.length === 1 ? "Acked" : "Retried";
