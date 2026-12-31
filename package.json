@@ -93,7 +93,7 @@
     "@remit/logger-lambda": "0.1.2",
     "@remit/mail-oauth-service": "5.2.0",
     "@remit/mailbox-service": "25.0.1",
-    "@remit/mcp-server": "31.0.2",
+    "@remit/mcp-server": "31.1.1",
     "@remit/provider-google": "5.2.0",
     "@remit/provider-microsoft": "2.2.0",
     "@remit/secrets-service": "0.0.15",
@@ -101,7 +101,7 @@
     "@remit/smtp-worker": "8.1.0",
     "@remit/sqs-client": "2.0.1",
     "@remit/storage-service": "3.0.26",
-    "@remit/web-client": "0.0.453",
+    "@remit/web-client": "0.0.454",
     "app-db-schema": "0.0.0",
     "drizzle-orm": "1.0.0-rc.5",
     "imapflow": "2.9.1",
@@ -111,6 +111,9 @@
     "zod": "^4.6.7"
   },
   "overrides": {
+    "@remit/ui": {
+      "tldts": "7.4.19"
+    },
     "follow-redirects": "1.16.2",
     "short-uuid": "6.0.3"
   }
