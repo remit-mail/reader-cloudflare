@@ -44,6 +44,9 @@ jobs:
         if: steps.changes.outputs.code == 'true'
       - run: npm run ci
         if: steps.changes.outputs.code == 'true' && matrix.host == 'with-providers'
+        env:
+          # check:reader-release asks GitHub whether reader published the release.
+          GH_TOKEN: ${{ github.token }}
       # Nothing but the list may need the package of a provider.
       - run: |
           rm -r node_modules/@remit/provider-* test/providers
