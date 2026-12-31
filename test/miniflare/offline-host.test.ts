@@ -172,6 +172,27 @@ describe("offline host contract", () => {
     }
   });
 
+  // The app removes the saved mail on a 401. Access lets nobody through who isn't signed in, so a
+  // signature the Worker can't check, or a token for another application, is a fault of ours.
+  it.each<[string, () => Promise<Response>]>([
+    ["answers 503", async () => new Response(null, { status: 503 })],
+    ["gives no answer", () => Promise.reject(new TypeError("Network connection lost."))],
+    ["sends a page", async () => new Response("<html></html>")],
+    ["doesn't have the key yet", async () => Response.json({ keys: [] })],
+  ])("never answers 401 when the address of the Access keys %s", async (what, keys) => {
+    const env = { ...workerEnv(), ACCESS_TEAM_DOMAIN: what };
+    vi.mocked(fetch).mockImplementationOnce(keys);
+    expect((await get("/api/session", env, await token())).status).toBe(500);
+  });
+
+  it.each([{ aud: "another-application" }, { iss: "https://another-team.test" }])(
+    "never answers 401 to a person whom Access let through with %o",
+    async (claims) => {
+      const assertion = await token(SUBJECT, claims);
+      expect((await get("/api/session", workerEnv(), assertion)).status).toBe(500);
+    },
+  );
+
   it("names the web bundle's build on accepted, refused and failed API answers", async () => {
     const webBuild = inject("webBuild");
     expect(webBuild).toMatch(/^[0-9a-f]{40}$/);
@@ -199,6 +220,8 @@ describe("offline host contract", () => {
       expect(response.headers.get("X-Remit-Partition")).toBe(PARTITION);
       expect(response.headers.get("Content-Type")).toBe("text/html; charset=iso-8859-1");
       expect(response.headers.get("Cache-Control")).toBe("private, no-cache");
+      // With one, WebKit keeps the part, also after a sign-out.
+      expect(response.headers.has("ETag")).toBe(false);
       expect(response.headers.get("Content-Security-Policy")).toBe(
         "sandbox; default-src 'none'; img-src * data:; style-src 'unsafe-inline'",
       );

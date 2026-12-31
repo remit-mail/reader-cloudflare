@@ -295,7 +295,7 @@ export class TenantMail extends DurableObject<Env> {
     );
   }
 
-  /** Queues a read of each calendar that a provider reports a change in. */
+  /** Starts a read of the calendars that a report of a change is about. A warning only starts a renewal. */
   async readReported(
     reports: ReportedPerson["reports"],
     tenantId: string,

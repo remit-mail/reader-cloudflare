@@ -2,8 +2,8 @@ import type { AuthProvider } from "@remit/web-client/auth/provider";
 
 const LOGIN_ORIGIN: string = import.meta.env.VITE_LOGIN_ORIGIN;
 export const SECURITY_URL = `${LOGIN_ORIGIN}/security`;
-const RENEWAL_KEY = "remit-access-renewal-at";
 const RENEWAL_GUARD_MS = 60_000;
+let renewedAt = 0;
 
 const renewalUrl = (): string => {
   const url = new URL(window.location.href);
@@ -20,19 +20,15 @@ const renewalUrl = (): string => {
 export const dropRenewalMarker = (): void => {
   const url = new URL(window.location.href);
   if (url.searchParams.get("reauth") !== "1") return;
+  renewedAt = Date.now();
   url.searchParams.delete("reauth");
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 };
 
+// The app signs out and removes the saved mail when this answers false. Only a renewal that came
+// back from Access counts: when its sign-in page is down, nobody said that the session is over.
 const renewOnce = (): boolean => {
-  try {
-    const last = Number(window.sessionStorage.getItem(RENEWAL_KEY) ?? "0");
-    const elapsed = Date.now() - last;
-    if (elapsed >= 0 && elapsed < RENEWAL_GUARD_MS) return false;
-    window.sessionStorage.setItem(RENEWAL_KEY, String(Date.now()));
-  } catch {
-    return false;
-  }
+  if (Date.now() - renewedAt < RENEWAL_GUARD_MS) return false;
   window.location.replace(renewalUrl());
   return true;
 };

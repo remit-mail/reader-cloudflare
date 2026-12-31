@@ -253,6 +253,22 @@ test("a session that a renewal did not bring back signs out", async ({ page }) =
   await login;
 });
 
+test("a renewal that finds the sign-in page down signs nobody out", async ({ page }) => {
+  await signedIn(page, () => true);
+  const DOWN = "The sign-in page is down";
+  await page.route("**/*reauth=1*", (route) => route.fulfill({ status: 503, body: DOWN }));
+  const signOuts: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/signout") signOuts.push(request.method());
+  });
+  // The person tries again within a minute, in the same tab.
+  for (const path of ["/downloads", "/mail/inbox"]) {
+    await page.goto(path, { waitUntil: "commit" });
+    await expect(page.getByText(DOWN)).toBeVisible();
+  }
+  expect(signOuts).toEqual([]);
+});
+
 test.describe("first visit", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -261,10 +277,15 @@ test.describe("first visit", () => {
   }) => {
     await page.evaluate(() => localStorage.setItem("remit:offline", "yes"));
     await page.route("**/api/session", (route) => route.fulfill({ status: 503, json: {} }));
+    const pages: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) pages.push(new URL(request.url()).pathname);
+    });
+    const asked = page.waitForResponse("**/api/session");
     await page.goto("/downloads");
-    await expect(page.getByText("Session check failed: 503")).toBeVisible();
-    expect(new URL(page.url()).pathname).toBe("/downloads");
-    expect(await page.evaluate(() => sessionStorage.getItem("remit-access-renewal-at"))).toBeNull();
+    await asked;
+    await expect(page.getByRole("heading", { name: "Downloaded mail" })).toBeVisible();
+    expect(pages).toEqual(["/downloads"]);
     expect(
       await page.evaluate(async () => ({
         databases: (await indexedDB.databases()).map(({ name }) => name),
