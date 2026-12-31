@@ -37,6 +37,7 @@ export const FAMILY_OF = {
   FLAG_PUSH: "mutation",
   MOVE_MAIL: "mutation",
   ERASE_MAIL: "mutation",
+  ORGANIZE_NEXT: "mutation",
   MAILBOX_CREATE: "mutation",
   MAILBOX_RENAME: "mutation",
   MAILBOX_DELETE: "mutation",
@@ -72,6 +73,9 @@ export const attemptsOn = (family: QueueFamily): number => MAX_RETRIES[family] +
 
 // As long as a running object may keep its old code.
 export const OTHER_RELEASE_DELAY_SECONDS = 300;
+
+// Until the next page of a bulk change looks again whether the page before it is done.
+export const EARLIER_CHANGE_DELAY_SECONDS = 10;
 
 // A clean-up can run before its mailbox is marked as removed, and a mail server can file its own
 // copy in Sent a moment later, so what they wait for needs time before the tries run out: 10 s,
