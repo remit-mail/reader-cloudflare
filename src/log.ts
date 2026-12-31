@@ -117,6 +117,11 @@ export const logQueueConsume = (record: QueueConsume): void => {
     log.info("queue message consumed", { event: "queue.consume", ...record });
     return;
   }
+  // A normal wait, not a failure.
+  if (record.errorKind === "earlierChange") {
+    log.info("queue message waits for an earlier change", { event: "queue.consume", ...record });
+    return;
+  }
   log.error("queue message failed", { event: "queue.consume", ...record });
 };
 
