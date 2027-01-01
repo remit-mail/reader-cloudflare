@@ -95,7 +95,7 @@
     "@remit/mailbox-service": "25.1.2",
     "@remit/mcp-server": "31.1.2",
     "@remit/provider-google": "5.3.0",
-    "@remit/provider-microsoft": "2.3.1",
+    "@remit/provider-microsoft": "2.3.2",
     "@remit/secrets-service": "0.0.16",
     "@remit/smtp-service": "4.1.0",
     "@remit/smtp-worker": "8.1.1",
