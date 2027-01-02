@@ -105,7 +105,6 @@
     "app-db-schema": "0.0.0",
     "drizzle-orm": "1.0.0-rc.5",
     "imapflow": "2.15.2",
-    "nodemailer": "^11.4.1",
     "openapi-backend": "^5.22.0",
     "uuid": "^9.0.1",
     "zod": "^4.6.7"
