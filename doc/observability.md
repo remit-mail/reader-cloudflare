@@ -1,6 +1,6 @@
 # Observability
 
-Account `<account-id>`. Three Workers log mail work: the app Worker `reader-cloudflare`, named after the default `project` in `deploy.config.json`, which also sends on production, the sync Worker `reader-cloudflare-sync`, which runs the jobs of the sync, body and mutation queues, and the jobs Worker `reader-cloudflare-jobs`, which runs the queues on its list. The same three on dev have `-dev` after the project name. Another deployment substitutes its own account id and project name. `AGENTS.md`, "Where mail jobs run, and how to go back", says which Worker runs those jobs, how to change that, and what to do when a stopped deploy leaves the queues paused.
+Account `<account-id>`. Three Workers log mail work: the app Worker `reader-cloudflare`, named after the default `project` in `deploy.config.json`, the sync Worker `reader-cloudflare-sync`, which runs the jobs of the sync, body and mutation queues, and the jobs Worker `reader-cloudflare-jobs`, which runs the queues on its list, the sends among them. The same three on dev have `-dev` after the project name. Another deployment substitutes its own account id and project name. `AGENTS.md`, "Where mail jobs run, and how to go back", says which Worker runs those jobs, how to change that, and what to do when a stopped deploy leaves the queues paused.
 
 ## Dashboard paths
 

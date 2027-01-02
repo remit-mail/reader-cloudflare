@@ -85,7 +85,7 @@ export const senderOn = async (
     mailServer,
     lastSend,
     deliver,
-    /** Gives the job to the place where production sends, the mail object. */
+    /** Gives the job to the old place, the mail object. */
     deliverToObject: (job: QueueEnvelope) => person.deliver(job),
     deadLetter: (job: QueueEnvelope, takenBy: "JobsWorker" | "AppWorker" = "JobsWorker") =>
       person.deliver(job, 1, "dlq", { takenBy }),

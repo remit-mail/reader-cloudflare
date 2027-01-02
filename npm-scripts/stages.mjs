@@ -7,8 +7,8 @@ export const DEV = "dev";
 //
 // jobsQueues lists the queues, by the end of their name, that the jobs Worker consumes. A queue that
 // is not on it stays with the app Worker. To go back, take the queue off the list. The calendar
-// queue is on no list, because the jobs Worker is the only one that can run its jobs. smtp, the
-// queue of the sends, is on the list of dev only. On None no other Worker takes it.
+// queue is on no list, because the jobs Worker is the only one that can run its jobs. smtp is the
+// queue of the sends. On None no other Worker takes it.
 //
 // refusingMailServer gives the jobs Worker a mail server in its own memory, which refuses every mail.
 // So dev sends the whole way and never reaches a real one.
@@ -27,7 +27,7 @@ export const STAGES = {
   },
   [PROD]: {
     mailJobs: "SyncWorker",
-    jobsQueues: ["fanout", "dlq"],
+    jobsQueues: ["smtp", "fanout", "dlq"],
     refusingMailServer: false,
     captureLoginMail: false,
     devMaintenance: false,

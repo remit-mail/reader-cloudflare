@@ -32,7 +32,7 @@ it("refuses to render dev maintenance for prod", (t) => {
   assert.throws(() => render(PROD), /must stay off for prod/);
 });
 
-it("sends on dev, to a mail server that refuses every mail, and not yet on prod", () => {
+it("sends in the jobs Worker, and on dev to a mail server that refuses every mail", () => {
   const sends = (stage: string) => {
     const { queues, vars } = renderJobs(stage);
     return {
@@ -41,7 +41,7 @@ it("sends on dev, to a mail server that refuses every mail, and not yet on prod"
     };
   };
   assert.deepEqual(sends(DEV), { takesSends: true, refuses: "on" });
-  assert.deepEqual(sends(PROD), { takesSends: false, refuses: undefined });
+  assert.deepEqual(sends(PROD), { takesSends: true, refuses: undefined });
 });
 
 it("refuses to render a mail server that refuses mail for prod", () => {
